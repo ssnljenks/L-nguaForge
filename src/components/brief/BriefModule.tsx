@@ -191,7 +191,11 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
               data-testid="brief-search-headlines-btn"
               onClick={() => void handleSearchHeadlines()}
               disabled={searchingHeadlines}
-              aria-label={`Fetch recent ${targetCountry.displayLabel} headlines with Google Search for reading practice`}
+              aria-label={
+                searchingHeadlines
+                  ? `Searching ${targetCountry.countryName}… (Google Search)`
+                  : `Live ${targetCountry.countryName} headlines: recent news via Google Search for reading practice`
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#7DD3FC]/50 bg-[#7DD3FC]/10 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/20 disabled:opacity-60 transition-colors"
             >
               <Globe className={`w-3.5 h-3.5 ${searchingHeadlines ? 'animate-spin' : ''}`} aria-hidden="true" />
