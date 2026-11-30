@@ -20,7 +20,13 @@ import type {
   MissionConfig,
   TargetLanguage,
 } from '../types';
-import {parseAppBackup, type AppBackupData, type AppBackupSummary} from '../utils/appBackup';
+import {
+  BACKUP_TOO_LARGE_MESSAGE,
+  MAX_BACKUP_BYTES,
+  parseAppBackup,
+  type AppBackupData,
+  type AppBackupSummary,
+} from '../utils/appBackup';
 import type {BrowserNotificationPermissionState} from '../utils/browserNotifications';
 import type {VocabOverdueSummary, VocabReminderPrefs} from '../utils/vocabReminders';
 import {DATA_SAFETY_SHORT_NOTICE} from '../utils/classificationGuard';
@@ -107,6 +113,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!file) return;
     setRestoreError(null);
     setConfirmingWipe(false);
+    if (file.size > MAX_BACKUP_BYTES) {
+      setPendingBackup(null);
+      setRestoreError(BACKUP_TOO_LARGE_MESSAGE);
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = await parseAppBackup(text);

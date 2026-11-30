@@ -6,10 +6,21 @@ import {
   BACKUP_VERSION,
   createAppBackup,
   formatBackupFilename,
+  MAX_BACKUP_BYTES,
   mergeAppBackupData,
   parseAppBackup,
   type AppBackupData,
 } from './appBackup.ts';
+import {wipeAllAppMemory} from './appWipe.ts';
+import {
+  sanitizeChatThreads,
+  sanitizeDlptResults,
+  sanitizeErrorEvents,
+  sanitizeErrorLogEntries,
+  sanitizeHistory,
+  sanitizeSessions,
+  sanitizeVocabItems,
+} from './storageSchemas.ts';
 import {DEFAULT_VOCAB_REMINDER_PREFS} from './vocabReminders.ts';
 
 function makeSampleBackupData(overrides: Partial<AppBackupData> = {}): AppBackupData {
@@ -125,4 +136,242 @@ test('mergeAppBackupData deduplicates vocab by language+term and merges day comp
 test('formatBackupFilename builds a clean dated JSON filename', () => {
   const d = new Date('2026-11-29T12:00:00');
   assert.equal(formatBackupFilename(d), 'linguaforge-ilr-backup-2026-11-29.json');
+});
+
+/** A realistic dataset, normalized exactly as the app holds it after loading from localStorage. */
+function realisticAppData(): AppBackupData {
+  const viaStorage = <T>(value: T): unknown => JSON.parse(JSON.stringify(value));
+  const must = <T>(value: T | undefined, label: string): T => {
+    assert.ok(value && (!Array.isArray(value) || value.length > 0), `${label} fixture is valid`);
+    return value as T;
+  };
+  return {
+    config: {
+      ...DEFAULT_MISSION_CONFIG,
+      language: 'es',
+      dialect: 'rioplatense',
+      workFocusEnabled: true,
+      domain: 'c2_comms',
+    },
+    vocabItems: must(sanitizeVocabItems(viaStorage(SEED_VOCAB)), 'vocab'),
+    sessions: must(sanitizeSessions(viaStorage(SEED_SAMPLE_SESSIONS)), 'sessions'),
+    history: must(
+      sanitizeHistory([
+        {
+          id: 'hist-1',
+          module: 'opi',
+          language: 'es',
+          dialect: 'rioplatense',
+          domain: 'general_policy',
+          completedAt: '2026-11-28T10:00:00.000Z',
+          summary: 'OPI Drill',
+          scoreLabel: 'ILR 2+',
+        },
+      ]),
+      'history'
+    ),
+    dlptResults: must(
+      sanitizeDlptResults([
+        {
+          id: 'dlpt-1',
+          completedAt: '2026-11-24T10:00:00.000Z',
+          language: 'es',
+          dialect: 'rioplatense',
+          skill: 'listening',
+          mode: 'practice',
+          profileId: 'dlpt5_ca',
+          passageIds: ['es-seed-maritime-01'],
+          passageLevels: ['2+'],
+          totalQuestions: 2,
+          correctCount: 1,
+          outcomes: [
+            {
+              questionId: 'q1',
+              briefId: 'es-seed-maritime-01',
+              ilrLevel: '2+',
+              questionType: 'main_idea',
+              correct: true,
+              answered: true,
+            },
+            {
+              questionId: 'q2',
+              briefId: 'es-seed-maritime-01',
+              ilrLevel: '2+',
+              questionType: 'inference',
+              correct: false,
+              answered: true,
+              trapType: 'over_inference',
+            },
+          ],
+          trapsMissed: {over_inference: 1},
+        },
+      ]),
+      'dlpt'
+    ),
+    errorLog: must(
+      sanitizeErrorLogEntries([
+        {
+          id: 'err-1',
+          createdAt: '2026-11-27T09:00:00.000Z',
+          source: 'gist',
+          category: 'omission',
+          severity: 'high',
+          language: 'es',
+          dialect: 'rioplatense',
+          summary: 'Left out the date of the summit.',
+          briefId: 'es-seed-maritime-01',
+        },
+      ]),
+      'error log'
+    ),
+    errorEvents: must(
+      sanitizeErrorEvents([
+        {
+          id: 'ev-1',
+          key: 'ser_estar',
+          source: 'opi',
+          sessionId: 'sess-1',
+          wrong: 'es cansado',
+          fix: 'está cansado',
+          language: 'es',
+          at: '2026-11-27T09:05:00.000Z',
+          quote: 'Mi jefe es cansado hoy.',
+        },
+      ]),
+      'error events'
+    ),
+    chatThreads: must(
+      sanitizeChatThreads([
+        {
+          id: 'talk-1',
+          title: 'Café with Mateo',
+          language: 'es',
+          dialect: 'rioplatense',
+          tutorId: 'es-ba-mateo',
+          sceneId: 'asado',
+          workTalk: false,
+          slangLevel: 3,
+          correctionMode: 'recast',
+          pickedUp: [{term: 'laburo', meaning: 'work / job', regionTag: 'Rioplatense', kind: 'word'}],
+          recastNotes: ['He recast you: porteños say laburo for trabajo.'],
+          messages: [
+            {
+              id: 'm1',
+              role: 'assistant',
+              text: '¿Cómo estuvo el laburo hoy, che?',
+              timestamp: '2026-11-23T14:30:00.000Z',
+            },
+          ],
+          savedTerms: ['laburo'],
+        },
+      ]),
+      'chat threads'
+    ),
+    todayPlanCompletion: {'2026-11-29:es': {vocab: true, brief: true}, '2026-11-30:es': {speaking: true}},
+    vocabReminderPrefs: {
+      ...DEFAULT_VOCAB_REMINDER_PREFS,
+      inAppToastEnabled: false,
+      snoozedUntilByLang: {es: 1_800_000_000_000},
+    },
+  };
+}
+
+test('export, wipe and restore round-trips a realistic dataset with no data loss', async () => {
+  const before = realisticAppData();
+  const file = JSON.stringify(createAppBackup(before, '2026-11-30T12:00:00.000Z'), null, 2);
+
+  // Wipe everything the app stores, as Settings > Wipe does.
+  const store = new Map<string, string>([
+    ['linguaforge_vocab_v2', JSON.stringify(before.vocabItems)],
+    ['linguaforge_sessions_v1', JSON.stringify(before.sessions)],
+    ['linguaforge_config_v1', JSON.stringify(before.config)],
+    ['linguaforge_data_safety_v1', 'true'],
+    ['unrelated_key', 'keep'],
+  ]);
+  const storage = {
+    get length() {
+      return store.size;
+    },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k: string) => void store.delete(k),
+  };
+  wipeAllAppMemory({preserveDataSafetyAck: true, storage, session: null});
+  assert.deepEqual([...store.keys()].sort(), ['linguaforge_data_safety_v1', 'unrelated_key']);
+
+  const restored = await parseAppBackup(file);
+  assert.equal(restored.ok, true, restored.ok ? '' : restored.error);
+  if (!restored.ok) return;
+  assert.deepEqual(restored.data, before);
+  assert.equal(restored.summary.vocabCount, SEED_VOCAB.length);
+  assert.equal(restored.summary.drillLogCount, 2);
+
+  // Restoring into the now-empty app ("merge" into nothing) gives the same data back.
+  const empty: AppBackupData = {
+    ...before,
+    config: DEFAULT_MISSION_CONFIG,
+    vocabItems: [],
+    sessions: [],
+    history: [],
+    dlptResults: [],
+    errorLog: [],
+    errorEvents: [],
+    chatThreads: [],
+    todayPlanCompletion: {},
+    vocabReminderPrefs: DEFAULT_VOCAB_REMINDER_PREFS,
+  };
+  assert.deepEqual(mergeAppBackupData(empty, restored.data), before);
+});
+
+test('backups from a newer or unknown format version are rejected with a clear message', async () => {
+  const payload = createAppBackup(makeSampleBackupData());
+  const newer = await parseAppBackup(JSON.stringify({...payload, version: 2}));
+  assert.equal(newer.ok, false);
+  if (!newer.ok) assert.match(newer.error, /newer version of LinguaForge ILR/);
+
+  for (const version of [undefined, 0, '1', null]) {
+    const unknown = await parseAppBackup(JSON.stringify({...payload, version}));
+    assert.equal(unknown.ok, false, `version ${String(version)}`);
+    if (!unknown.ok) assert.match(unknown.error, /unknown format version|newer version/);
+  }
+});
+
+test('a damaged section rejects the whole file, so "Replace" can never erase good data with nothing', async () => {
+  const payload = createAppBackup(makeSampleBackupData());
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['vocab not a list', {vocabItems: 'oops'}],
+    ['vocab with no readable item', {vocabItems: [{nope: true}, 42]}],
+    ['sessions not a list', {sessions: {a: 1}}],
+    ['config not an object', {config: ['es']}],
+    ['chats unreadable', {chatThreads: [{title: 'no id'}]}],
+  ];
+  for (const [label, override] of cases) {
+    const parsed = await parseAppBackup(JSON.stringify({...payload, data: {...payload.data, ...override}}));
+    assert.equal(parsed.ok, false, label);
+    if (!parsed.ok) assert.match(parsed.error, /could not be read.*Nothing was changed/, label);
+  }
+
+  // Sections an older backup does not have at all are fine: they restore as empty.
+  const {dlptResults: _d, errorEvents: _e, ...olderData} = payload.data;
+  const older = await parseAppBackup(JSON.stringify({...payload, data: olderData}));
+  assert.equal(older.ok, true);
+});
+
+test('oversized files are refused before parsing', async () => {
+  const huge = `{"format":"linguaforge-ilr-backup","version":1,"data":{},"pad":"${'x'.repeat(MAX_BACKUP_BYTES)}"}`;
+  const parsed = await parseAppBackup(huge);
+  assert.equal(parsed.ok, false);
+  if (!parsed.ok) assert.match(parsed.error, /too large/);
+});
+
+test('raw localStorage snapshots with JSON-string values are decoded, not dropped', async () => {
+  const parsed = await parseAppBackup(
+    JSON.stringify({
+      linguaforge_vocab_v2: JSON.stringify([SEED_VOCAB[0]]),
+      linguaforge_config_v1: JSON.stringify({...DEFAULT_MISSION_CONFIG, language: 'pt', dialect: 'br_bahian'}),
+    })
+  );
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.data.vocabItems[0].term, SEED_VOCAB[0].term);
+  assert.equal(parsed.data.config.dialect, 'br_bahian');
 });

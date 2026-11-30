@@ -28,6 +28,9 @@ import {DEFAULT_VOCAB_REMINDER_PREFS, sanitizeVocabReminderPrefs, type VocabRemi
 
 export const BACKUP_FORMAT_ID = 'linguaforge-ilr-backup';
 export const BACKUP_VERSION = 1;
+/** Backups are a few hundred kB even for heavy users; anything far bigger is not one of ours. */
+export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+export const BACKUP_TOO_LARGE_MESSAGE = 'That file is too large to be a LinguaForge ILR backup (limit 10 MB).';
 
 export interface AppBackupData {
   config: MissionConfig;
@@ -93,17 +96,41 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** Extracts raw section values from either a versioned backup file or a raw localStorage snapshot. */
-function extractRawBackupSections(parsed: unknown): {
-  exportedAt: string | null;
-  sections: Record<string, unknown>;
-} | null {
-  if (!isPlainObject(parsed)) return null;
+/** localStorage snapshots hold JSON strings; versioned backups hold the values themselves. */
+function decodeSnapshotValue(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
 
-  if (parsed.format === BACKUP_FORMAT_ID && isPlainObject(parsed.data)) {
+type ExtractResult =
+  {ok: true; exportedAt: string | null; sections: Record<string, unknown>} | {ok: false; error: string};
+
+const NOT_A_BACKUP = "This file doesn't look like a valid LinguaForge ILR backup.";
+
+/** Extracts raw section values from either a versioned backup file or a raw localStorage snapshot. */
+function extractRawBackupSections(parsed: unknown): ExtractResult {
+  if (!isPlainObject(parsed)) return {ok: false, error: NOT_A_BACKUP};
+
+  if (parsed.format === BACKUP_FORMAT_ID) {
+    if (parsed.version !== BACKUP_VERSION) {
+      const version =
+        typeof parsed.version === 'number' || typeof parsed.version === 'string' ? String(parsed.version) : 'unknown';
+      return {
+        ok: false,
+        error:
+          typeof parsed.version === 'number' && parsed.version > BACKUP_VERSION
+            ? `This backup was made by a newer version of LinguaForge ILR (backup format ${version}). Update the app, then restore it. Nothing was changed.`
+            : `This backup uses an unknown format version (${version}), so it can't be restored. Nothing was changed.`,
+      };
+    }
+    if (!isPlainObject(parsed.data)) return {ok: false, error: NOT_A_BACKUP};
     const exportedAt =
       typeof parsed.exportedAt === 'string' && !Number.isNaN(Date.parse(parsed.exportedAt)) ? parsed.exportedAt : null;
-    return {exportedAt, sections: parsed.data};
+    return {ok: true, exportedAt, sections: parsed.data};
   }
 
   // Also accept raw localStorage snapshots exported with linguaforge_* keys.
@@ -116,72 +143,119 @@ function extractRawBackupSections(parsed: unknown): {
     'linguaforge_chat_threads_v1' in parsed;
 
   if (hasRawKeys) {
+    const pick = (...keys: string[]) => {
+      for (const key of keys) if (key in parsed) return decodeSnapshotValue(parsed[key]);
+      return undefined;
+    };
     return {
+      ok: true,
       exportedAt: null,
       sections: {
-        config: parsed.linguaforge_config_v1,
-        vocabItems: parsed.linguaforge_vocab_v2 ?? parsed.linguaforge_vocab_v1,
-        sessions: parsed.linguaforge_sessions_v1,
-        history: parsed.linguaforge_history_v1,
-        dlptResults: parsed.linguaforge_dlpt_results_v1,
-        errorLog: parsed.linguaforge_error_log_v1,
-        errorEvents: parsed.linguaforge_error_events_v1,
-        chatThreads: parsed.linguaforge_chat_threads_v2 ?? parsed.linguaforge_chat_threads_v1,
-        todayPlanCompletion: parsed.linguaforge_today_plan_done_v1,
-        vocabReminderPrefs: parsed.linguaforge_vocab_reminders_v1,
+        config: pick('linguaforge_config_v1'),
+        vocabItems: pick('linguaforge_vocab_v2', 'linguaforge_vocab_v1'),
+        sessions: pick('linguaforge_sessions_v1'),
+        history: pick('linguaforge_history_v1'),
+        dlptResults: pick('linguaforge_dlpt_results_v1'),
+        errorLog: pick('linguaforge_error_log_v1'),
+        errorEvents: pick('linguaforge_error_events_v1'),
+        chatThreads: pick('linguaforge_chat_threads_v2', 'linguaforge_chat_threads_v1'),
+        todayPlanCompletion: pick('linguaforge_today_plan_done_v1'),
+        vocabReminderPrefs: pick('linguaforge_vocab_reminders_v1'),
       },
     };
   }
 
-  return null;
+  return {ok: false, error: NOT_A_BACKUP};
+}
+
+const SECTION_LABELS: Record<keyof AppBackupData, string> = {
+  config: 'settings',
+  vocabItems: 'saved words',
+  sessions: 'OPI and role-play sessions',
+  history: 'drill history',
+  dlptResults: 'DLPT results',
+  errorLog: 'error log',
+  errorEvents: 'error patterns',
+  chatThreads: 'Talk chats',
+  todayPlanCompletion: 'daily plan progress',
+  vocabReminderPrefs: 'reminder settings',
+};
+
+class DamagedSectionError extends Error {}
+
+/**
+ * Validates one section. Missing sections fall back to empty defaults (older backups lack newer sections), but a
+ * section that is present and unreadable, or a non-empty list where no record survives validation, rejects the whole
+ * file: in "Replace" mode it would otherwise silently erase the user's current data for that section.
+ */
+function readSection<T>(
+  sections: Record<string, unknown>,
+  key: keyof AppBackupData,
+  sanitize: (raw: unknown) => T | undefined,
+  fallback: T
+): T {
+  const raw = sections[key];
+  if (raw === undefined || raw === null) return fallback;
+  const value = sanitize(raw);
+  if (value === undefined) throw new DamagedSectionError(key);
+  if (Array.isArray(raw) && raw.length > 0 && Array.isArray(value) && value.length === 0) {
+    throw new DamagedSectionError(key);
+  }
+  return value;
 }
 
 export function validateParsedBackupObject(parsed: unknown): ParseBackupResult {
   const extracted = extractRawBackupSections(parsed);
-  if (!extracted) {
-    return {ok: false, error: "This file doesn't look like a valid LinguaForge ILR backup."};
-  }
+  if (!extracted.ok) return extracted;
 
   const {exportedAt, sections} = extracted;
-  const config = sanitizeConfig(sections.config) ?? DEFAULT_MISSION_CONFIG;
-  const vocabItems = sanitizeVocabItems(sections.vocabItems) ?? [];
-  const sessions = sanitizeSessions(sections.sessions) ?? [];
-  const history = sanitizeHistory(sections.history) ?? [];
-  const dlptResults = sanitizeDlptResults(sections.dlptResults) ?? [];
-  const errorLog = sanitizeErrorLogEntries(sections.errorLog) ?? [];
-  const errorEvents = sanitizeErrorEvents(sections.errorEvents) ?? [];
-  const chatThreads = sanitizeChatThreads(sections.chatThreads) ?? [];
-  const todayPlanCompletion = sanitizeTodayPlanCompletion(sections.todayPlanCompletion) ?? {};
-  const vocabReminderPrefs = sanitizeVocabReminderPrefs(sections.vocabReminderPrefs) ?? DEFAULT_VOCAB_REMINDER_PREFS;
-
-  const data: AppBackupData = {
-    config,
-    vocabItems,
-    sessions,
-    history,
-    dlptResults,
-    errorLog,
-    errorEvents,
-    chatThreads,
-    todayPlanCompletion,
-    vocabReminderPrefs,
-  };
+  let data: AppBackupData;
+  try {
+    data = {
+      config: readSection(sections, 'config', sanitizeConfig, DEFAULT_MISSION_CONFIG),
+      vocabItems: readSection(sections, 'vocabItems', sanitizeVocabItems, []),
+      sessions: readSection(sections, 'sessions', sanitizeSessions, []),
+      history: readSection(sections, 'history', sanitizeHistory, []),
+      dlptResults: readSection(sections, 'dlptResults', sanitizeDlptResults, []),
+      errorLog: readSection(sections, 'errorLog', sanitizeErrorLogEntries, []),
+      errorEvents: readSection(sections, 'errorEvents', sanitizeErrorEvents, []),
+      chatThreads: readSection(sections, 'chatThreads', sanitizeChatThreads, []),
+      todayPlanCompletion: readSection(sections, 'todayPlanCompletion', sanitizeTodayPlanCompletion, {}),
+      vocabReminderPrefs: readSection(
+        sections,
+        'vocabReminderPrefs',
+        sanitizeVocabReminderPrefs,
+        DEFAULT_VOCAB_REMINDER_PREFS
+      ),
+    };
+  } catch (err) {
+    if (err instanceof DamagedSectionError) {
+      const label = SECTION_LABELS[err.message as keyof AppBackupData] ?? err.message;
+      return {
+        ok: false,
+        error: `This backup's ${label} could not be read (the file may be damaged or edited). Nothing was changed.`,
+      };
+    }
+    throw err;
+  }
 
   return {
     ok: true,
     data,
     summary: {
       exportedAt,
-      vocabCount: vocabItems.length,
-      sessionCount: sessions.length,
-      chatThreadCount: chatThreads.length,
-      drillLogCount: history.length + dlptResults.length,
-      errorCount: errorEvents.length,
+      vocabCount: data.vocabItems.length,
+      sessionCount: data.sessions.length,
+      chatThreadCount: data.chatThreads.length,
+      drillLogCount: data.history.length + data.dlptResults.length,
+      errorCount: data.errorEvents.length,
     },
   };
 }
 
 export async function parseAppBackup(rawJson: string): Promise<ParseBackupResult> {
+  // Size first, before parsing: JSON.parse of a huge file can freeze a phone. Nothing is ever evaluated.
+  if (rawJson.length > MAX_BACKUP_BYTES) return {ok: false, error: BACKUP_TOO_LARGE_MESSAGE};
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -190,9 +264,7 @@ export async function parseAppBackup(rawJson: string): Promise<ParseBackupResult
   }
 
   const extracted = extractRawBackupSections(parsed);
-  if (!extracted) {
-    return {ok: false, error: "This file doesn't look like a valid LinguaForge ILR backup."};
-  }
+  if (!extracted.ok) return extracted;
 
   if (storedVocabNeedsFsrsMigration(extracted.sections.vocabItems)) {
     await loadLegacyFsrsMigrator();
