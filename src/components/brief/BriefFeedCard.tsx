@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {BookOpen, ExternalLink, FileCheck2, MessageSquare, Pause, Play, Sparkles, Volume2} from 'lucide-react';
+import {BookOpen, ExternalLink, FileCheck2, Globe, MessageSquare, Pause, Play, Sparkles, Volume2} from 'lucide-react';
 import type {BriefItem} from '../../types';
 import {getTopicLabel, isBriefItemDrillable} from '../../utils/briefLogic';
 import {getMaxQuestionsForPassage} from '../../utils/dlptRules';
@@ -78,7 +78,37 @@ export const BriefFeedCard: React.FC<BriefFeedCardProps> = ({
           ·
         </span>
         <span className="text-[#7DD3FC]">{item.sourceName}</span>
+        {item.sourceKind === 'search' && (
+          <>
+            <span aria-hidden="true" className="text-[#35495E]">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#7DD3FC]">
+              <Globe className="w-3 h-3" aria-hidden="true" />
+              <span>Google Search</span>
+            </span>
+          </>
+        )}
       </div>
+
+      {/* Verified Google Search grounding links when present */}
+      {item.sourceKind === 'search' && item.groundingSources && item.groundingSources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#94A3B8]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7D8FA3]">Sources:</span>
+          {item.groundingSources.map((src) => (
+            <a
+              key={src.uri}
+              href={src.uri}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#7DD3FC] hover:text-white underline underline-offset-2 transition-colors max-w-[260px]"
+            >
+              <span className="truncate">{src.title}</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+      )}
 
       {/* 4. Audio Stream Player (if mediaType is audio) */}
       {item.mediaType === 'audio' && item.audioUrl && (

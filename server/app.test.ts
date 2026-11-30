@@ -6,7 +6,12 @@ import {createApp, jsonErrorHandler} from './app.ts';
 import {globalBriefService, type StoredBriefItem, validateDlptQuestions} from './briefService.ts';
 import {loadConfig, type ServerConfig} from './config.ts';
 import {UserFacingError} from './errors.ts';
-import type {GenerateStructured, StructuredPromptRequest} from './gemini.ts';
+import type {
+  GenerateGroundedSearch,
+  GenerateStructured,
+  GroundedSearchRequest,
+  StructuredPromptRequest,
+} from './gemini.ts';
 import {createRoleplayTokenSealer} from './roleplayToken.ts';
 
 const roleplayTokens = createRoleplayTokenSealer(['app-test-secret']);
@@ -16,7 +21,9 @@ console.error = () => {};
 interface Harness {
   url: string;
   calls: StructuredPromptRequest[];
+  searchCalls: GroundedSearchRequest[];
   setResponse: (fn: GenerateStructured) => void;
+  setSearchResponse: (fn: GenerateGroundedSearch) => void;
 }
 
 const servers: http.Server[] = [];
@@ -24,19 +31,35 @@ after(() => servers.forEach((s) => s.close()));
 
 async function startApp(overrides: Partial<ServerConfig> = {}): Promise<Harness> {
   const calls: StructuredPromptRequest[] = [];
+  const searchCalls: GroundedSearchRequest[] = [];
   let respond: GenerateStructured = async () => ({});
+  let respondSearch: GenerateGroundedSearch = async () => ({
+    text: '{"headlines":[]}',
+    groundingChunks: [],
+    webSearchQueries: [],
+  });
   const generate: GenerateStructured = (request) => {
     calls.push(request);
     return respond(request);
   };
+  const searchGrounded: GenerateGroundedSearch = (request) => {
+    searchCalls.push(request);
+    return respondSearch(request);
+  };
   const config = {...loadConfig({TRUST_PROXY: '0'}), ...overrides};
-  const app = createApp({config, generate, roleplayTokens});
+  const app = createApp({config, generate, searchGrounded, roleplayTokens});
   app.use(jsonErrorHandler);
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const {port} = server.address() as AddressInfo;
-  return {url: `http://127.0.0.1:${port}`, calls, setResponse: (fn) => (respond = fn)};
+  return {
+    url: `http://127.0.0.1:${port}`,
+    calls,
+    searchCalls,
+    setResponse: (fn) => (respond = fn),
+    setSearchResponse: (fn) => (respondSearch = fn),
+  };
 }
 
 async function waitUntil(check: () => boolean, timeoutMs = 1_000): Promise<void> {
@@ -1518,4 +1541,70 @@ test('the Gemini daily budget stops calls with a 429 the app can show', async ()
   } finally {
     geminiBudget.configure(0);
   }
+});
+
+test('POST /api/brief/search-headlines fetches grounded headlines by language/dialect and enforces guards', async () => {
+  const h = await startApp();
+  h.setSearchResponse(async () => ({
+    text: JSON.stringify({
+      headlines: [
+        {
+          title: 'Lisboa amplia a rede de transporte elétrico metropolitano até 2027',
+          sourceName: 'Público',
+          sourceUrl: 'https://www.publico.pt/2026/11/27/local/noticia/lisboa-transporte-eletrico',
+          publishedAt: '2026-11-27T10:00:00Z',
+          ilrLevel: '2+',
+          topic: 'society',
+          orientationLine: 'Portuguese press report on urban transit expansion in Lisbon.',
+          summary: 'Lisbon municipal authorities approved new electric tram lines to ease commuter congestion.',
+          readingExcerpt:
+            'A Câmara Municipal de Lisboa aprovou esta semana o alargamento da rede de transporte elétrico para ligar bairros periféricos ao centro histórico até o final de 2027. Segundo o consórcio responsável pelo projeto, os novos veículos de emissão zero deverão transportar cerca de quarenta mil passageiros adicionais por dia útil. Associações de moradores elogiaram a redução prevista no tráfego automóvel, mas pediram calendários transparentes para minimizar transtornos durante as obras nas avenidas principais.',
+          keyVocabulary: [
+            {term: 'transporte elétrico', english: 'electric transit'},
+            {term: 'bairros periféricos', english: 'outer neighborhoods'},
+          ],
+        },
+      ],
+    }),
+    groundingChunks: [
+      {
+        title: 'Público — Lisboa amplia transporte elétrico',
+        uri: 'https://www.publico.pt/2026/11/27/local/noticia/lisboa-transporte-eletrico',
+      },
+    ],
+    webSearchQueries: ['notícias recentes Portugal Lisboa transporte'],
+  }));
+
+  const res = await post(`${h.url}/api/brief/search-headlines`, {
+    language: 'pt',
+    dialect: 'eu_portuguese',
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.country, 'Portugal');
+  assert.equal(body.language, 'pt');
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0].sourceKind, 'search');
+  assert.equal(body.groundingSources.length, 1);
+  assert.equal(h.searchCalls.length, 1);
+  assert.match(h.searchCalls[0].contents, /Portugal/);
+
+  // Study excerpt for the newly cached search headline works immediately
+  const excerptRes = await fetch(`${h.url}/api/brief/study-excerpt?briefId=${encodeURIComponent(body.items[0].id)}`);
+  assert.equal(excerptRes.status, 200);
+  const excerptBody = await excerptRes.json();
+  assert.match(excerptBody.excerpt, /Lisboa/);
+
+  // Classification guard blocks classified terms in optional query without calling searchGrounded
+  const guarded = await post(`${h.url}/api/brief/search-headlines`, {
+    language: 'pt',
+    dialect: 'eu_portuguese',
+    query: 'TOP SECRET//NOFORN maritime routes',
+  });
+  assert.equal(guarded.status, 422);
+  assert.equal(h.searchCalls.length, 1);
+
+  // Invalid language returns 400
+  const invalid = await post(`${h.url}/api/brief/search-headlines`, {language: 'fr'});
+  assert.equal(invalid.status, 400);
 });

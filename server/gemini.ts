@@ -242,3 +242,142 @@ export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient
     return parseModelJson(response.text, request.emptyMessage);
   };
 }
+
+// ---------------------------------------------------------------------------
+// Google Search grounded prompts
+// ---------------------------------------------------------------------------
+
+export interface GroundedSearchChunk {
+  title: string;
+  uri: string;
+}
+
+export interface GroundedSearchRequest {
+  model: string;
+  contents: string;
+  systemInstruction?: string;
+  thinkingLevel?: ThinkingLevel;
+  /** Message shown if the model returns nothing. */
+  emptyMessage: string;
+  budget: RetryBudget;
+  signal?: AbortSignal;
+}
+
+export interface GroundedSearchResult {
+  text: string;
+  groundingChunks: GroundedSearchChunk[];
+  webSearchQueries: string[];
+}
+
+/** Sends a prompt grounded with Google Search (`tools: [{ googleSearch: {} }]`). */
+export type GenerateGroundedSearch = (request: GroundedSearchRequest) => Promise<GroundedSearchResult>;
+
+function sanitizeHttpUri(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+export function extractGroundingMetadata(response: unknown): {
+  groundingChunks: GroundedSearchChunk[];
+  webSearchQueries: string[];
+} {
+  const candidates = (response as {candidates?: Array<{groundingMetadata?: Record<string, unknown>}>} | undefined)
+    ?.candidates;
+  const meta = candidates?.[0]?.groundingMetadata;
+  const rawChunks = Array.isArray(meta?.groundingChunks) ? meta.groundingChunks : [];
+  const seen = new Set<string>();
+  const groundingChunks: GroundedSearchChunk[] = [];
+
+  for (const chunk of rawChunks) {
+    const web = (chunk as {web?: {uri?: unknown; title?: unknown}} | undefined)?.web;
+    const uri = sanitizeHttpUri(web?.uri);
+    if (!uri || seen.has(uri)) continue;
+    seen.add(uri);
+    const title =
+      typeof web?.title === 'string' && web.title.trim() ? web.title.trim().slice(0, 140) : new URL(uri).hostname;
+    groundingChunks.push({title, uri});
+  }
+
+  const rawQueries = Array.isArray(meta?.webSearchQueries) ? meta.webSearchQueries : [];
+  const webSearchQueries = rawQueries
+    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    .map((q) => q.trim().slice(0, 160));
+
+  return {groundingChunks, webSearchQueries};
+}
+
+export function createGeminiSearchGenerator(getClient: () => GoogleGenAI = getAiClient): GenerateGroundedSearch {
+  return async (request) => {
+    const ai = getClient();
+    geminiBudget.assertAvailable();
+    const startedAt = Date.now();
+    let attempts = 0;
+    let response;
+    try {
+      response = await withRetry(
+        async (abortSignal) => {
+          attempts += 1;
+          geminiBudget.record();
+          try {
+            return await ai.models.generateContent({
+              model: request.model,
+              contents: request.contents,
+              config: {
+                systemInstruction: request.systemInstruction,
+                ...(request.thinkingLevel ? {thinkingConfig: {thinkingLevel: request.thinkingLevel}} : {}),
+                tools: [{googleSearch: {}}],
+                abortSignal,
+              },
+            });
+          } catch (err) {
+            if (!request.signal?.aborted) {
+              log.warn('gemini_search_attempt_failed', {
+                model: request.model,
+                attempt: attempts,
+                kind: abortSignal.aborted ? 'timeout' : classifyGeminiError(err),
+                ...describeError(err),
+              });
+            }
+            throw err;
+          }
+        },
+        request.budget,
+        request.signal
+      );
+    } catch (err) {
+      if (!(err instanceof ClientAbortedError)) {
+        log.error('gemini_search_failure', {
+          model: request.model,
+          attempts,
+          ms: Date.now() - startedAt,
+          kind: err instanceof UserFacingError && err.status === 504 ? 'timeout' : classifyGeminiError(err),
+          publicStatus: mapPublicError(err).status,
+          ...describeError(err),
+        });
+      }
+      throw err;
+    }
+
+    const text = (response.text ?? '').trim();
+    if (!text) {
+      throw new UserFacingError(502, request.emptyMessage);
+    }
+    const {groundingChunks, webSearchQueries} = extractGroundingMetadata(response);
+    log.info('gemini_search_call', {
+      model: request.model,
+      attempts,
+      ms: Date.now() - startedAt,
+      groundingChunks: groundingChunks.length,
+      ...usageFields(response),
+    });
+    return {text, groundingChunks, webSearchQueries};
+  };
+}

@@ -364,6 +364,13 @@ export type BriefTopic = 'society' | 'politics' | 'economy' | 'culture' | 'scite
 
 export type BriefIlrLevel = '2' | '2+' | '3' | '3+';
 
+export type BriefSourceKind = 'feed' | 'practice' | 'search';
+
+export interface BriefGroundingSource {
+  title: string;
+  uri: string;
+}
+
 export interface BriefItem {
   id: string;
   title: string;
@@ -386,6 +393,21 @@ export interface BriefItem {
    * with no transcript). DLPT drills and Gist are only offered for drillable items. Absent = drillable.
    */
   drillable?: boolean;
+  /** Origin of the item: RSS feed, seeded practice passage, or live Google Search headline. */
+  sourceKind?: BriefSourceKind;
+  /** Verified web grounding sources returned by Google Search grounding. */
+  groundingSources?: BriefGroundingSource[];
+}
+
+export interface BriefHeadlineSearchResponse {
+  country: string;
+  regionLabel: string;
+  language: TargetLanguage;
+  dialectId: string;
+  searchedAt: string;
+  items: BriefItem[];
+  groundingSources: BriefGroundingSource[];
+  searchQueries: string[];
 }
 
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';

@@ -121,4 +121,51 @@ export function registerBriefRoutes(router: Router, deps: RouteDeps, service: Br
       });
     })
   );
+
+  /**
+   * Uses Google Search grounding to fetch recent news headlines from the target country
+   * (selected by language + dialect) for reading practice.
+   */
+  router.post(
+    '/brief/search-headlines',
+    handleAsync(async (req, res) => {
+      if (!deps.searchGrounded) {
+        throw new UserFacingError(503, 'Live headline search is not configured on this server.');
+      }
+
+      const rawLanguage = req.body?.language;
+      if (rawLanguage !== 'es' && rawLanguage !== 'pt') {
+        throw new UserFacingError(400, 'Language must be "es" or "pt".');
+      }
+      const language: TargetLanguage = rawLanguage;
+      const dialectId = sanitizeString(req.body?.dialect ?? req.body?.dialectId, 40) || undefined;
+
+      const topicParam = sanitizeString(req.body?.topic, 20);
+      const topic: BriefTopic | undefined = isBriefTopic(topicParam) ? topicParam : undefined;
+
+      const workFocus = req.body?.workFocus === true;
+      const domainParam = sanitizeString(req.body?.userDomain, 40);
+      const userDomain: MilitaryDomain | undefined =
+        workFocus && isMilitaryDomain(domainParam) ? domainParam : undefined;
+
+      const query = sanitizeString(req.body?.query, 120);
+      if (query) {
+        assertUnclassifiedText(query);
+      }
+
+      const result = await service.searchTargetCountryHeadlines(
+        {
+          language,
+          dialectId,
+          topic,
+          workFocus,
+          userDomain,
+          query: query || undefined,
+        },
+        deps.searchGrounded
+      );
+
+      res.json(result);
+    })
+  );
 }

@@ -393,3 +393,79 @@ test('gist findings drop a learnerSpan that is not in the learner summary but ke
   assert.equal(result.additions[0].learnerSpan, 'Officials said it carried five people.');
   assert.equal(result.additions[1].learnerSpan, undefined);
 });
+
+test('searchTargetCountryHeadlines targets dialect country, sanitizes URLs, attaches grounding sources, and caches drillable items', async () => {
+  const {extractGroundingMetadata} = await import('./gemini.ts');
+  const meta = extractGroundingMetadata({
+    candidates: [
+      {
+        groundingMetadata: {
+          groundingChunks: [
+            {web: {uri: 'https://www.lanacion.com.ar/economia/nota-1', title: 'La Nación — Economía'}},
+            {web: {uri: 'https://www.lanacion.com.ar/economia/nota-1', title: 'Duplicate'}},
+            {web: {uri: 'javascript:alert(1)', title: 'Unsafe'}},
+          ],
+          webSearchQueries: ['noticias recientes Argentina economía'],
+        },
+      },
+    ],
+  });
+  assert.equal(meta.groundingChunks.length, 1);
+  assert.equal(meta.groundingChunks[0].uri, 'https://www.lanacion.com.ar/economia/nota-1');
+  assert.deepEqual(meta.webSearchQueries, ['noticias recientes Argentina economía']);
+
+  const svc = new BriefService();
+  let capturedPrompt = '';
+  const result = await svc.searchTargetCountryHeadlines({language: 'es', dialectId: 'rioplatense'}, async (req) => {
+    capturedPrompt = req.contents;
+    return {
+      text: JSON.stringify({
+        headlines: [
+          {
+            title: 'El Banco Central argentino ajusta las tasas de referencia ante nueva medición de precios',
+            sourceName: 'La Nación',
+            sourceUrl: 'javascript:alert(1)',
+            publishedAt: '2026-11-27T14:00:00Z',
+            ilrLevel: '3',
+            topic: 'economy',
+            orientationLine: 'Financial report from a Buenos Aires daily on monetary policy.',
+            summary: 'Argentina adjusted benchmark rates following the latest monthly inflation figures.',
+            readingExcerpt:
+              'El directorio del Banco Central de la República Argentina resolvió modificar la tasa de referencia luego de difundirse el último índice de precios al consumidor. Analistas consultados en Buenos Aires indicaron que la decisión busca contener la volatilidad cambiaria sin frenar el crédito productivo dirigido a pequeñas y medianas empresas. Las cámaras industriales valoraron la previsibilidad del calendario monetario, aunque advirtieron que la recuperación del consumo interno dependerá de la evolución salarial durante los próximos meses.',
+            keyVocabulary: [
+              {term: 'tasa de referencia', english: 'benchmark interest rate'},
+              {term: 'volatilidad cambiaria', english: 'exchange-rate volatility'},
+              {term: 'not in text phrase', english: 'should be filtered out'},
+            ],
+          },
+        ],
+      }),
+      groundingChunks: meta.groundingChunks,
+      webSearchQueries: meta.webSearchQueries,
+    };
+  });
+
+  assert.match(capturedPrompt, /Argentina/);
+  assert.match(capturedPrompt, /Avoid military or defense framing/i);
+  assert.equal(result.country, 'Argentina');
+  assert.equal(result.items.length, 1);
+
+  const item = result.items[0];
+  assert.equal(item.mediaType, 'text');
+  assert.equal(item.sourceKind, 'search');
+  assert.equal(item.drillable, true);
+  assert.equal(
+    item.sourceUrl,
+    'https://www.lanacion.com.ar/economia/nota-1',
+    'unsafe URL replaced by verified grounding URI'
+  );
+  assert.equal(item.groundingSources?.[0]?.uri, 'https://www.lanacion.com.ar/economia/nota-1');
+
+  // Cached for Study Excerpt and Feed lookup immediately
+  const study = svc.getStudyExcerpt(item.id);
+  assert.ok(study);
+  assert.equal(study.keyVocabulary.length, 2, 'vocabulary terms not in passage are filtered out');
+
+  const feed = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'});
+  assert.ok(feed.items.some((f) => f.id === item.id && f.sourceKind === 'search'));
+});

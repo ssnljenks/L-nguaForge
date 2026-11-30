@@ -2,7 +2,7 @@ import express, {type ErrorRequestHandler, type Express} from 'express';
 import type {ServerConfig} from './config.ts';
 import {clientErrorHandler} from './clientErrors.ts';
 import {toPublicError} from './errors.ts';
-import type {GenerateStructured} from './gemini.ts';
+import {createGeminiSearchGenerator, type GenerateGroundedSearch, type GenerateStructured} from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
 import {registerDebriefRoutes} from './routes/debrief.ts';
@@ -24,12 +24,14 @@ import {
 export interface AppOptions {
   config: ServerConfig;
   generate: GenerateStructured;
+  /** Google Search grounded generator; defaults to live Gemini Search. Tests pass a stub. */
+  searchGrounded?: GenerateGroundedSearch;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
   roleplayTokens?: RoleplayTokenSealer;
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({config, generate, roleplayTokens}: AppOptions): Express {
+export function createApp({config, generate, searchGrounded, roleplayTokens}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');
@@ -41,7 +43,11 @@ export function createApp({config, generate, roleplayTokens}: AppOptions): Expre
 
   const api = express.Router();
   api.use(express.json({limit: '1mb'}));
-  const deps = {generate, roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv()};
+  const deps = {
+    generate,
+    searchGrounded: searchGrounded ?? createGeminiSearchGenerator(),
+    roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
+  };
   registerOpiRoutes(api, deps);
   registerRoleplayRoutes(api, deps);
   registerTalkRoutes(api, deps);

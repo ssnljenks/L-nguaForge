@@ -9,8 +9,13 @@ import {loadConfig} from './server/config.ts';
 import {describeError, log} from './server/logger.ts';
 import {geminiBudget} from './server/quota.ts';
 import fs from 'fs';
-import {createFakeGenerator, createFakeLiveClient, FIXTURES_DIR} from './server/fakeGemini.ts';
-import {createGeminiGenerator} from './server/gemini.ts';
+import {
+  createFakeGenerator,
+  createFakeLiveClient,
+  createFakeSearchGenerator,
+  FIXTURES_DIR,
+} from './server/fakeGemini.ts';
+import {createGeminiGenerator, createGeminiSearchGenerator} from './server/gemini.ts';
 import {attachLiveBridge} from './server/live.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 
@@ -22,7 +27,8 @@ async function startServer() {
   geminiBudget.configure(config.geminiDailyCallCap);
   const fakeGenerator = config.geminiFake ? createFakeGenerator() : null;
   const generate = fakeGenerator ?? createGeminiGenerator();
-  const app = createApp({config, generate});
+  const searchGrounded = config.geminiFake ? createFakeSearchGenerator() : createGeminiSearchGenerator();
+  const app = createApp({config, generate, searchGrounded});
   const httpServer = http.createServer(app);
   if (config.geminiFake) {
     // Test-only: canned Gemini answers, fixed Brief items and their audio (see server/fakeGemini.ts).

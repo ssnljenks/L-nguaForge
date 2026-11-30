@@ -205,3 +205,75 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
   };
   return () => client as unknown as GoogleGenAI;
 }
+
+/** Deterministic Google Search stand-in for GEMINI_FAKE=1 e2e runs. */
+export function createFakeSearchGenerator() {
+  return async (request: {contents: string}) => {
+    const isPortuguese = /\bPortuguese\b/i.test(request.contents);
+    const now = new Date().toISOString();
+    if (isPortuguese) {
+      return {
+        text: JSON.stringify({
+          headlines: [
+            {
+              title: 'Governo anuncia novo pacote de investimentos em transporte ferroviário',
+              sourceName: 'Agência Brasil',
+              sourceUrl: 'https://agenciabrasil.ebc.com.br/economia/noticia/transporte-ferroviario',
+              publishedAt: now,
+              ilrLevel: '2+',
+              topic: 'economy',
+              orientationLine: 'News brief from a national news agency on rail infrastructure.',
+              summary:
+                'Authorities unveiled a multi-year rail modernization plan linking agricultural corridors to coastal ports.',
+              readingExcerpt:
+                'O Ministério dos Transportes apresentou nesta semana um plano plurianual voltado à ampliação da malha ferroviária nacional. Segundo técnicos da pasta, o objetivo principal é reduzir o custo logístico de cargas agrícolas e industriais transportadas do interior até os principais portos do litoral. Especialistas do setor destacam que a iniciativa pode diminuir a dependência do transporte rodoviário e reduzir emissões, embora ressaltem que a execução dependerá de licenças ambientais e parcerias com a iniciativa privada nos próximos cinco anos.',
+              keyVocabulary: [
+                {term: 'malha ferroviária', english: 'rail network'},
+                {term: 'custo logístico', english: 'logistics cost'},
+                {term: 'licenças ambientais', english: 'environmental permits'},
+              ],
+            },
+          ],
+        }),
+        groundingChunks: [
+          {
+            title: 'Agência Brasil — Plano ferroviário nacional',
+            uri: 'https://agenciabrasil.ebc.com.br/economia/noticia/transporte-ferroviario',
+          },
+        ],
+        webSearchQueries: ['notícias recentes Brasil economia infraestrutura'],
+      };
+    }
+    return {
+      text: JSON.stringify({
+        headlines: [
+          {
+            title: 'Autoridades municipales amplían la red de energía solar en edificios públicos',
+            sourceName: 'El Universal',
+            sourceUrl: 'https://www.eluniversal.com.mx/nacion/red-energia-solar-edificios-publicos',
+            publishedAt: now,
+            ilrLevel: '2+',
+            topic: 'scitech',
+            orientationLine: 'National press report on municipal clean-energy upgrades.',
+            summary:
+              'City officials launched a new phase of solar rooftop installations across public schools and clinics.',
+            readingExcerpt:
+              'Las autoridades municipales anunciaron esta semana la segunda etapa del programa de paneles solares en escuelas públicas, bibliotecas y clínicas comunitarias. De acuerdo con el informe oficial, la medida permitirá reducir en casi una tercera parte el gasto eléctrico anual de estos inmuebles y estabilizar el suministro durante los meses de mayor calor. Ingenieros energéticos señalaron que el ahorro acumulado se destinará al mantenimiento de infraestructura escolar y a la capacitación técnica de personal local encargado de supervisar los equipos.',
+            keyVocabulary: [
+              {term: 'paneles solares', english: 'solar panels'},
+              {term: 'gasto eléctrico', english: 'electricity expenditure'},
+              {term: 'capacitación técnica', english: 'technical training'},
+            ],
+          },
+        ],
+      }),
+      groundingChunks: [
+        {
+          title: 'El Universal — Red de energía solar en edificios públicos',
+          uri: 'https://www.eluniversal.com.mx/nacion/red-energia-solar-edificios-publicos',
+        },
+      ],
+      webSearchQueries: ['noticias recientes México energía infraestructura'],
+    };
+  };
+}
