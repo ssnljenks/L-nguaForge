@@ -29,7 +29,7 @@ export const VocabReminderToast: React.FC<VocabReminderToastProps> = ({
       aria-live="polite"
       aria-label="Overdue FSRS vocabulary reminder"
       data-testid="vocab-overdue-toast"
-      className="mb-4 md:mb-0 md:fixed md:bottom-5 md:right-5 md:z-40 md:w-[400px] rounded-xl border border-[#D99B26]/40 bg-[#111922]/98 backdrop-blur-md p-4 shadow-2xl transition-all duration-200"
+      className="mb-4 md:max-w-xl rounded-xl border border-[#D99B26]/40 bg-[#111922] p-4 shadow-lg transition-all duration-200"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
