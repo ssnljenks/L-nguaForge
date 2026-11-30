@@ -86,7 +86,9 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
   const fetchFromAi = async (clean: string, cacheKey: string) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setError(
-        'You appear to be offline. Built-in military, aviation, radio, and previously asked phrases work offline—reconnect to ask AI for custom local slang.'
+        workTalk
+          ? 'You appear to be offline. Built-in military, aviation, radio, and previously asked phrases work offline—reconnect to ask AI for custom local slang.'
+          : 'You appear to be offline. Previously asked phrases work offline—reconnect to ask AI for custom local slang.'
       );
       return;
     }
@@ -123,12 +125,13 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
     setError(null);
     setLastSubmittedQuery(clean);
 
-    // 1. Check built-in offline Air Force & joint military repository first (0 API calls, lazy-loaded chunk)
+    // 1. Work talk only (Work focus ON): check the built-in offline military repository first
+    //    (0 API calls, lazy-loaded chunk). With Work focus off, military phrasing must never surface here.
     const {lookupOfflineMilitaryPhrase, normalizeRepoText} = await import('../../utils/militaryRepoSearch');
     const normQuery = normalizeRepoText(clean);
     const cacheKey = buildCacheKey(tutor.language, tutor.dialectId, workTalk, slangLevel, normQuery);
 
-    const offlineMatch = lookupOfflineMilitaryPhrase(tutor.language, clean);
+    const offlineMatch = workTalk ? lookupOfflineMilitaryPhrase(tutor.language, clean) : null;
     if (offlineMatch) {
       incrementApiSavedCount(1);
       setVersions(offlineMatch.options);
@@ -192,7 +195,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
             How do locals say…
           </h2>
           <p className="text-xs text-[#94A3B8]">
-            {tutor.name} · {tutor.city} ({slangSpec.label}) · Checks offline military repo first
+            {tutor.name} · {tutor.city} ({slangSpec.label}){workTalk ? ' · Checks offline military repo first' : ''}
           </p>
         </div>
 
@@ -219,7 +222,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
             placeholder={
               workTalk
                 ? 'e.g. hydraulic leak, radio check, JTAC, server outage…'
-                : 'e.g. I’m running late because of traffic, or hydraulic leak'
+                : 'e.g. I’m running late because of traffic'
             }
             className="flex-1 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3.5 py-2 text-sm text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
           />

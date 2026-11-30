@@ -93,6 +93,7 @@ export const FlagWordDrawer: React.FC<FlagWordDrawerProps> = ({
         dialect: config.dialect,
         domain: config.domain,
         englishQuery: query,
+        includeMilitary: config.workFocusEnabled === true,
       });
       if (seq === requestSeqRef.current) setResult(res);
     } catch (err) {
