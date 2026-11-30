@@ -9,6 +9,8 @@ import {
 import type {
   IlrFunctionCheck,
   IlrFunctionRating,
+  MilitaryDomain,
+  MissionConfig,
   OpiFocusLevel,
   OpiPhase,
   OpiProbeLevel,
@@ -16,6 +18,20 @@ import type {
   TurnAssessment,
   TurnOutcome,
 } from '../types.ts';
+
+/** The OPI and role-play always use general content, whatever Work focus is set to. */
+export const OPI_CONTENT_DOMAIN: MilitaryDomain = 'general_policy';
+
+/** "How do I say…?" inside an OPI call: general content only, never the offline military repository. */
+export function buildOpiTotRequest(config: Pick<MissionConfig, 'language' | 'dialect'>, englishQuery: string) {
+  return {
+    language: config.language,
+    dialect: config.dialect,
+    domain: OPI_CONTENT_DOMAIN,
+    englishQuery,
+    includeMilitary: false,
+  };
+}
 
 export const OPI_STANDARD_DURATION_SECONDS = 18 * 60;
 export const OPI_TARGETED_RETRY_DURATION_SECONDS = 3 * 60;

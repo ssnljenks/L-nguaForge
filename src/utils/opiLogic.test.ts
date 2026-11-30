@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DEFAULT_MISSION_CONFIG} from '../data/seedData.ts';
 import {
+  buildOpiTotRequest,
   buildWaveformBars,
   determineNextOpiStep,
   extractClipWindow,
@@ -8,6 +10,7 @@ import {
   normalizeIlrFunctionKey,
   normalizeLevelFunctions,
   normalizeOpiPhase,
+  OPI_CONTENT_DOMAIN,
   OPI_STANDARD_DURATION_SECONDS,
   OPI_TARGETED_RETRY_DURATION_SECONDS,
   pickNextFunctionForLevel,
@@ -294,4 +297,22 @@ test('adaptive OPI still steps down when the latest Level 2 evidence breaks down
     'drops to Level 1 after repeated Level 2 breakdowns'
   );
   assert.equal(steps[steps.length - 1].phase === 'probe' && steps[steps.length - 1].probe === 3, false);
+});
+
+test('OPI "How do I say…?" always asks for general content, even with Work focus on (product rule)', () => {
+  for (const workFocusEnabled of [false, true]) {
+    const config = {
+      ...DEFAULT_MISSION_CONFIG,
+      language: 'pt' as const,
+      dialect: 'br_standard',
+      domain: 'c2_comms' as const,
+      workFocusEnabled,
+    };
+    const req = buildOpiTotRequest(config, 'radio check');
+    assert.equal(req.domain, 'general_policy', `workFocus=${workFocusEnabled}`);
+    assert.equal(req.includeMilitary, false, `workFocus=${workFocusEnabled}`);
+    assert.equal(req.domain, OPI_CONTENT_DOMAIN);
+    assert.equal(req.language, 'pt');
+    assert.equal(req.englishQuery, 'radio check');
+  }
 });
