@@ -290,7 +290,15 @@ export interface GroundedSearchResult {
   text: string;
   groundingChunks: GroundedSearchChunk[];
   webSearchQueries: string[];
+  /**
+   * groundingMetadata.searchEntryPoint.renderedContent: Google's Search Suggestions (HTML + CSS). Google's terms
+   * require showing it, unmodified, with the grounded results. Empty when the model returned none.
+   */
+  searchEntryPointHtml?: string;
 }
+
+/** Search Suggestions HTML is a few kB; anything far bigger is not passed on. */
+export const MAX_SEARCH_ENTRY_POINT_CHARS = 64 * 1024;
 
 /** Sends a prompt grounded with Google Search (`tools: [{ googleSearch: {} }]`). */
 export type GenerateGroundedSearch = (request: GroundedSearchRequest) => Promise<GroundedSearchResult>;
@@ -311,6 +319,7 @@ function sanitizeHttpUri(raw: unknown): string {
 export function extractGroundingMetadata(response: unknown): {
   groundingChunks: GroundedSearchChunk[];
   webSearchQueries: string[];
+  searchEntryPointHtml: string;
 } {
   const candidates = (response as {candidates?: Array<{groundingMetadata?: Record<string, unknown>}>} | undefined)
     ?.candidates;
@@ -332,9 +341,14 @@ export function extractGroundingMetadata(response: unknown): {
   const rawQueries = Array.isArray(meta?.webSearchQueries) ? meta.webSearchQueries : [];
   const webSearchQueries = rawQueries
     .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    .slice(0, 10)
     .map((q) => q.trim().slice(0, 160));
 
-  return {groundingChunks, webSearchQueries};
+  const rendered = (meta?.searchEntryPoint as {renderedContent?: unknown} | undefined)?.renderedContent;
+  const searchEntryPointHtml =
+    typeof rendered === 'string' && rendered.length <= MAX_SEARCH_ENTRY_POINT_CHARS ? rendered : '';
+
+  return {groundingChunks: groundingChunks.slice(0, 20), webSearchQueries, searchEntryPointHtml};
 }
 
 export function createGeminiSearchGenerator(getClient: () => GoogleGenAI = getAiClient): GenerateGroundedSearch {
@@ -393,15 +407,17 @@ export function createGeminiSearchGenerator(getClient: () => GoogleGenAI = getAi
     if (!text) {
       throw new UserFacingError(502, request.emptyMessage);
     }
-    const {groundingChunks, webSearchQueries} = extractGroundingMetadata(response);
+    const {groundingChunks, webSearchQueries, searchEntryPointHtml} = extractGroundingMetadata(response);
     log.info('gemini_search_call', {
       model: request.model,
       attempts,
       ms: Date.now() - startedAt,
       groundingChunks: groundingChunks.length,
+      searchQueries: webSearchQueries.length,
+      hasSearchEntryPoint: searchEntryPointHtml.length > 0,
       ...usageFields(response),
     });
-    return {text, groundingChunks, webSearchQueries};
+    return {text, groundingChunks, webSearchQueries, searchEntryPointHtml};
   };
 }
 
@@ -504,4 +520,3 @@ export function createGeminiSpeechSynthesizer(getClient: () => GoogleGenAI = get
     return {audio, mimeType};
   };
 }
-

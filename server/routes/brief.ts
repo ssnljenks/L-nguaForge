@@ -4,10 +4,17 @@ import {isMilitaryDomain} from '../../src/utils/ilrLogic.ts';
 import type {BriefIlrLevel, BriefMediaType, BriefTopic, MilitaryDomain, TargetLanguage} from '../../src/types.ts';
 import {BriefService, globalBriefService} from '../briefService.ts';
 import {handleAsync, UserFacingError} from '../errors.ts';
+import {createDailyBudget, createDailyKeyedCounter} from '../quota.ts';
 import {assertUnclassifiedText, sanitizeString, validateLanguage} from '../validation.ts';
 import type {RouteDeps} from './types.ts';
 
+export const GROUNDED_SEARCH_DAILY_LIMIT_MESSAGE =
+  'You have reached today’s limit for live headline searches. It resets at 00:00 UTC. The feed and earlier headlines still work.';
+
 export function registerBriefRoutes(router: Router, deps: RouteDeps, service: BriefService = globalBriefService): void {
+  const groundedSearchesPerIp = createDailyKeyedCounter();
+  const groundedSearchesTotal = createDailyBudget(deps.limits?.groundedSearchDailyCap ?? 0);
+
   /**
    * Returns filtered open-source brief items with scrubbed public fields.
    */
@@ -128,7 +135,7 @@ export function registerBriefRoutes(router: Router, deps: RouteDeps, service: Br
    */
   router.post(
     '/brief/search-headlines',
-    handleAsync(async (req, res) => {
+    handleAsync(async (req, res, signal) => {
       if (!deps.searchGrounded) {
         throw new UserFacingError(503, 'Live headline search is not configured on this server.');
       }
@@ -153,18 +160,18 @@ export function registerBriefRoutes(router: Router, deps: RouteDeps, service: Br
         assertUnclassifiedText(query);
       }
 
-      const result = await service.searchTargetCountryHeadlines(
-        {
-          language,
-          dialectId,
-          topic,
-          workFocus,
-          userDomain,
-          query: query || undefined,
-        },
-        deps.searchGrounded
-      );
+      const clientKey = req.ip ?? 'unknown';
+      const params = {language, dialectId, topic, workFocus, userDomain, query: query || undefined, clientKey, signal};
+      // Repeats within 15 minutes are answered from memory and cost nothing, so only new searches are capped.
+      if (!service.hasRecentHeadlineSearch(params)) {
+        groundedSearchesTotal.assertAvailable();
+        if (!groundedSearchesPerIp.tryTake(clientKey, deps.limits?.groundedSearchDailyPerIp ?? 0)) {
+          throw new UserFacingError(429, GROUNDED_SEARCH_DAILY_LIMIT_MESSAGE);
+        }
+        groundedSearchesTotal.record();
+      }
 
+      const result = await service.searchTargetCountryHeadlines(params, deps.searchGrounded);
       res.json(result);
     })
   );

@@ -206,6 +206,11 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
   return () => client as unknown as GoogleGenAI;
 }
 
+/** Stand-in for Google's Search Suggestions chip (the real one is HTML + CSS from groundingMetadata). */
+export const FAKE_SEARCH_ENTRY_POINT_HTML =
+  '<style>.chip{display:inline-block;padding:6px 12px;border-radius:16px;border:1px solid #ccc;font:14px sans-serif;color:#1f1f1f;background:#fff;text-decoration:none}</style>' +
+  '<div class="container"><a class="chip" href="https://www.google.com/search?q=noticias+recientes">noticias recientes</a></div>';
+
 /** Deterministic Google Search stand-in for GEMINI_FAKE=1 e2e runs. */
 export function createFakeSearchGenerator() {
   return async (request: {contents: string}) => {
@@ -242,6 +247,7 @@ export function createFakeSearchGenerator() {
           },
         ],
         webSearchQueries: ['notícias recentes Brasil economia infraestrutura'],
+        searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
       };
     }
     return {
@@ -274,6 +280,7 @@ export function createFakeSearchGenerator() {
         },
       ],
       webSearchQueries: ['noticias recientes México energía infraestructura'],
+      searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
     };
   };
 }
@@ -312,4 +319,3 @@ export function createFakeSpeechSynthesizer(): SynthesizeSpeech {
     mimeType: 'audio/wav',
   });
 }
-

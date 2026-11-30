@@ -61,6 +61,12 @@ export interface StoredBriefItem extends BriefItem {
 }
 
 const MAX_CACHE_SIZE = 150;
+/** Same learner, same search within this window: answer from memory instead of a new billed grounded call. */
+export const HEADLINE_SEARCH_CACHE_TTL_MS = 15 * 60_000;
+const MAX_HEADLINE_SEARCH_CACHE_ENTRIES = 300;
+/** Grounded items stay drillable by id for this long; they never enter the shared feed. */
+const SEARCH_ITEM_TTL_MS = 2 * 60 * 60_000;
+const MAX_SEARCH_ITEMS = 300;
 /** Output caps for feed-derived and model-written fields (REVIEW M-4). */
 export const BRIEF_FIELD_LIMITS = {
   title: 200,
@@ -443,6 +449,11 @@ export interface SearchHeadlinesParams {
   userDomain?: MilitaryDomain;
   query?: string;
   signal?: AbortSignal;
+  /**
+   * Who asked (the client IP). Grounded results may only be shown to the end user who asked, so the in-memory
+   * result cache and in-flight sharing are per client.
+   */
+  clientKey?: string;
 }
 
 const VALID_DOMAINS: readonly MilitaryDomain[] = [
@@ -512,6 +523,13 @@ export class BriefService {
   private inFlightRefresh: Promise<{fetchedCount: number; newItemsCount: number}> | null = null;
   private lastRefreshCompletedAtMs = 0;
   private inFlightHeadlineSearches = new Map<string, Promise<BriefHeadlineSearchResponse>>();
+  private headlineSearchResults = new Map<string, {response: BriefHeadlineSearchResponse; storedAt: number}>();
+  /**
+   * Google Search grounded items, kept apart from the shared feed cache: Google's terms allow showing grounded
+   * results only to the end user who asked, so getFeed never lists them. They stay addressable by id for drills,
+   * Study and Brief-it-back, for a limited time.
+   */
+  private searchItems = new Map<string, {item: StoredBriefItem; storedAt: number}>();
 
   private readonly fetchOptions: Pick<FeedFetchOptions, 'resolveHost' | 'fetchImpl'>;
 
@@ -633,13 +651,18 @@ export class BriefService {
     searchGrounded: GenerateGroundedSearch
   ): Promise<BriefHeadlineSearchResponse> {
     const country = getTargetNewsCountry(params.language, params.dialectId);
-    const key = [
-      country.languageCode,
-      country.dialectId,
-      params.topic ?? 'all',
-      params.workFocus ? (params.userDomain ?? 'work') : 'general',
-      (params.query ?? '').trim().toLowerCase(),
-    ].join('|');
+    const key = this.headlineSearchKey(params);
+
+    const nowMs = Date.now();
+    const recent = this.headlineSearchResults.get(key);
+    if (recent && nowMs - recent.storedAt < HEADLINE_SEARCH_CACHE_TTL_MS) {
+      // Refresh the items' lifetime so drills on a cached answer keep working.
+      for (const item of recent.response.items) {
+        const stored = this.searchItems.get(item.id);
+        if (stored) stored.storedAt = nowMs;
+      }
+      return {...recent.response, cached: true};
+    }
 
     const existing = this.inFlightHeadlineSearches.get(key);
     if (existing) return existing;
@@ -775,7 +798,7 @@ Rules:
           groundingSources: itemSources,
         };
 
-        this.cache.set(id, stored);
+        this.searchItems.set(id, {item: stored, storedAt: Date.now()});
         storedItems.push(stored);
       }
 
@@ -786,9 +809,9 @@ Rules:
         );
       }
 
-      this.pruneCache();
+      this.pruneSearchItems();
 
-      return {
+      const response: BriefHeadlineSearchResponse = {
         country: country.countryName,
         regionLabel: country.displayLabel,
         language: country.languageCode,
@@ -797,7 +820,10 @@ Rules:
         items: storedItems.map((item) => this.toPublicItem(item)),
         groundingSources,
         searchQueries: grounded.webSearchQueries,
+        searchEntryPointHtml: grounded.searchEntryPointHtml ?? '',
       };
+      this.rememberHeadlineSearch(key, response);
+      return response;
     })();
 
     this.inFlightHeadlineSearches.set(key, run);
@@ -808,8 +834,65 @@ Rules:
     }
   }
 
+  private headlineSearchKey(params: SearchHeadlinesParams): string {
+    const country = getTargetNewsCountry(params.language, params.dialectId);
+    return [
+      params.clientKey ?? 'anonymous',
+      country.languageCode,
+      country.dialectId,
+      params.topic ?? 'all',
+      params.workFocus ? (params.userDomain ?? 'work') : 'general',
+      (params.query ?? '').trim().toLowerCase(),
+    ].join('|');
+  }
+
+  /** True when the same learner ran the same search in the last 15 minutes (the answer is free). */
+  public hasRecentHeadlineSearch(params: SearchHeadlinesParams): boolean {
+    const key = this.headlineSearchKey(params);
+    const recent = this.headlineSearchResults.get(key);
+    return Boolean(
+      (recent && Date.now() - recent.storedAt < HEADLINE_SEARCH_CACHE_TTL_MS) || this.inFlightHeadlineSearches.has(key)
+    );
+  }
+
+  private rememberHeadlineSearch(key: string, response: BriefHeadlineSearchResponse): void {
+    const nowMs = Date.now();
+    this.headlineSearchResults.delete(key);
+    this.headlineSearchResults.set(key, {response, storedAt: nowMs});
+    for (const [k, v] of this.headlineSearchResults) {
+      if (
+        this.headlineSearchResults.size <= MAX_HEADLINE_SEARCH_CACHE_ENTRIES &&
+        nowMs - v.storedAt < HEADLINE_SEARCH_CACHE_TTL_MS
+      ) {
+        break;
+      }
+      this.headlineSearchResults.delete(k);
+    }
+  }
+
+  private pruneSearchItems(): void {
+    const nowMs = Date.now();
+    for (const [id, v] of this.searchItems) {
+      if (nowMs - v.storedAt > SEARCH_ITEM_TTL_MS || this.searchItems.size > MAX_SEARCH_ITEMS)
+        this.searchItems.delete(id);
+    }
+  }
+
+  /** Feed items, or a grounded search item that has not expired. */
+  private lookupItem(id: string): StoredBriefItem | undefined {
+    const feedItem = this.cache.get(id);
+    if (feedItem) return feedItem;
+    const searchItem = this.searchItems.get(id);
+    if (!searchItem) return undefined;
+    if (Date.now() - searchItem.storedAt > SEARCH_ITEM_TTL_MS) {
+      this.searchItems.delete(id);
+      return undefined;
+    }
+    return searchItem.item;
+  }
+
   public getItemById(id: string): StoredBriefItem | undefined {
-    return this.cache.get(id);
+    return this.lookupItem(id);
   }
 
   public getStudyExcerpt(id: string): {
@@ -820,7 +903,7 @@ Rules:
     excerpt: string;
     keyVocabulary: {term: string; english: string}[];
   } | null {
-    const item = this.cache.get(id);
+    const item = this.lookupItem(id);
     if (!item) return null;
 
     const excerpt = item.studyExcerpt || item.summary;
@@ -840,7 +923,7 @@ Rules:
    * Strictly validates schema, trap types, justifications, and source-quote grounding.
    */
   public async generateDrill(briefId: string, generate: GenerateStructured): Promise<BriefDrill> {
-    const item = this.cache.get(briefId);
+    const item = this.lookupItem(briefId);
     if (!item) {
       throw new UserFacingError(404, `Brief item "${briefId}" not found.`);
     }
@@ -973,7 +1056,7 @@ STRICT DLPT5 ITEM REQUIREMENTS:
    * Highlights additions (unsupported claims not in the source) as the highest-severity fidelity error.
    */
   public async gradeGist(briefId: string, summary: string, generate: GenerateStructured): Promise<GistGradeResult> {
-    const item = this.cache.get(briefId);
+    const item = this.lookupItem(briefId);
     if (!item) {
       throw new UserFacingError(404, `Brief item "${briefId}" not found.`);
     }

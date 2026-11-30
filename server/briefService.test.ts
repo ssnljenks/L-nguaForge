@@ -466,8 +466,49 @@ test('searchTargetCountryHeadlines targets dialect country, sanitizes URLs, atta
   assert.ok(study);
   assert.equal(study.keyVocabulary.length, 2, 'vocabulary terms not in passage are filtered out');
 
+  // Google's terms: grounded results are shown only to the learner who searched, so they never enter the shared feed.
   const feed = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'});
-  assert.ok(feed.items.some((f) => f.id === item.id && f.sourceKind === 'search'));
+  assert.ok(!feed.items.some((f) => f.id === item.id || f.sourceKind === 'search'));
+  assert.ok(svc.getItemById(item.id), 'still drillable by id for the learner who searched');
+});
+
+test('headline searches are cached per learner for 15 minutes and never shared between learners', async () => {
+  const svc = new BriefService();
+  let calls = 0;
+  const search = async () => {
+    calls += 1;
+    return {
+      text: JSON.stringify({
+        headlines: [
+          {
+            title: `Titular número ${calls} sobre la economía regional y el empleo`,
+            sourceName: 'Diario Test',
+            readingExcerpt: Array.from({length: 40}, (_, i) => `palabra${i}`).join(' '),
+          },
+        ],
+      }),
+      groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
+      webSearchQueries: ['q'],
+      searchEntryPointHtml: '<div class="chip">q</div>',
+    };
+  };
+  const base = {language: 'es' as const, dialectId: 'rioplatense'};
+
+  const first = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
+  assert.equal(first.searchEntryPointHtml, '<div class="chip">q</div>', 'Search Suggestions passed through unmodified');
+  assert.ok(svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.1'}));
+
+  const again = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
+  assert.equal(calls, 1, 'same learner, same search: no new grounded call');
+  assert.equal(again.cached, true);
+  assert.deepEqual(
+    again.items.map((i) => i.id),
+    first.items.map((i) => i.id)
+  );
+
+  assert.ok(!svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.2'}));
+  await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.2'}, search);
+  assert.equal(calls, 2, 'another learner gets their own grounded call, not the first learner’s results');
 });
 
 test('background brief analysis uses fastLookup + bestEffort and preserves fallback item on timeout', async () => {
@@ -494,3 +535,13 @@ test('background brief analysis uses fastLookup + bestEffort and preserves fallb
   assert.equal(item.drillable, true);
 });
 
+test('extractGroundingMetadata keeps Search Suggestions HTML unmodified and drops oversized or non-string values', async () => {
+  const {extractGroundingMetadata, MAX_SEARCH_ENTRY_POINT_CHARS} = await import('./gemini.ts');
+  const html = '<style>.chip{}</style><div class="container"><a href="https://www.google.com/search?q=a">a</a></div>';
+  const withChip = (renderedContent: unknown) =>
+    extractGroundingMetadata({candidates: [{groundingMetadata: {searchEntryPoint: {renderedContent}}}]});
+  assert.equal(withChip(html).searchEntryPointHtml, html);
+  assert.equal(withChip(42).searchEntryPointHtml, '');
+  assert.equal(withChip('x'.repeat(MAX_SEARCH_ENTRY_POINT_CHARS + 1)).searchEntryPointHtml, '');
+  assert.equal(extractGroundingMetadata({}).searchEntryPointHtml, '');
+});

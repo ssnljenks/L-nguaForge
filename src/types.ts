@@ -408,6 +408,13 @@ export interface BriefHeadlineSearchResponse {
   items: BriefItem[];
   groundingSources: BriefGroundingSource[];
   searchQueries: string[];
+  /**
+   * Google's Search Suggestions (groundingMetadata.searchEntryPoint.renderedContent, HTML + CSS). Google's terms
+   * require showing it, unmodified, wherever these grounded results are shown. Empty when none was returned.
+   */
+  searchEntryPointHtml: string;
+  /** True when the server answered from its 15-minute per-learner cache (no new grounded call). */
+  cached?: boolean;
 }
 
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';

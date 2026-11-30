@@ -19,6 +19,7 @@ import {fetchBriefFeed, searchBriefHeadlines, triggerBriefRefresh} from '../../s
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {BriefFeedCard} from './BriefFeedCard';
+import {SearchSuggestions} from './SearchSuggestions';
 import {BriefDrillModal} from './BriefDrillModal';
 import {BriefGistModal} from './BriefGistModal';
 import {BriefStudySheet} from './BriefStudySheet';
@@ -147,29 +148,9 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
         userDomain: config.workFocusEnabled && workFilterActive ? config.domain : undefined,
         query: searchQuery.trim() || undefined,
       });
+      // Grounded results are shown on their own, with Google's Search Suggestions, and only to this learner
+      // (Google's terms): they are not mixed into the feed list below.
       setHeadlineSearchResult(result);
-
-      const seq = ++loadSeqRef.current;
-      const refreshed = await fetchBriefFeed({
-        language: config.language,
-        mediaType: 'text',
-        level: selectedLevel !== 'all' ? selectedLevel : undefined,
-        topic: selectedTopic !== 'all' ? selectedTopic : undefined,
-        workFilter: workFilterActive,
-        userDomain: workFilterActive ? config.domain : undefined,
-        searchQuery: debouncedQuery || undefined,
-      }).catch(() => null);
-      if (seq !== loadSeqRef.current) return;
-
-      const mergedById = new Map<string, BriefItem>();
-      for (const item of result.items) mergedById.set(item.id, item);
-      for (const item of refreshed?.items ?? []) {
-        if (!mergedById.has(item.id)) mergedById.set(item.id, item);
-      }
-      setItems(Array.from(mergedById.values()));
-      if (refreshed?.lastRefreshedAt) setLastRefreshedAt(refreshed.lastRefreshedAt);
-      setFeedError(null);
-      setLoading(false);
     } catch (err) {
       setSearchError(
         err instanceof Error
@@ -449,11 +430,23 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setHeadlineSearchResult(null)}
-                aria-label="Dismiss Google Search summary"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#1A2634] shrink-0 transition-colors"
+                aria-label="Close live headlines"
+                className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#1A2634] shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            <SearchSuggestions html={activeHeadlineSearch.searchEntryPointHtml ?? ''} />
+            <div className="grid grid-cols-1 gap-4 pt-1" data-testid="brief-search-results">
+              {activeHeadlineSearch.items.map((item) => (
+                <BriefFeedCard
+                  key={item.id}
+                  item={item}
+                  onOpenDrill={(it) => setDrillItem(it)}
+                  onBriefItBack={onBriefItBack}
+                  onOpenStudy={(it) => setStudyItem(it)}
+                />
+              ))}
             </div>
           </div>
         )}
@@ -527,7 +520,7 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
       {drillItem && (
         <BriefDrillModal
           item={drillItem}
-          allPassages={[...items, ...SEED_BRIEF_ITEMS]}
+          allPassages={[...(activeHeadlineSearch?.items ?? []), ...items, ...SEED_BRIEF_ITEMS]}
           config={config}
           vocabItems={vocabItems}
           onClose={() => setDrillItem(null)}

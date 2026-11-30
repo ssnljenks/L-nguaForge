@@ -1608,3 +1608,53 @@ test('POST /api/brief/search-headlines fetches grounded headlines by language/di
   const invalid = await post(`${h.url}/api/brief/search-headlines`, {language: 'fr'});
   assert.equal(invalid.status, 400);
 });
+
+function groundedHeadline(title: string) {
+  return {
+    text: JSON.stringify({
+      headlines: [
+        {
+          title,
+          sourceName: 'Diario Test',
+          sourceUrl: 'https://diario.test/nota',
+          readingExcerpt: Array.from({length: 60}, (_, i) => `palabra${i}`).join(' '),
+        },
+      ],
+    }),
+    groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
+    webSearchQueries: ['noticias recientes'],
+    searchEntryPointHtml:
+      '<style>.chip{color:#000}</style><a class="chip" href="https://www.google.com/search?q=x">x</a>',
+  };
+}
+
+test('POST /api/brief/search-headlines: Search Suggestions returned, repeats cached, results kept out of the feed, daily cap per IP', async () => {
+  const h = await startApp({groundedSearchDailyPerIp: 2});
+  let n = 0;
+  h.setSearchResponse(async () => groundedHeadline(`Titular de prueba número ${++n} sobre la economía regional`));
+  const search = (query: string) =>
+    post(`${h.url}/api/brief/search-headlines`, {language: 'es', dialect: 'mexican', query});
+
+  const first = await search('energía cap-test');
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.match(body.searchEntryPointHtml, /class="chip"/);
+
+  // Same learner, same search: answered from the 15-minute cache, no billed call, not counted.
+  const repeat = await search('energía cap-test');
+  assert.equal(repeat.status, 200);
+  assert.equal((await repeat.json()).cached, true);
+  assert.equal(h.searchCalls.length, 1);
+
+  // Grounded results are for the learner who asked: never listed in the shared feed.
+  const feed = await (await fetch(`${h.url}/api/brief/feed?language=es&mediaType=text`)).json();
+  assert.ok(!feed.items.some((i: {sourceKind?: string}) => i.sourceKind === 'search'));
+
+  assert.equal((await search('agua cap-test')).status, 200);
+  assert.equal(h.searchCalls.length, 2);
+  const capped = await search('turismo cap-test');
+  assert.equal(capped.status, 429);
+  assert.match((await capped.json()).error, /limit for live headline searches/);
+  assert.equal(h.searchCalls.length, 2, 'over the cap: no grounded call');
+  assert.equal((await search('energía cap-test')).status, 200, 'cached answers still work over the cap');
+});
