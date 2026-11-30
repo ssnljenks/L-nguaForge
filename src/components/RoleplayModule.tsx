@@ -194,12 +194,27 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         lang: dialectInfo.bcp47,
         rate: config.speechRate,
         voiceURI: config.voiceURI,
+        natural: true,
+        liveVoice: config.liveVoice,
+        language: config.language,
+        dialect: dialectInfo.id,
+        persona: 'roleplay',
         onEnd: () => {
           startListeningIfUnmuted();
         },
       });
     },
-    [config.autoSpeakExaminer, config.speechRate, config.voiceURI, dialectInfo.bcp47, startListeningIfUnmuted, tts]
+    [
+      config.autoSpeakExaminer,
+      config.language,
+      config.liveVoice,
+      config.speechRate,
+      config.voiceURI,
+      dialectInfo.bcp47,
+      dialectInfo.id,
+      startListeningIfUnmuted,
+      tts,
+    ]
   );
 
   const handleChangeLevel = (nextLevel: IlrBaseLevel) => {
@@ -526,7 +541,16 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         onRepeatExaminer={handleRepeat}
         onEndCall={handleEndCall}
         onSpeakText={(text) =>
-          tts.speak(text, {lang: dialectInfo.bcp47, rate: config.speechRate, voiceURI: config.voiceURI})
+          tts.speak(text, {
+            lang: dialectInfo.bcp47,
+            rate: config.speechRate,
+            voiceURI: config.voiceURI,
+            natural: true,
+            liveVoice: config.liveVoice,
+            language: config.language,
+            dialect: dialectInfo.id,
+            persona: 'roleplay',
+          })
         }
         onSaveVocab={onSaveVocab}
       />

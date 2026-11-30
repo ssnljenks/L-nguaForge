@@ -172,12 +172,27 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         lang: dialectInfo.bcp47,
         rate: config.speechRate,
         voiceURI: config.voiceURI,
+        natural: true,
+        liveVoice: config.liveVoice,
+        language: config.language,
+        dialect: dialectInfo.id,
+        persona: 'examiner',
         onEnd: () => {
           startListeningIfUnmuted();
         },
       });
     },
-    [config.autoSpeakExaminer, config.speechRate, config.voiceURI, dialectInfo.bcp47, startListeningIfUnmuted, tts]
+    [
+      config.autoSpeakExaminer,
+      config.language,
+      config.liveVoice,
+      config.speechRate,
+      config.voiceURI,
+      dialectInfo.bcp47,
+      dialectInfo.id,
+      startListeningIfUnmuted,
+      tts,
+    ]
   );
 
   const launchCall = useCallback(
@@ -418,6 +433,9 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
           tts.speak(englishSetupCue, {
             lang: 'en-US',
             rate: 1.0,
+            natural: true,
+            liveVoice: config.liveVoice,
+            persona: 'examiner',
             onEnd: () => speakExaminerTurn(openRp.characterText),
           });
         } else {
@@ -720,7 +738,16 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         onRepeatExaminer={handleRepeatExaminer}
         onEndCall={handleEndCall}
         onSpeakText={(text) =>
-          tts.speak(text, {lang: dialectInfo.bcp47, rate: config.speechRate, voiceURI: config.voiceURI})
+          tts.speak(text, {
+            lang: dialectInfo.bcp47,
+            rate: config.speechRate,
+            voiceURI: config.voiceURI,
+            natural: true,
+            liveVoice: config.liveVoice,
+            language: config.language,
+            dialect: dialectInfo.id,
+            persona: 'examiner',
+          })
         }
         onSaveVocab={onSaveVocab}
       />

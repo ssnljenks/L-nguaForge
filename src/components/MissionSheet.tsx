@@ -181,11 +181,32 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           )}
         </div>
 
-        {/* Live AI Voice */}
+        {/* Natural AI Voice (Talk & Test Prep) */}
         <div className="space-y-2 pt-3 border-t border-[#23303E]">
-          <label htmlFor="mission-sheet-live-voice" className="block text-xs font-medium text-[#CBD5E1]">
-            Live Voice Partner
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="mission-sheet-live-voice" className="text-xs font-medium text-[#CBD5E1]">
+              AI Voice (Talk &amp; Test Prep)
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                tts.speak(config.language === 'es' ? 'Prueba de audio operativa.' : 'Teste de áudio operacional.', {
+                  lang: dialectInfo.bcp47,
+                  rate: config.speechRate,
+                  voiceURI: config.voiceURI,
+                  natural: true,
+                  liveVoice: config.liveVoice,
+                  language: config.language,
+                  dialect: dialectInfo.id,
+                  persona: 'sample',
+                })
+              }
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white transition-colors"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />
+              <span>{tts.isSpeaking ? 'Playing…' : 'Test'}</span>
+            </button>
+          </div>
           <select
             id="mission-sheet-live-voice"
             value={config.liveVoice}
@@ -200,27 +221,11 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           </select>
         </div>
 
-        {/* Browser TTS Voice (used by OPI / Interp / Recall audio playback) */}
+        {/* Browser TTS Fallback Voice (used offline & for instant single-word Vocab taps) */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="mission-sheet-tts-voice" className="text-xs font-medium text-[#CBD5E1]">
-              Examiner &amp; Playback Voice ({dialectInfo.bcp47})
-            </label>
-            <button
-              type="button"
-              onClick={() =>
-                tts.speak(config.language === 'es' ? 'Prueba de audio operativa.' : 'Teste de áudio operacional.', {
-                  lang: dialectInfo.bcp47,
-                  rate: config.speechRate,
-                  voiceURI: config.voiceURI,
-                })
-              }
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white transition-colors"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>Test</span>
-            </button>
-          </div>
+          <label htmlFor="mission-sheet-tts-voice" className="block text-xs font-medium text-[#CBD5E1]">
+            Offline &amp; Vocab Fallback Voice ({dialectInfo.bcp47})
+          </label>
           <select
             id="mission-sheet-tts-voice"
             value={config.voiceURI}

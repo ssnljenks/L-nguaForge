@@ -12,6 +12,8 @@ export const MODELS = {
   fastLookup: 'gemini-3.1-flash-lite',
   /** Real-time bidirectional voice. */
   live: 'gemini-3.8-live',
+  /** Cost-optimized realistic neural text-to-speech for Test Prep (OPI, Role-play, Interp Lab). */
+  tts: 'gemini-3.8-flash-lite-tts',
 } as const;
 
 export const VALID_LIVE_VOICES = ['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon'] as const;

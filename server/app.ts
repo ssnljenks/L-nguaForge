@@ -2,7 +2,13 @@ import express, {type ErrorRequestHandler, type Express} from 'express';
 import type {ServerConfig} from './config.ts';
 import {clientErrorHandler} from './clientErrors.ts';
 import {toPublicError} from './errors.ts';
-import {createGeminiSearchGenerator, type GenerateGroundedSearch, type GenerateStructured} from './gemini.ts';
+import {
+  createGeminiSearchGenerator,
+  createGeminiSpeechSynthesizer,
+  type GenerateGroundedSearch,
+  type GenerateStructured,
+  type SynthesizeSpeech,
+} from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
 import {registerDebriefRoutes} from './routes/debrief.ts';
@@ -11,6 +17,7 @@ import {registerLabRoutes} from './routes/lab.ts';
 import {registerOpiRoutes} from './routes/opi.ts';
 import {registerRoleplayRoutes} from './routes/roleplay.ts';
 import {registerTalkRoutes} from './routes/talk.ts';
+import {registerTtsRoutes} from './routes/tts.ts';
 import {registerVocabRoutes} from './routes/vocab.ts';
 import {createRoleplayTokenSealerFromEnv, type RoleplayTokenSealer} from './roleplayToken.ts';
 import {
@@ -26,12 +33,14 @@ export interface AppOptions {
   generate: GenerateStructured;
   /** Google Search grounded generator; defaults to live Gemini Search. Tests pass a stub. */
   searchGrounded?: GenerateGroundedSearch;
+  /** Neural TTS synthesizer; defaults to Gemini TTS. Tests pass a stub. */
+  synthesizeSpeech?: SynthesizeSpeech;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
   roleplayTokens?: RoleplayTokenSealer;
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({config, generate, searchGrounded, roleplayTokens}: AppOptions): Express {
+export function createApp({config, generate, searchGrounded, synthesizeSpeech, roleplayTokens}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');
@@ -46,6 +55,7 @@ export function createApp({config, generate, searchGrounded, roleplayTokens}: Ap
   const deps = {
     generate,
     searchGrounded: searchGrounded ?? createGeminiSearchGenerator(),
+    synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
   };
   registerOpiRoutes(api, deps);
@@ -57,6 +67,7 @@ export function createApp({config, generate, searchGrounded, roleplayTokens}: Ap
   registerLabRoutes(api, deps);
   registerChatRoutes(api, deps);
   registerFixRoutes(api, deps);
+  registerTtsRoutes(api, deps);
   api.use((_req, res) => {
     res.status(404).json({error: 'Not found.'});
   });

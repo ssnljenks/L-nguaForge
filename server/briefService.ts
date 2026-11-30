@@ -1261,29 +1261,30 @@ GRADING RULES (STRICT FIDELITY):
         ? Math.max(1, Math.min(3, Math.round(raw.durationSeconds / 60)))
         : 2;
 
+    const fallbackItem: StoredBriefItem = {
+      id,
+      title,
+      sourceName: source.name,
+      sourceUrl: raw.link,
+      audioUrl: raw.audioUrl,
+      mediaType: source.mediaType,
+      language: source.language,
+      dialectId: source.dialectId,
+      publishedAt: toIsoDateOrNow(raw.pubDate),
+      ilrLevel: '2+',
+      topic: 'society',
+      orientationLine: `This passage is from a ${source.language === 'es' ? 'Spanish' : 'Portuguese'} news source.`,
+      summary: fallbackSummary,
+      matchingDomains: [],
+      estimatedMinutes: baseEstimatedMins,
+      lengthLabel: isLongAudio ? 'First ~2 min segment' : formatBriefLength(source.mediaType, baseEstimatedMins),
+      studyExcerpt: publisherText,
+      rawContent: passage,
+      drillable,
+    };
+
     if (!generate) {
-      // Offline fallback item creation
-      return {
-        id,
-        title,
-        sourceName: source.name,
-        sourceUrl: raw.link,
-        audioUrl: raw.audioUrl,
-        mediaType: source.mediaType,
-        language: source.language,
-        dialectId: source.dialectId,
-        publishedAt: toIsoDateOrNow(raw.pubDate),
-        ilrLevel: '2+',
-        topic: 'society',
-        orientationLine: `This passage is from a ${source.language === 'es' ? 'Spanish' : 'Portuguese'} news source.`,
-        summary: fallbackSummary,
-        matchingDomains: [],
-        estimatedMinutes: baseEstimatedMins,
-        lengthLabel: isLongAudio ? 'First ~2 min segment' : formatBriefLength(source.mediaType, baseEstimatedMins),
-        studyExcerpt: publisherText,
-        rawContent: passage,
-        drillable,
-      };
+      return fallbackItem;
     }
 
     const fence = createUntrustedFence();
@@ -1335,12 +1336,13 @@ Produce a structured evaluation:
 
     try {
       const result = await generate({
-        model: MODELS.standard,
+        model: MODELS.fastLookup,
         contents: prompt,
-        thinkingLevel: ThinkingLevel.LOW,
+        thinkingLevel: ThinkingLevel.MINIMAL,
         responseSchema: schema,
         emptyMessage: 'Brief analysis failed.',
-        budget: BUDGETS.standard,
+        budget: BUDGETS.background,
+        bestEffort: true,
       });
 
       const ilrLevel: BriefIlrLevel = isBriefIlrLevel(result.ilrLevel) ? result.ilrLevel : '2+';
@@ -1363,15 +1365,7 @@ Produce a structured evaluation:
         : [];
 
       return {
-        id,
-        title,
-        sourceName: source.name,
-        sourceUrl: raw.link,
-        audioUrl: raw.audioUrl,
-        mediaType: source.mediaType,
-        language: source.language,
-        dialectId: source.dialectId,
-        publishedAt: toIsoDateOrNow(raw.pubDate),
+        ...fallbackItem,
         ilrLevel,
         topic,
         orientationLine:
@@ -1381,13 +1375,10 @@ Produce a structured evaluation:
         matchingDomains: domains,
         estimatedMinutes: mins,
         lengthLabel: isLongAudio ? 'First ~2 min segment' : formatBriefLength(source.mediaType, mins),
-        studyExcerpt: publisherText,
-        rawContent: passage,
-        drillable,
         keyVocabulary: vocabularyFromSource(result.keyVocabulary, publisherText),
       };
     } catch {
-      return null;
+      return fallbackItem;
     }
   }
 

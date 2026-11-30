@@ -153,6 +153,11 @@ export const FixDrillModal: React.FC<FixDrillModalProps> = ({errorKey, config, o
       lang: dialectInfo.bcp47,
       rate: config.speechRate,
       voiceURI: config.voiceURI,
+      natural: true,
+      liveVoice: config.liveVoice,
+      language: config.language,
+      dialect: dialectInfo.id,
+      persona: 'drill',
     });
   };
 

@@ -48,6 +48,10 @@ export const CeilingRedoPanel: React.FC<CeilingRedoPanelProps> = ({
     tts.speak(ceiling.examinerPrompt, {
       lang: dialectInfo.bcp47,
       rate: 1.0,
+      natural: true,
+      language: session.language,
+      dialect: dialectInfo.id,
+      persona: 'examiner',
     });
   };
 

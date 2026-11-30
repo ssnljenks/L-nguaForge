@@ -40,6 +40,24 @@ export function getLiveAiClient(): GoogleGenAI {
   });
 }
 
+let cachedTtsClient: {key: string; client: GoogleGenAI} | null = null;
+
+/** Gemini 3.8 TTS requires v1beta for speechConfig and speechMetadata fields. */
+export function getTtsAiClient(): GoogleGenAI {
+  const apiKey = readApiKey();
+  if (cachedTtsClient?.key !== apiKey) {
+    cachedTtsClient = {
+      key: apiKey,
+      client: new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {headers: {'User-Agent': 'aistudio-build'}},
+      }),
+    };
+  }
+  return cachedTtsClient.client;
+}
+
 // ---------------------------------------------------------------------------
 // Retry with timeout budget
 // ---------------------------------------------------------------------------
@@ -58,6 +76,7 @@ export interface RetryBudget {
  */
 export const BUDGETS = {
   fast: {attemptTimeoutMs: 8_000, totalBudgetMs: 13_000, maxAttempts: 3},
+  background: {attemptTimeoutMs: 12_000, totalBudgetMs: 20_000, maxAttempts: 2},
   standard: {attemptTimeoutMs: 30_000, totalBudgetMs: 42_000, maxAttempts: 3},
 } as const satisfies Record<string, RetryBudget>;
 
@@ -164,6 +183,8 @@ export interface StructuredPromptRequest {
   emptyMessage: string;
   budget: RetryBudget;
   signal?: AbortSignal;
+  /** Non-interactive background enrichment that has a local fallback: log failures at INFO instead of WARNING/ERROR. */
+  bestEffort?: boolean;
 }
 
 /** Sends a prompt that must return JSON matching `responseSchema`; returns the parsed object. */
@@ -207,7 +228,8 @@ export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient
             });
           } catch (err) {
             if (!request.signal?.aborted) {
-              log.warn('gemini_attempt_failed', {
+              const logAttempt = request.bestEffort ? log.info : log.warn;
+              logAttempt('gemini_attempt_failed', {
                 model: request.model,
                 attempt: attempts,
                 kind: abortSignal.aborted ? 'timeout' : classifyGeminiError(err),
@@ -222,7 +244,8 @@ export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient
       );
     } catch (err) {
       if (!(err instanceof ClientAbortedError)) {
-        log.error('gemini_failure', {
+        const logFailure = request.bestEffort ? log.info : log.error;
+        logFailure('gemini_failure', {
           model: request.model,
           attempts,
           ms: Date.now() - startedAt,
@@ -381,3 +404,104 @@ export function createGeminiSearchGenerator(getClient: () => GoogleGenAI = getAi
     return {text, groundingChunks, webSearchQueries};
   };
 }
+
+// ---------------------------------------------------------------------------
+// Neural Text-to-Speech (gemini-3.8-flash-lite-tts -> WAV)
+// ---------------------------------------------------------------------------
+
+export interface SynthesizeSpeechRequest {
+  model: string;
+  text: string;
+  voiceName: string;
+  style?: string;
+  budget: RetryBudget;
+  signal?: AbortSignal;
+}
+
+export interface SynthesizeSpeechResult {
+  audio: Buffer;
+  mimeType: string;
+}
+
+/** Synthesizes spoken audio (complete WAV file from unary Gemini 3.8 TTS). */
+export type SynthesizeSpeech = (request: SynthesizeSpeechRequest) => Promise<SynthesizeSpeechResult>;
+
+export function createGeminiSpeechSynthesizer(getClient: () => GoogleGenAI = getTtsAiClient): SynthesizeSpeech {
+  return async (request) => {
+    const ai = getClient();
+    geminiBudget.assertAvailable();
+    const startedAt = Date.now();
+    let attempts = 0;
+    let response;
+    try {
+      response = await withRetry(
+        async (abortSignal) => {
+          attempts += 1;
+          geminiBudget.record();
+          try {
+            const textPart = request.style
+              ? {text: request.text, speechMetadata: {style: request.style}}
+              : {text: request.text};
+            return await ai.models.generateContent({
+              model: request.model,
+              contents: [{role: 'user', parts: [textPart]}],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {voiceName: request.voiceName},
+                  },
+                },
+                abortSignal,
+              },
+            });
+          } catch (err) {
+            if (!request.signal?.aborted) {
+              log.warn('gemini_tts_attempt_failed', {
+                model: request.model,
+                voiceName: request.voiceName,
+                attempt: attempts,
+                kind: abortSignal.aborted ? 'timeout' : classifyGeminiError(err),
+                ...describeError(err),
+              });
+            }
+            throw err;
+          }
+        },
+        request.budget,
+        request.signal
+      );
+    } catch (err) {
+      if (!(err instanceof ClientAbortedError)) {
+        log.error('gemini_tts_failure', {
+          model: request.model,
+          voiceName: request.voiceName,
+          attempts,
+          ms: Date.now() - startedAt,
+          kind: err instanceof UserFacingError && err.status === 504 ? 'timeout' : classifyGeminiError(err),
+          publicStatus: mapPublicError(err).status,
+          ...describeError(err),
+        });
+      }
+      throw err;
+    }
+
+    const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    const base64Audio = inline?.data;
+    if (!base64Audio) {
+      throw new UserFacingError(502, 'Voice synthesis returned empty audio. Please try again.');
+    }
+    const audio = Buffer.from(base64Audio, 'base64');
+    const mimeType = typeof inline?.mimeType === 'string' && inline.mimeType.trim() ? inline.mimeType : 'audio/wav';
+    log.info('gemini_tts_call', {
+      model: request.model,
+      voiceName: request.voiceName,
+      attempts,
+      ms: Date.now() - startedAt,
+      bytes: audio.length,
+      ...usageFields(response),
+    });
+    return {audio, mimeType};
+  };
+}
+

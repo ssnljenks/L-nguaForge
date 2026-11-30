@@ -464,20 +464,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   lang: dialectInfo.bcp47,
                   rate: config.speechRate,
                   voiceURI: config.voiceURI,
+                  natural: true,
+                  liveVoice: config.liveVoice,
+                  language: config.language,
+                  dialect: dialectInfo.id,
+                  persona: 'sample',
                 }
               )
             }
             className="flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#23303E] text-xs text-[#CBD5E1] hover:text-white"
           >
             <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />
-            <span>Test Voice</span>
+            <span>{tts.isSpeaking ? 'Playing…' : 'Test Voice'}</span>
           </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label htmlFor="settings-live-voice" className="text-xs font-medium text-[#CBD5E1]">
-              Live Voice Partner
+              AI Voice (Talk &amp; Test Prep)
             </label>
             <select
               id="settings-live-voice"
@@ -495,7 +500,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="space-y-1.5">
             <label htmlFor="settings-voice" className="text-xs font-medium text-[#CBD5E1]">
-              Browser {LANGUAGE_LABELS[config.language]} Voice
+              Offline &amp; Vocab Fallback Voice
             </label>
             <select
               id="settings-voice"

@@ -469,3 +469,28 @@ test('searchTargetCountryHeadlines targets dialect country, sanitizes URLs, atta
   const feed = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'});
   assert.ok(feed.items.some((f) => f.id === item.id && f.sourceKind === 'search'));
 });
+
+test('background brief analysis uses fastLookup + bestEffort and preserves fallback item on timeout', async () => {
+  const svc = serviceWith([textSource], {
+    [textSource.url]: rss(
+      `<item><title>Bibliotecas</title><link>https://news.test/timeout-fallback</link><description>${PUBLISHER_TEXT}</description></item>`
+    ),
+  });
+  let seenModel = '';
+  let seenBestEffort: boolean | undefined;
+  const timingOutGenerate: GenerateStructured = async (req) => {
+    seenModel = req.model;
+    seenBestEffort = req.bestEffort;
+    throw new Error('simulated timeout');
+  };
+
+  const outcome = await svc.refreshFeeds(timingOutGenerate);
+  assert.equal(seenModel, 'gemini-3.1-flash-lite');
+  assert.equal(seenBestEffort, true);
+  assert.equal(outcome.newItemsCount, 1);
+
+  const item = svc.getFeed({language: 'es', mediaType: 'text'}).items.find((i) => i.sourceName === 'Diario Test');
+  assert.ok(item, 'publisher-backed fallback item should still be cached when analysis times out');
+  assert.equal(item.drillable, true);
+});
+

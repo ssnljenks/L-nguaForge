@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {GoogleGenAI, Schema} from '@google/genai';
-import type {GenerateStructured, StructuredPromptRequest} from './gemini.ts';
+import type {GenerateStructured, StructuredPromptRequest, SynthesizeSpeech} from './gemini.ts';
 
 /**
  * Deterministic stand-in for Gemini, used only when GEMINI_FAKE=1 (end-to-end tests; never in production,
@@ -277,3 +277,39 @@ export function createFakeSearchGenerator() {
     };
   };
 }
+
+/** Builds a valid 24 kHz mono 16-bit WAV buffer containing a short soft tone for fake/test TTS runs. */
+export function buildFakeWavBuffer(seconds = 0.08): Buffer {
+  const sampleRate = 24_000;
+  const numSamples = Math.max(1, Math.round(sampleRate * seconds));
+  const dataBytes = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8, 'ascii');
+  buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(16, 16); // PCM chunk size
+  buf.writeUInt16LE(1, 20); // PCM format
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28); // byte rate
+  buf.writeUInt16LE(2, 32); // block align
+  buf.writeUInt16LE(16, 34); // bits per sample
+  buf.write('data', 36, 'ascii');
+  buf.writeUInt32LE(dataBytes, 40);
+  // Subtle non-zero silence/low-amplitude samples so audio decoders treat it as valid playable audio.
+  for (let i = 0; i < numSamples; i++) {
+    buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 200), 44 + i * 2);
+  }
+  return buf;
+}
+
+/** Deterministic neural TTS stand-in for GEMINI_FAKE=1 e2e runs. */
+export function createFakeSpeechSynthesizer(): SynthesizeSpeech {
+  const wav = buildFakeWavBuffer();
+  return async () => ({
+    audio: wav,
+    mimeType: 'audio/wav',
+  });
+}
+

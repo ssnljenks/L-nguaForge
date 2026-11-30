@@ -171,6 +171,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
         lang: dialectInfo.bcp47,
         rate: config.speechRate,
         voiceURI: config.voiceURI,
+        natural: true,
+        liveVoice: config.liveVoice,
+        language: config.language,
+        dialect: dialectInfo.id,
+        persona: 'briefing',
       });
     }
   };
@@ -260,6 +265,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                       lang: dialectInfo.bcp47,
                       rate: config.speechRate,
                       voiceURI: config.voiceURI,
+                      natural: true,
+                      liveVoice: config.liveVoice,
+                      language: config.language,
+                      dialect: dialectInfo.id,
+                      persona: 'briefing',
                     })
                   }
                   className="inline-flex items-center gap-1 text-[#CBD5E1] hover:text-[#F3C669]"
