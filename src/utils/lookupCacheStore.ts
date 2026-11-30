@@ -3,7 +3,19 @@
  * API-calls-saved counter). Deliberately free of dictionary data so the app shell can import it
  * without pulling the large offline dictionaries into the main bundle.
  */
-import type {InterpBriefing, PrepPromptItem, TargetLanguage, WordLookupResult} from '../types';
+import type {
+  InterpBriefing,
+  PrepPromptItem,
+  TalkHowDoLocalsSayOption,
+  TargetLanguage,
+  WordLookupResult,
+} from '../types';
+
+export interface CachedHowLocalsSayResponse {
+  city: string;
+  regionTag: string;
+  versions: TalkHowDoLocalsSayOption[];
+}
 
 export interface CachedWordRecord {
   result: WordLookupResult;
@@ -15,9 +27,11 @@ export interface CachedWordRecord {
 const LEGACY_WORD_CACHE_KEY = 'linguaforge_word_cache_v1';
 export const WORD_CACHE_KEY = 'linguaforge_word_cache_v2';
 export const TOT_CACHE_KEY = 'linguaforge_tot_cache_v1';
+export const HOW_LOCALS_SAY_CACHE_KEY = 'linguaforge_how_locals_say_cache_v1';
 const LAB_CACHE_KEY = 'linguaforge_lab_cache_v1';
 const API_SAVED_COUNT_KEY = 'linguaforge_api_saved_count_v1';
 const MAX_CACHED_WORDS = 500;
+const MAX_CACHED_HOW_LOCALS_SAY = 150;
 export const API_SAVED_EVENT = 'linguaforge-api-saved';
 export const WORD_CACHE_EVENT = 'linguaforge-word-cache-updated';
 
@@ -164,9 +178,41 @@ export function clearWordCacheOnly(): void {
       storage.removeItem(WORD_CACHE_KEY);
       storage.removeItem(LEGACY_WORD_CACHE_KEY);
       storage.removeItem(TOT_CACHE_KEY);
+      storage.removeItem(HOW_LOCALS_SAY_CACHE_KEY);
     } catch {
       // Ignore storage errors
     }
+  }
+  dispatchBrowserEvent(WORD_CACHE_EVENT);
+}
+
+interface CachedHowLocalsSayRecord {
+  response: CachedHowLocalsSayResponse;
+  cachedAt: number;
+}
+
+export function getCachedHowLocalsSay(cacheKey: string): CachedHowLocalsSayResponse | null {
+  if (!cacheKey) return null;
+  const store = readStorageJson<Record<string, CachedHowLocalsSayRecord>>(HOW_LOCALS_SAY_CACHE_KEY, {});
+  const rec = store[cacheKey];
+  if (rec?.response && Array.isArray(rec.response.versions) && rec.response.versions.length > 0) {
+    return rec.response;
+  }
+  return null;
+}
+
+export function saveHowLocalsSayCache(cacheKey: string, response: CachedHowLocalsSayResponse): void {
+  if (!cacheKey || !Array.isArray(response.versions) || response.versions.length === 0) return;
+  const store = readStorageJson<Record<string, CachedHowLocalsSayRecord>>(HOW_LOCALS_SAY_CACHE_KEY, {});
+  store[cacheKey] = {response, cachedAt: Date.now()};
+
+  const entries = Object.entries(store);
+  if (entries.length > MAX_CACHED_HOW_LOCALS_SAY) {
+    entries.sort((a, b) => (a[1]?.cachedAt ?? 0) - (b[1]?.cachedAt ?? 0));
+    const pruned = Object.fromEntries(entries.slice(entries.length - MAX_CACHED_HOW_LOCALS_SAY));
+    writeStorageJson(HOW_LOCALS_SAY_CACHE_KEY, pruned);
+  } else {
+    writeStorageJson(HOW_LOCALS_SAY_CACHE_KEY, store);
   }
   dispatchBrowserEvent(WORD_CACHE_EVENT);
 }
@@ -232,6 +278,7 @@ export function clearLocalLookupCaches(): void {
       storage.removeItem(WORD_CACHE_KEY);
       storage.removeItem(LEGACY_WORD_CACHE_KEY);
       storage.removeItem(TOT_CACHE_KEY);
+      storage.removeItem(HOW_LOCALS_SAY_CACHE_KEY);
       storage.removeItem(LAB_CACHE_KEY);
       storage.removeItem(API_SAVED_COUNT_KEY);
     } catch {

@@ -571,8 +571,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <p className="text-xs text-[#94A3B8] leading-relaxed">
-          Tap-to-define checks your Vocab, the built-in offline military &amp; core dictionaries (including plurals and
-          gender forms), and your browser&apos;s persistent word cache before calling AI.
+          Tap-to-define, &ldquo;How do locals say…&rdquo;, and OPI hints check your Vocab, the built-in offline Air
+          Force &amp; joint military repository (including aviation, maintenance, radios, AGI/JTAC, ISR, and logistics),
+          and your browser&apos;s persistent cache before calling AI.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button

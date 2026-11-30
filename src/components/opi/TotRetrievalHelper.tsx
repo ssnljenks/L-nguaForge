@@ -67,7 +67,7 @@ export const TotRetrievalHelper: React.FC<TotRetrievalHelperProps> = ({config, o
       const res = await requestTotPhrase({
         language: config.language,
         dialect: config.dialect,
-        domain: 'general_policy',
+        domain: config.workFocusEnabled ? config.domain : 'general_policy',
         englishQuery: q,
       });
       if (seq === requestSeqRef.current) setResult(res);
@@ -90,7 +90,7 @@ export const TotRetrievalHelper: React.FC<TotRetrievalHelperProps> = ({config, o
       category: revealed.category,
       language: config.language,
       dialect: config.dialect,
-      domain: 'general_policy',
+      domain: config.workFocusEnabled ? config.domain : 'general_policy',
     });
     setSaved(true);
   };

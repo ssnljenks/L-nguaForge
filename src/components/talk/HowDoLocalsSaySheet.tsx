@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {BookmarkPlus, Check, Loader2, Mic, MicOff, Send, Volume2, X} from 'lucide-react';
+import {BookmarkPlus, Check, Loader2, Mic, MicOff, Send, Sparkles, Volume2, WifiOff, X} from 'lucide-react';
 import type {TutorPersona} from '../../data/tutors';
 import type {MilitaryDomain, TalkHowDoLocalsSayOption, VocabItem} from '../../types';
 import {requestHowDoLocalsSay} from '../../services/api';
@@ -7,6 +7,7 @@ import {useSpeechRecognition, useSpeechSynthesis} from '../../hooks/useSpeech';
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {buildTalkVocabSaveInput, getSlangLevelSpec, isTermInVocab} from '../../utils/talkLogic';
 import {getDialectInfo} from '../../utils/ilrLogic';
+import {getCachedHowLocalsSay, incrementApiSavedCount, saveHowLocalsSayCache} from '../../utils/lookupCacheStore';
 import {Dialog} from '../shared/Dialog';
 
 interface HowDoLocalsSaySheetProps {
@@ -22,6 +23,18 @@ interface HowDoLocalsSaySheetProps {
   onClose: () => void;
 }
 
+type LookupSourceBadge = 'offline_repo' | 'cache' | 'ai' | null;
+
+function buildCacheKey(
+  language: string,
+  dialectId: string,
+  workTalk: boolean,
+  slangLevel: number,
+  normalizedQuery: string
+): string {
+  return `${language}:${dialectId}:${workTalk ? 'work' : 'casual'}:${slangLevel}:${normalizedQuery}`;
+}
+
 export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
   tutor,
   slangLevel,
@@ -35,10 +48,12 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
   onClose,
 }) => {
   const [query, setQuery] = useState('');
+  const [lastSubmittedQuery, setLastSubmittedQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<TalkHowDoLocalsSayOption[]>([]);
   const [resolvedMeta, setResolvedMeta] = useState<{city: string; regionTag: string} | null>(null);
+  const [sourceBadge, setSourceBadge] = useState<LookupSourceBadge>(null);
 
   const stt = useSpeechRecognition();
   const tts = useSpeechSynthesis();
@@ -68,12 +83,14 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
     stt.startListening({lang: 'en-US', continuous: false});
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = query.trim();
-    if (!clean || loading) return;
+  const fetchFromAi = async (clean: string, cacheKey: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError(
+        'You appear to be offline. Built-in military, aviation, radio, and previously asked phrases work offline—reconnect to ask AI for custom local slang.'
+      );
+      return;
+    }
 
-    stt.stopListening();
     setLoading(true);
     setError(null);
     try {
@@ -88,11 +105,58 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
       });
       setVersions(res.versions);
       setResolvedMeta({city: res.city, regionTag: res.regionTag});
+      setSourceBadge('ai');
+      saveHowLocalsSayCache(cacheKey, res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to ask right now. Please try again.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = query.trim();
+    if (!clean || loading) return;
+
+    stt.stopListening();
+    setError(null);
+    setLastSubmittedQuery(clean);
+
+    // 1. Check built-in offline Air Force & joint military repository first (0 API calls, lazy-loaded chunk)
+    const {lookupOfflineMilitaryPhrase, normalizeRepoText} = await import('../../utils/militaryRepoSearch');
+    const normQuery = normalizeRepoText(clean);
+    const cacheKey = buildCacheKey(tutor.language, tutor.dialectId, workTalk, slangLevel, normQuery);
+
+    const offlineMatch = lookupOfflineMilitaryPhrase(tutor.language, clean);
+    if (offlineMatch) {
+      incrementApiSavedCount(1);
+      setVersions(offlineMatch.options);
+      setResolvedMeta({city: 'Offline Military Repo', regionTag: tutor.regionTag});
+      setSourceBadge('offline_repo');
+      return;
+    }
+
+    // 2. Check persistent localStorage cache for previously asked phrases (0 API calls)
+    const cached = getCachedHowLocalsSay(cacheKey);
+    if (cached) {
+      incrementApiSavedCount(1);
+      setVersions(cached.versions);
+      setResolvedMeta({city: cached.city, regionTag: cached.regionTag});
+      setSourceBadge('cache');
+      return;
+    }
+
+    // 3. Fall back to live AI tutor for custom colloquial / everyday phrasing
+    await fetchFromAi(clean, cacheKey);
+  };
+
+  const handleAskAiAnyway = async () => {
+    const clean = (lastSubmittedQuery || query).trim();
+    if (!clean || loading) return;
+    const {normalizeRepoText} = await import('../../utils/militaryRepoSearch');
+    const cacheKey = buildCacheKey(tutor.language, tutor.dialectId, workTalk, slangLevel, normalizeRepoText(clean));
+    await fetchFromAi(clean, cacheKey);
   };
 
   const handleSaveOption = (opt: TalkHowDoLocalsSayOption) => {
@@ -128,7 +192,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
             How do locals say…
           </h2>
           <p className="text-xs text-[#94A3B8]">
-            {tutor.name} · {tutor.city} ({slangSpec.label})
+            {tutor.name} · {tutor.city} ({slangSpec.label}) · Checks offline military repo first
           </p>
         </div>
 
@@ -152,7 +216,11 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. I’m running late because of traffic"
+            placeholder={
+              workTalk
+                ? 'e.g. hydraulic leak, radio check, JTAC, server outage…'
+                : 'e.g. I’m running late because of traffic, or hydraulic leak'
+            }
             className="flex-1 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3.5 py-2 text-sm text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
           />
           {stt.supported && (
@@ -177,7 +245,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
           className="w-full inline-flex items-center justify-center gap-2 min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] disabled:opacity-45 transition-colors"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          <span>{loading ? `Asking ${tutor.name}…` : `Ask ${tutor.name}`}</span>
+          <span>{loading ? `Asking ${tutor.name}…` : 'Look up phrase'}</span>
         </button>
       </form>
 
@@ -192,6 +260,41 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
 
       {versions.length > 0 && (
         <div className="space-y-3 pt-1" data-testid="how-locals-say-results">
+          {sourceBadge && (
+            <div
+              data-testid="how-locals-say-source"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-xs"
+            >
+              {sourceBadge === 'offline_repo' ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-400 font-medium">
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>Offline Military Repo · 0 API calls</span>
+                </span>
+              ) : sourceBadge === 'cache' ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-400 font-medium">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>Saved locally · 0 API calls</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[#7DD3FC]">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Answered by {tutor.name} (cached for offline reuse)</span>
+                </span>
+              )}
+
+              {sourceBadge === 'offline_repo' && (
+                <button
+                  type="button"
+                  onClick={handleAskAiAnyway}
+                  disabled={loading}
+                  className="text-[#F3C669] hover:text-[#F8FAFC] underline underline-offset-2 transition-colors"
+                >
+                  Ask {tutor.name} (AI) for local slang too
+                </button>
+              )}
+            </div>
+          )}
+
           {versions.map((opt) => {
             const alreadySaved = isTermInVocab(opt.expression, tutor.language, vocabItems);
             return (
@@ -250,3 +353,4 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
     </Dialog>
   );
 };
+

@@ -1,5 +1,11 @@
 import type {TargetLanguage, TotResult, VocabCategory, VocabItem, WordLookupResult} from '../types';
-import {MILITARY_DICT_BY_LANGUAGE, type MilitaryDictEntry} from '../data/militaryDictionary';
+import {MILITARY_DICT_BY_LANGUAGE} from '../data/militaryDictionary';
+import type {OfflineMilitaryEntry} from '../data/militaryRepo';
+import {
+  getCombinedMilitaryEntries,
+  lookupMilitaryRepoWord,
+  lookupOfflineMilitaryPhrase,
+} from './militaryRepoSearch';
 import {
   dispatchBrowserEvent,
   getApiSavedCount,
@@ -1678,7 +1684,7 @@ export function lookupLocalWord(
     };
   }
 
-  // 2. Check dedicated offline Military & Operational dictionary (exact + morphological variants)
+  // 2. Check dedicated offline Military & Air Force repository (exact, acronyms, and morphological variants)
   const militaryDict = MILITARY_DICT_BY_LANGUAGE[language];
   for (const cand of candidates) {
     const milEntry = militaryDict[cand];
@@ -1693,6 +1699,19 @@ export function lookupLocalWord(
         matchedTerm: milEntry.term,
       };
     }
+  }
+
+  const repoEntry = lookupMilitaryRepoWord(language, candidates);
+  if (repoEntry) {
+    return {
+      word: displayWord,
+      contextualMeaning: repoEntry.meaning,
+      registerTag: repoEntry.register,
+      grammarNote: repoEntry.example ? `${repoEntry.note} Example: "${repoEntry.example}"` : repoEntry.note,
+      suggestedCategory: repoEntry.category,
+      source: 'military_dict',
+      matchedTerm: repoEntry.term,
+    };
   }
 
   // 3. Check built-in Spanish / Portuguese core dictionary (exact + morphological variants)
@@ -1760,8 +1779,8 @@ export function saveWordToLocalCache(language: TargetLanguage, result: WordLooku
   dispatchBrowserEvent(WORD_CACHE_EVENT);
 }
 
-export function getOfflineMilitaryEntries(language: TargetLanguage): MilitaryDictEntry[] {
-  return Object.values(MILITARY_DICT_BY_LANGUAGE[language]).sort((a, b) => a.term.localeCompare(b.term, language));
+export function getOfflineMilitaryEntries(language: TargetLanguage): OfflineMilitaryEntry[] {
+  return getCombinedMilitaryEntries(language);
 }
 
 export function getLocalCacheStats(language?: TargetLanguage): LocalCacheStats {
@@ -1782,8 +1801,8 @@ export function getLocalCacheStats(language?: TargetLanguage): LocalCacheStats {
     : Object.keys(totCache).length;
 
   const militaryCount = language
-    ? Object.keys(MILITARY_DICT_BY_LANGUAGE[language]).length
-    : Object.keys(MILITARY_DICT_BY_LANGUAGE.es).length + Object.keys(MILITARY_DICT_BY_LANGUAGE.pt).length;
+    ? getCombinedMilitaryEntries(language).length
+    : getCombinedMilitaryEntries('es').length + getCombinedMilitaryEntries('pt').length;
 
   const coreCount = language
     ? Object.keys(language === 'es' ? ES_CORE_DICT : PT_CORE_DICT).length
@@ -1806,6 +1825,14 @@ export function lookupLocalTotPhrase(language: TargetLanguage, englishQuery: str
   if (builtIn) {
     return {
       ...builtIn,
+      source: 'dictionary',
+    };
+  }
+
+  const militaryRepoHit = lookupOfflineMilitaryPhrase(language, englishQuery);
+  if (militaryRepoHit) {
+    return {
+      ...militaryRepoHit.tot,
       source: 'dictionary',
     };
   }

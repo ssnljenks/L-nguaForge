@@ -1,14 +1,10 @@
 import React, {useMemo, useState} from 'react';
-import {BookOpen, Brain, Download, Plus, Search} from 'lucide-react';
-import type {DrillHistoryEntry, MilitaryDomain, MissionConfig, VocabFsrsRating, VocabItem} from '../types';
-import {
-  filterItemsByLanguage,
-  formatVocabToAnkiCsv,
-  getDialectInfo,
-  LANGUAGE_LABELS,
-  MILITARY_DOMAINS,
-} from '../utils/ilrLogic';
+import {BookOpen, Brain, Download, Plus, Radio, Search} from 'lucide-react';
+import type {DrillHistoryEntry, MissionConfig, VocabFsrsRating, VocabItem} from '../types';
+import {filterItemsByLanguage, formatVocabToAnkiCsv, getDialectInfo, LANGUAGE_LABELS} from '../utils/ilrLogic';
 import {getOfflineMilitaryEntries, normalizeLookupKey} from '../utils/localDictionary';
+import {MILITARY_SPECIALTIES, type MilitarySpecialty} from '../data/militaryRepo';
+import {getOfflineMilitaryScripts, normalizeRepoText, searchMilitaryRepository} from '../utils/militaryRepoSearch';
 import {
   filterVocabItems,
   isGlossaryAvailable,
@@ -22,7 +18,7 @@ import {useSpeechSynthesis} from '../hooks/useSpeech';
 import type {SaveVocabFn} from '../hooks/useWordLookup';
 import {createId} from '../utils/ids';
 import {AddVocabForm} from './vault/AddVocabForm';
-import {MilitaryGlossaryList} from './vault/MilitaryGlossaryList';
+import {type GlossarySubView, MilitaryGlossaryList} from './vault/MilitaryGlossaryList';
 import {RecallCard} from './vault/RecallCard';
 import {VaultItemList} from './vault/VaultItemList';
 
@@ -56,7 +52,8 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
     {mode: requestedMode, categoryFilter: requestedCategoryFilter},
     workFocus
   );
-  const [glossaryDomainFilter, setGlossaryDomainFilter] = useState<'all' | MilitaryDomain>('all');
+  const [glossarySpecialtyFilter, setGlossarySpecialtyFilter] = useState<'all' | MilitarySpecialty>('all');
+  const [glossarySubView, setGlossarySubView] = useState<GlossarySubView>('lexicon');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -88,18 +85,28 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
   const currentCard = drillDeck[drillIndex % Math.max(1, drillDeck.length)] ?? null;
 
   const offlineMilitaryEntries = useMemo(() => getOfflineMilitaryEntries(config.language), [config.language]);
-  const filteredGlossaryEntries = useMemo(() => {
-    const q = normalizeLookupKey(searchQuery);
-    return offlineMilitaryEntries.filter((entry) => {
-      if (glossaryDomainFilter !== 'all' && entry.domain !== glossaryDomainFilter) return false;
-      if (!q) return true;
-      return (
-        normalizeLookupKey(entry.term).includes(q) ||
-        normalizeLookupKey(entry.meaning).includes(q) ||
-        normalizeLookupKey(entry.note).includes(q)
+  const filteredGlossaryEntries = useMemo(
+    () => searchMilitaryRepository(config.language, searchQuery, {specialty: glossarySpecialtyFilter}),
+    [config.language, glossarySpecialtyFilter, searchQuery]
+  );
+
+  const allOfflineScripts = useMemo(() => getOfflineMilitaryScripts(config.language), [config.language]);
+  const filteredOfflineScripts = useMemo(() => {
+    const base = getOfflineMilitaryScripts(config.language, glossarySpecialtyFilter);
+    const q = normalizeRepoText(searchQuery);
+    if (!q) return base;
+    return base.filter((script) => {
+      const hay = normalizeRepoText(
+        [
+          script.title,
+          script.context,
+          ...script.keyTerms,
+          ...script.turns.flatMap((t) => [t.speaker, t.text, t.english]),
+        ].join(' ')
       );
+      return hay.includes(q);
     });
-  }, [offlineMilitaryEntries, glossaryDomainFilter, searchQuery]);
+  }, [config.language, glossarySpecialtyFilter, searchQuery]);
 
   const savedNormalizedTerms = useMemo(
     () => new Set(languageItems.map((item) => normalizeLookupKey(item.term))),
@@ -253,39 +260,94 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
         </div>
       </div>
 
+      {/* Offline Military Repository Sub-View Switch & Search */}
+      {mode === 'glossary' && (
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div
+            className="inline-flex items-center p-1 rounded-lg bg-[#111922] border border-[#23303E] self-start"
+            role="tablist"
+            aria-label="Offline military repository view"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={glossarySubView === 'lexicon'}
+              onClick={() => setGlossarySubView('lexicon')}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                glossarySubView === 'lexicon'
+                  ? 'bg-[#1D2B3A] text-[#F8FAFC] border-[#35495E]'
+                  : 'text-[#94A3B8] border-transparent hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#D99B26]" />
+              <span>Lexicon &amp; Radio Calls ({offlineMilitaryEntries.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={glossarySubView === 'scripts'}
+              onClick={() => setGlossarySubView('scripts')}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                glossarySubView === 'scripts'
+                  ? 'bg-[#1D2B3A] text-[#F8FAFC] border-[#35495E]'
+                  : 'text-[#94A3B8] border-transparent hover:text-white'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 text-[#D99B26]" />
+              <span>Radio &amp; Ops Scripts ({allOfflineScripts.length})</span>
+            </button>
+          </div>
+
+          <div className="relative w-full md:w-80">
+            <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <label htmlFor="vocab-search-input" className="sr-only">
+              Search offline {LANGUAGE_LABELS[config.language]} military dictionary
+            </label>
+            <input
+              id="vocab-search-input"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search EN, ES/PT, or acronym (JTAC, FOD)…"
+              className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] pl-8 pr-3 py-1.5 text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         {mode === 'glossary' ? (
           <div
             className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
             role="group"
-            aria-label="Filter by domain"
+            aria-label="Filter by military specialty"
           >
             <button
               type="button"
-              onClick={() => setGlossaryDomainFilter('all')}
-              aria-pressed={glossaryDomainFilter === 'all'}
+              onClick={() => setGlossarySpecialtyFilter('all')}
+              aria-pressed={glossarySpecialtyFilter === 'all'}
               className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                glossaryDomainFilter === 'all'
+                glossarySpecialtyFilter === 'all'
                   ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
                   : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
               }`}
             >
-              All Domains ({offlineMilitaryEntries.length})
+              All Specialties ({glossarySubView === 'scripts' ? allOfflineScripts.length : offlineMilitaryEntries.length})
             </button>
-            {MILITARY_DOMAINS.map((dom) => (
+            {MILITARY_SPECIALTIES.map((spec) => (
               <button
-                key={dom.id}
+                key={spec.id}
                 type="button"
-                onClick={() => setGlossaryDomainFilter(dom.id)}
-                aria-pressed={glossaryDomainFilter === dom.id}
+                onClick={() => setGlossarySpecialtyFilter(spec.id)}
+                aria-pressed={glossarySpecialtyFilter === spec.id}
                 className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  glossaryDomainFilter === dom.id
+                  glossarySpecialtyFilter === spec.id
                     ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
                     : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
                 }`}
               >
-                {dom.shortLabel}
+                {spec.shortLabel}
               </button>
             ))}
           </div>
@@ -316,30 +378,24 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-2">
-          {(mode === 'browse' || mode === 'glossary') && (
-            <div className="relative flex-1 md:w-64">
+        {mode === 'browse' && (
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 md:w-72">
               <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <label htmlFor="vocab-search-input" className="sr-only">
-                {mode === 'glossary'
-                  ? `Search offline ${LANGUAGE_LABELS[config.language]} military dictionary`
-                  : `Search saved ${LANGUAGE_LABELS[config.language]} vocabulary`}
+                Search saved {LANGUAGE_LABELS[config.language]} vocabulary
               </label>
               <input
                 id="vocab-search-input"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
-                  mode === 'glossary'
-                    ? `Search offline ${LANGUAGE_LABELS[config.language]} military terms…`
-                    : `Search ${LANGUAGE_LABELS[config.language]} terms…`
-                }
+                placeholder={`Search ${LANGUAGE_LABELS[config.language]} terms…`}
                 className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] pl-8 pr-3 py-1.5 text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
               />
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Manual Entry Form */}
@@ -351,7 +407,9 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
       {mode === 'glossary' ? (
         <MilitaryGlossaryList
           config={config}
+          subView={glossarySubView}
           entries={filteredGlossaryEntries}
+          scripts={filteredOfflineScripts}
           savedTerms={savedNormalizedTerms}
           onAddVocab={onAddVocab}
           onSpeak={(text) => speak(text)}
