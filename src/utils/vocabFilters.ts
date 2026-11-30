@@ -22,6 +22,11 @@ export function visibleVocabCategoryFilters(workFocus: boolean): VocabCategoryFi
   return ['all', ...VALID_VOCAB_CATEGORIES.filter((category) => workFocus || !isWorkOnlyVocabCategory(category))];
 }
 
+/** Categories offered when adding a word by hand: the military one only while Work focus is on. */
+export function selectableVocabCategories(workFocus: boolean): VocabCategory[] {
+  return VALID_VOCAB_CATEGORIES.filter((category) => workFocus || !isWorkOnlyVocabCategory(category));
+}
+
 /** Whether the Military Dict view is available. */
 export function isGlossaryAvailable(workFocus: boolean): boolean {
   return workFocus;

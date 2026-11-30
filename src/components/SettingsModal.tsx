@@ -545,16 +545,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
-            <p className="text-[11px] text-[#7D8FA3]">Military Dict ({config.language.toUpperCase()})</p>
-            <p
-              data-testid="settings-military-dict-count"
-              className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums"
-            >
-              {cacheStats.militaryCount} terms
-            </p>
-          </div>
+        <div className={`grid ${config.workFocusEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
+          {config.workFocusEnabled && (
+            <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
+              <p className="text-[11px] text-[#7D8FA3]">Military Dict ({config.language.toUpperCase()})</p>
+              <p
+                data-testid="settings-military-dict-count"
+                className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums"
+              >
+                {cacheStats.militaryCount} terms
+              </p>
+            </div>
+          )}
           <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
             <p className="text-[11px] text-[#7D8FA3]">Core Dict ({config.language.toUpperCase()})</p>
             <p className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums">{cacheStats.coreCount} terms</p>
@@ -571,9 +573,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <p className="text-xs text-[#94A3B8] leading-relaxed">
-          Tap-to-define, &ldquo;How do locals say…&rdquo;, and OPI hints check your Vocab, the built-in offline Air
-          Force &amp; joint military repository (including aviation, maintenance, radios, AGI/JTAC, ISR, and logistics),
-          and your browser&apos;s persistent cache before calling AI.
+          {config.workFocusEnabled
+            ? 'Tap-to-define and “How do locals say…” in Work talk check your Vocab, the built-in offline military dictionary (aviation, maintenance, radios, logistics and more), and your browser’s cache before calling AI. The OPI and role-play always use general content.'
+            : 'Tap-to-define, “How do locals say…” and OPI hints check your Vocab, the built-in dictionary, and your browser’s cache before calling AI.'}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button

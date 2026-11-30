@@ -2,7 +2,8 @@ import React, {useState} from 'react';
 import {X} from 'lucide-react';
 import type {MissionConfig, VocabCategory} from '../../types';
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
-import {LANGUAGE_LABELS, VALID_VOCAB_CATEGORIES} from '../../utils/ilrLogic';
+import {LANGUAGE_LABELS} from '../../utils/ilrLogic';
+import {selectableVocabCategories} from '../../utils/vocabFilters';
 
 interface AddVocabFormProps {
   config: MissionConfig;
@@ -97,7 +98,7 @@ export const AddVocabForm: React.FC<AddVocabFormProps> = ({config, onAdd, onClos
             onChange={(e) => setNewCategory(e.target.value as VocabCategory)}
             className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-sm text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
           >
-            {VALID_VOCAB_CATEGORIES.map((c) => (
+            {selectableVocabCategories(config.workFocusEnabled).map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
