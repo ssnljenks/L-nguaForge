@@ -78,11 +78,13 @@ import {
 } from './utils/storageSchemas';
 import type {RoleplayLevelRequest, TestPrepView} from './components/TestPrepModule';
 import type {TalkWorkRequest} from './components/FreeChatModule';
-import {OfflineIndicator, PWAInstallButton} from './components/PWAControls';
+import {OfflineIndicator, PWAInstallButton, PWAInstallDialog} from './components/PWAControls';
 import {VocabReminderToast} from './components/shared/VocabReminderToast';
 import {ErrorBoundary} from './components/ErrorBoundary';
+import {usePWAInstall} from './hooks/usePWAInstall';
 import {setReportTab} from './services/errorReporter';
 import {createId} from './utils/ids';
+import {PWA_INSTALL_DISMISSED_STORAGE_KEY, shouldShowFirstVisitInstallPrompt} from './utils/pwaInstallLogic';
 import {getStartupOverlays} from './utils/startupOverlays';
 import {setApiWorkFocus} from './services/requestContext';
 
@@ -136,12 +138,32 @@ export default function App() {
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1';
 
   const [dataSafetyAck, setDataSafetyAck] = useLocalStorage<boolean>('linguaforge_data_safety_v1', false, sanitizeBool);
+  const [pwaPromptDismissed, setPwaPromptDismissed] = useLocalStorage<boolean>(
+    PWA_INSTALL_DISMISSED_STORAGE_KEY,
+    false,
+    sanitizeBool
+  );
+  const pwa = usePWAInstall();
   const [seenTabs, setSeenTabs] = useLocalStorage<ModuleTab[]>('linguaforge_seen_tabs_v2', [], sanitizeSeenTabs, [
     'linguaforge_seen_tabs_v1',
   ]);
   const [tabIntroOpen, setTabIntroOpen] = useState<ModuleTab | null>(null);
 
   const {showDataSafetyNotice: showDataSafetyModal, allowTabIntros} = getStartupOverlays({dataSafetyAck, isAutostart});
+  const showFirstVisitInstallPrompt =
+    !missionSheetOpen &&
+    !settingsOpen &&
+    !walkthroughOpen &&
+    !opiCallActive &&
+    shouldShowFirstVisitInstallPrompt({
+      isInstalled: pwa.isInstalled,
+      dismissed: pwaPromptDismissed,
+      isAutostart,
+      dataSafetyAck,
+      hasDeferredPrompt: pwa.isInstallable,
+      isMobile: pwa.isMobile,
+      isIOS: pwa.isIOS,
+    });
 
   // Client error reports say which tab the user was on.
   useEffect(() => {
@@ -716,6 +738,8 @@ export default function App() {
           </span>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton compact />
+
             <button
               type="button"
               onClick={() => setTabIntroOpen(activeTab)}
@@ -979,6 +1003,15 @@ export default function App() {
           <MissionSheet open onClose={() => setMissionSheetOpen(false)} config={config} onUpdateConfig={updateConfig} />
         )}
         {showDataSafetyModal && <DataSafetyModal open onAcknowledge={handleAcknowledgeDataSafety} />}
+        {showFirstVisitInstallPrompt && (
+          <PWAInstallDialog
+            open
+            installMode={pwa.installMode}
+            isFirstVisit
+            onInstall={pwa.install}
+            onClose={() => setPwaPromptDismissed(true)}
+          />
+        )}
         {settingsOpen && (
           <SettingsModal
             open
@@ -1008,7 +1041,7 @@ export default function App() {
             onResetAllData={handleResetAllData}
           />
         )}
-        {!showDataSafetyModal && tabIntroOpen && (
+        {!showDataSafetyModal && !showFirstVisitInstallPrompt && tabIntroOpen && (
           <TabIntroModal
             tab={tabIntroOpen}
             onDismiss={handleDismissTabIntro}

@@ -7,6 +7,7 @@ export const DATA_SAFETY_STORAGE_KEY = 'linguaforge_data_safety_v1';
 export const LINGUAFORGE_KNOWN_STORAGE_KEYS = [
   'linguaforge_active_tab_v3',
   DATA_SAFETY_STORAGE_KEY,
+  'linguaforge_pwa_prompt_dismissed_v1',
   'linguaforge_seen_tabs_v2',
   'linguaforge_seen_tabs_v1',
   'linguaforge_config_v1',

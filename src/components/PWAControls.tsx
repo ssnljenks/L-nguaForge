@@ -1,10 +1,233 @@
 import React, {useState} from 'react';
-import {Download, WifiOff, X} from 'lucide-react';
+import {Check, Download, MoreVertical, PlusSquare, Share, Smartphone, WifiOff, X} from 'lucide-react';
+import type {PwaInstallMode} from '../utils/pwaInstallLogic';
 import {useOnlineStatus, usePWAInstall} from '../hooks/usePWAInstall';
 import {Dialog} from './shared/Dialog';
 
+interface PWAInstallDialogProps {
+  open: boolean;
+  installMode: PwaInstallMode;
+  isFirstVisit?: boolean;
+  onInstall: () => Promise<boolean>;
+  onClose: () => void;
+}
+
+/**
+ * Reusable mobile-friendly install popup/bottom-sheet supporting:
+ * - One-tap native install on Android/Chrome/Edge (beforeinstallprompt)
+ * - Guided Share -> Add to Home Screen steps on iPhone/iPad Safari & iOS browsers
+ * - Guided browser menu install steps on Android browsers before native prompt fires
+ */
+export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
+  open,
+  installMode,
+  isFirstVisit = false,
+  onInstall,
+  onClose,
+}) => {
+  const [installing, setInstalling] = useState(false);
+
+  if (!open) return null;
+
+  const isNative = installMode === 'native';
+  const isIOSGuide = installMode === 'ios_safari' || installMode === 'ios_other';
+
+  const handleNativeInstall = async () => {
+    setInstalling(true);
+    try {
+      await onInstall();
+      onClose();
+    } finally {
+      setInstalling(false);
+    }
+  };
+
+  return (
+    <Dialog
+      variant="sheet"
+      labelledBy="pwa-install-modal-title"
+      onClose={onClose}
+      closeOnBackdrop
+      overlayClassName="bg-black/75"
+      className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden pb-safe"
+    >
+      {/* Mobile sheet grab handle */}
+      <div className="sm:hidden flex justify-center pt-2.5 pb-1" aria-hidden="true">
+        <div className="w-10 h-1 rounded-full bg-[#35495E]" />
+      </div>
+
+      {/* Header with App Icon */}
+      <div className="px-5 pt-3 sm:pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <img
+            src="/pwa-192x192.png"
+            alt=""
+            width={48}
+            height={48}
+            className="w-12 h-12 rounded-xl border border-[#23303E] bg-[#0B1117] shrink-0 object-cover"
+          />
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-[#F3C669]">
+              {isFirstVisit ? 'Install on Your Phone' : 'Install App'}
+            </p>
+            <h2
+              id="pwa-install-modal-title"
+              className="font-display text-lg font-semibold text-[#F8FAFC] leading-tight truncate"
+            >
+              Add LinguaForge ILR
+            </h2>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close install prompt"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#192533] transition-colors shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Body */}
+      <div data-testid="pwa-install-dialog" className="p-5 space-y-4">
+        <p className="text-sm text-[#CBD5E1] leading-relaxed">
+          Install LinguaForge ILR on your home screen for full-screen practice, one-tap launch, and offline vocabulary
+          review.
+        </p>
+
+        {isNative ? (
+          <ul className="space-y-2 rounded-xl border border-[#23303E] bg-[#0B1117] p-4">
+            <li className="flex items-start gap-2.5 text-xs sm:text-sm text-[#CBD5E1]">
+              <Check className="w-4 h-4 text-[#D99B26] shrink-0 mt-0.5" />
+              <span>Full-screen app view without browser bars</span>
+            </li>
+            <li className="flex items-start gap-2.5 text-xs sm:text-sm text-[#CBD5E1]">
+              <Check className="w-4 h-4 text-[#D99B26] shrink-0 mt-0.5" />
+              <span>Instant launch directly from your home screen</span>
+            </li>
+            <li className="flex items-start gap-2.5 text-xs sm:text-sm text-[#CBD5E1]">
+              <Check className="w-4 h-4 text-[#D99B26] shrink-0 mt-0.5" />
+              <span>Local vocab cards and dictionary work offline</span>
+            </li>
+          </ul>
+        ) : isIOSGuide ? (
+          <div className="space-y-3">
+            <ol className="space-y-3 rounded-xl border border-[#23303E] bg-[#0B1117] p-4 text-xs sm:text-sm text-[#E2E8F0]">
+              <li className="flex items-start gap-3">
+                <span className="w-6 h-6 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </span>
+                <span className="leading-relaxed">
+                  Tap the{' '}
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#F8FAFC]">
+                    <Share className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
+                    Share
+                  </span>{' '}
+                  button in Safari&apos;s toolbar.
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="w-6 h-6 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
+                <span className="leading-relaxed">
+                  Scroll down and tap{' '}
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#F8FAFC]">
+                    <PlusSquare className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
+                    Add to Home Screen
+                  </span>
+                  .
+                </span>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="w-6 h-6 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  3
+                </span>
+                <span className="leading-relaxed">
+                  Tap <strong className="text-[#F8FAFC]">Add</strong> in the top corner to install.
+                </span>
+              </li>
+            </ol>
+
+            {installMode === 'ios_other' && (
+              <p className="rounded-lg border border-[#D99B26]/35 bg-[#D99B26]/10 px-3 py-2 text-xs text-[#F3C669] leading-relaxed">
+                Tip: If you don&apos;t see <strong>Add to Home Screen</strong> in this browser, open this link in{' '}
+                <strong>Safari</strong> first.
+              </p>
+            )}
+          </div>
+        ) : (
+          <ol className="space-y-3 rounded-xl border border-[#23303E] bg-[#0B1117] p-4 text-xs sm:text-sm text-[#E2E8F0]">
+            <li className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                1
+              </span>
+              <span className="leading-relaxed">
+                Tap your browser&apos;s{' '}
+                <span className="inline-flex items-center gap-0.5 font-semibold text-[#F8FAFC]">
+                  <MoreVertical className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
+                  menu
+                </span>{' '}
+                button in the corner.
+              </span>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="w-6 h-6 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                2
+              </span>
+              <span className="leading-relaxed">
+                Select <strong className="text-[#F8FAFC]">Install app</strong> or{' '}
+                <strong className="text-[#F8FAFC]">Add to Home screen</strong>.
+              </span>
+            </li>
+          </ol>
+        )}
+
+        <p className="text-[11px] text-[#7D8FA3]">
+          You can also install anytime from the top bar or Mission Settings.
+        </p>
+      </div>
+
+      {/* Footer Actions */}
+      <div className="px-5 py-4 border-t border-[#23303E] bg-[#0D141C] flex flex-col sm:flex-row gap-2.5">
+        {isNative ? (
+          <>
+            <button
+              type="button"
+              data-testid="pwa-install-confirm-btn"
+              disabled={installing}
+              onClick={() => void handleNativeInstall()}
+              className="flex-1 inline-flex items-center justify-center gap-2 min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] disabled:opacity-60 transition-colors"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>{installing ? 'Installing…' : 'Install App'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="pwa-install-dismiss-btn"
+              onClick={onClose}
+              className="min-h-[44px] px-4 rounded-xl border border-[#23303E] bg-[#111922] text-sm font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+            >
+              Not now
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            data-testid="pwa-install-dismiss-btn"
+            onClick={onClose}
+            className="w-full min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors"
+          >
+            Got it
+          </button>
+        )}
+      </div>
+    </Dialog>
+  );
+};
+
 export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false}) => {
-  const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
+  const {isInstallable, isInstalled, isIOS, isMobile, installMode, install} = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
   if (isInstalled) {
@@ -15,66 +238,40 @@ export const PWAInstallButton: React.FC<{compact?: boolean}> = ({compact = false
     return (
       <button
         type="button"
-        onClick={install}
-        className={`flex items-center justify-center gap-2 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] hover:bg-[#D99B26]/20 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
-          compact ? 'px-3 py-1.5 text-xs font-medium' : 'w-full px-4 py-2 text-sm font-medium'
+        data-testid={compact ? 'pwa-install-btn-compact' : 'pwa-install-btn'}
+        onClick={() => void install()}
+        className={`flex items-center justify-center gap-1.5 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] hover:bg-[#D99B26]/20 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
+          compact ? 'px-2.5 py-1.5 text-xs font-semibold' : 'w-full px-4 py-2 text-sm font-medium'
         }`}
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>Install App</span>
+        <span>{compact ? 'Install' : 'Install App'}</span>
       </button>
     );
   }
 
-  if (isIOS) {
+  if (isIOS || isMobile) {
     return (
       <>
         <button
           type="button"
+          data-testid={compact ? 'pwa-install-btn-compact' : 'pwa-install-btn'}
           onClick={() => setShowGuide(true)}
-          className={`flex items-center justify-center gap-2 rounded-lg border border-[#23303E] bg-[#16202B] text-[#C9D4E0] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
-            compact ? 'px-3 py-1.5 text-xs font-medium' : 'w-full px-4 py-2 text-sm font-medium'
+          aria-label="Install LinguaForge ILR on your phone"
+          className={`flex items-center justify-center gap-1.5 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/12 text-[#F3C669] hover:bg-[#D99B26]/20 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
+            compact ? 'px-2.5 py-1.5 text-xs font-semibold' : 'w-full px-4 py-2 text-sm font-medium'
           }`}
         >
-          <Download className="w-4 h-4 shrink-0" />
-          <span>Install on iOS</span>
+          <Smartphone className="w-4 h-4 shrink-0" />
+          <span>{compact ? 'Install' : isIOS ? 'Install on iOS' : 'Install App'}</span>
         </button>
 
-        {showGuide && (
-          <Dialog
-            labelledBy="ios-install-title"
-            onClose={() => setShowGuide(false)}
-            closeOnBackdrop
-            overlayClassName="bg-black/70"
-            className="w-full max-w-sm rounded-xl border border-[#23303E] bg-[#111922] p-6"
-          >
-            <div className="flex items-center justify-between gap-4">
-              <h3 id="ios-install-title" className="text-lg font-semibold text-[#F1F5F9]">
-                Install LinguaForge on iOS
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowGuide(false)}
-                aria-label="Close install instructions"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#94A3B8] hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <ol className="mt-4 space-y-2.5 text-sm text-[#CBD5E1] list-decimal list-inside leading-relaxed">
-              <li>Tap the Share icon in Safari&apos;s bottom toolbar.</li>
-              <li>Scroll down and tap Add to Home Screen.</li>
-              <li>Tap Add to launch LinguaForge ILR in standalone mode.</li>
-            </ol>
-            <button
-              type="button"
-              onClick={() => setShowGuide(false)}
-              className="min-h-[52px] mt-6 w-full rounded-lg bg-[#D99B26] py-2.5 text-sm font-semibold text-[#0B1117] hover:bg-[#E5AE42] transition-colors"
-            >
-              Got it
-            </button>
-          </Dialog>
-        )}
+        <PWAInstallDialog
+          open={showGuide}
+          installMode={installMode}
+          onInstall={install}
+          onClose={() => setShowGuide(false)}
+        />
       </>
     );
   }

@@ -65,7 +65,7 @@ const MUST_BE_LAZY = [
   'components/today/TodayModule.tsx',
   'components/today/FixDrillModal.tsx',
   'components/today/VocabWarmupModal.tsx',
-  'components/today/RecurringErrorsModal.tsx',
+  'components/today/RecurringPatternsView.tsx',
   'utils/todayPlan.ts',
 ];
 

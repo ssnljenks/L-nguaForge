@@ -39,7 +39,7 @@ import type {SaveVocabFn} from '../../hooks/useWordLookup';
 // Opened on demand, so they load as separate chunks (REVIEW M-7).
 const FixDrillModal = lazy(() => import('./FixDrillModal').then((m) => ({default: m.FixDrillModal})));
 const RecurringErrorsView = lazy(() =>
-  import('./RecurringErrorsModal').then((m) => ({default: m.RecurringErrorsView}))
+  import('./RecurringPatternsView').then((m) => ({default: m.RecurringErrorsView}))
 );
 const VocabWarmupModal = lazy(() => import('./VocabWarmupModal').then((m) => ({default: m.VocabWarmupModal})));
 
