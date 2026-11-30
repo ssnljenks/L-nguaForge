@@ -41,7 +41,7 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
 
   // Past sessions lists this call (today) next to the sample session.
   await page.getByRole('button', {name: 'Back to Test prep'}).click();
-  await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('2 debriefs available');
+  await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('1 debrief available'); // new installs start with no sample session (cd381ce)
   await page.getByRole('button', {name: /Past sessions/}).click();
   // The browser context runs in America/New_York (playwright.config.ts), so "today" must be computed there, not in the host's timezone.
   const today = new Date().toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
