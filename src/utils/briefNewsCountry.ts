@@ -1,4 +1,4 @@
-import {TargetLanguage} from '../types.ts';
+import type {TargetLanguage} from '../types.ts';
 
 export interface TargetNewsCountry {
   countryName: string;
