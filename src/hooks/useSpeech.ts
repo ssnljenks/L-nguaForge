@@ -9,6 +9,7 @@ import {reportClientError, reportClientEvent} from '../services/errorReporter';
 import {
   fetchNaturalSpeechAudio,
   installNaturalAudioUnlock,
+  isNaturalSpeechAvailable,
   playNaturalAudioBlob,
   stopNaturalAudio,
   type TtsPersona,
@@ -238,7 +239,8 @@ export function useSpeechSynthesis() {
 
       const seq = requestSeqRef.current;
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-      const shouldUseNatural = Boolean(options.natural) && naturalAudioSupported && isOnline;
+      const shouldUseNatural =
+        Boolean(options.natural) && naturalAudioSupported && isOnline && isNaturalSpeechAvailable();
 
       if (!shouldUseNatural) {
         speakWithBrowserSynthesis(safeText, options, seq);

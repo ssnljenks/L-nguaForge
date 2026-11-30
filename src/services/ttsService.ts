@@ -89,6 +89,36 @@ const blobUrlCache = new BlobUrlLruCache(CLIENT_TTS_CACHE_MAX_ENTRIES, (url) => 
 
 const inFlightRequests = new Map<string, Promise<string>>();
 
+/**
+ * After natural voice fails, the device voice is used straight away for a while instead of waiting on another
+ * failing request before every line. A configuration error (server code tts_unavailable) backs off longer.
+ */
+export const NATURAL_SPEECH_BACKOFF_MS = 60_000;
+export const NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS = 10 * 60_000;
+let naturalSpeechPausedUntil = 0;
+
+export function isNaturalSpeechAvailable(now = Date.now()): boolean {
+  return now >= naturalSpeechPausedUntil;
+}
+
+export function pauseNaturalSpeech(ms: number, now = Date.now()): void {
+  naturalSpeechPausedUntil = Math.max(naturalSpeechPausedUntil, now + ms);
+}
+
+export function resetNaturalSpeechAvailabilityForTests(): void {
+  naturalSpeechPausedUntil = 0;
+}
+
+class NaturalSpeechHttpError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+  constructor(status: number, code: string | undefined) {
+    super(`TTS request failed with status ${status}`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) {
@@ -148,7 +178,13 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
           signal: controller.signal,
         });
         if (!res.ok) {
-          throw new Error(`TTS request failed with status ${res.status}`);
+          let code: string | undefined;
+          try {
+            code = ((await res.json()) as {code?: string})?.code;
+          } catch {
+            code = undefined;
+          }
+          throw new NaturalSpeechHttpError(res.status, code);
         }
         if (res.headers.get('X-TTS-Cache') === 'HIT') {
           incrementApiSavedCount();
@@ -161,6 +197,15 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
         const blobUrl = URL.createObjectURL(wavBlob);
         blobUrlCache.set(cacheKey, blobUrl);
         return blobUrl;
+      } catch (err) {
+        // 4xx other than 429 is about this text (too long, guard), not the service: don't pause for it.
+        if (err instanceof NaturalSpeechHttpError) {
+          if (err.code === 'tts_unavailable') pauseNaturalSpeech(NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS);
+          else if (err.status >= 500 || err.status === 429) pauseNaturalSpeech(NATURAL_SPEECH_BACKOFF_MS);
+        } else {
+          pauseNaturalSpeech(NATURAL_SPEECH_BACKOFF_MS); // network error or timeout
+        }
+        throw err;
       } finally {
         clearTimeout(timeoutId);
         inFlightRequests.delete(cacheKey);
@@ -281,7 +326,11 @@ export function clampNaturalPlaybackRate(rate: number | undefined): number {
   return Math.min(1.35, Math.max(0.75, rate));
 }
 
-export function playNaturalAudioBlob(blobUrl: string, rate: number | undefined, callbacks: NaturalAudioCallbacks): void {
+export function playNaturalAudioBlob(
+  blobUrl: string,
+  rate: number | undefined,
+  callbacks: NaturalAudioCallbacks
+): void {
   const audio = getSharedAudioElement();
   if (!audio) {
     callbacks.onError?.(new Error('HTMLAudioElement is unavailable.'));

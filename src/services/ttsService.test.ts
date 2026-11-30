@@ -4,7 +4,13 @@ import {
   BlobUrlLruCache,
   buildClientTtsCacheKey,
   clampNaturalPlaybackRate,
+  clearClientTtsCacheForTests,
+  fetchNaturalSpeechAudio,
+  isNaturalSpeechAvailable,
+  NATURAL_SPEECH_BACKOFF_MS,
+  NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS,
   normalizeClientTtsText,
+  resetNaturalSpeechAvailabilityForTests,
 } from './ttsService';
 
 test('BlobUrlLruCache evicts least-recently used Blob URLs and invokes revoke callback', () => {
@@ -76,4 +82,39 @@ test('clampNaturalPlaybackRate bounds values safely between 0.75 and 1.35', () =
   assert.equal(clampNaturalPlaybackRate(0.4), 0.75);
   assert.equal(clampNaturalPlaybackRate(1.1), 1.1);
   assert.equal(clampNaturalPlaybackRate(2.0), 1.35);
+});
+
+test('after natural voice fails, the device voice is used without another request for a while', async () => {
+  const realFetch = globalThis.fetch;
+  const reply = (status: number, body: unknown) =>
+    (async () =>
+      new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}})) as typeof fetch;
+  const req = {text: 'Buenos días', lang: 'es-MX', language: 'es' as const, dialect: 'neutral_latam'};
+  try {
+    // Configuration error on the server (unknown model): long pause.
+    resetNaturalSpeechAvailabilityForTests();
+    clearClientTtsCacheForTests();
+    globalThis.fetch = reply(503, {error: 'Natural voice is unavailable', code: 'tts_unavailable'});
+    await assert.rejects(() => fetchNaturalSpeechAudio(req));
+    assert.equal(isNaturalSpeechAvailable(), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_BACKOFF_MS + 1_000), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS + 1_000), true);
+
+    // Transient server error: short pause.
+    resetNaturalSpeechAvailabilityForTests();
+    globalThis.fetch = reply(503, {error: 'busy'});
+    await assert.rejects(() => fetchNaturalSpeechAudio({...req, text: 'Otra frase'}));
+    assert.equal(isNaturalSpeechAvailable(), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_BACKOFF_MS + 1_000), true);
+
+    // A problem with this one text (too long) does not pause natural voice.
+    resetNaturalSpeechAvailabilityForTests();
+    globalThis.fetch = reply(413, {error: 'too long'});
+    await assert.rejects(() => fetchNaturalSpeechAudio({...req, text: 'Una tercera frase'}));
+    assert.equal(isNaturalSpeechAvailable(), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    resetNaturalSpeechAvailabilityForTests();
+    clearClientTtsCacheForTests();
+  }
 });
