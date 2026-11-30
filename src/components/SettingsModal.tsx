@@ -1,5 +1,17 @@
-import React, {useEffect, useState} from 'react';
-import {Calendar, HelpCircle, RotateCcw, ShieldAlert, Trash2, Volume2, X} from 'lucide-react';
+import React, {useEffect, useRef, useState} from 'react';
+import {
+  Bell,
+  BellOff,
+  Calendar,
+  Download,
+  HelpCircle,
+  RotateCcw,
+  ShieldAlert,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
 import type {
   DrillHistoryEntry,
   GeminiLiveVoice,
@@ -8,6 +20,9 @@ import type {
   MissionConfig,
   TargetLanguage,
 } from '../types';
+import {parseAppBackup, type AppBackupData, type AppBackupSummary} from '../utils/appBackup';
+import type {BrowserNotificationPermissionState} from '../utils/browserNotifications';
+import type {VocabOverdueSummary, VocabReminderPrefs} from '../utils/vocabReminders';
 import {DATA_SAFETY_SHORT_NOTICE} from '../utils/classificationGuard';
 import {
   DIALECTS_BY_LANGUAGE,
@@ -24,6 +39,14 @@ import {useSpeechSynthesis} from '../hooks/useSpeech';
 import {PWAInstallButton} from './PWAControls';
 import {Dialog} from './shared/Dialog';
 
+export interface SettingsMemoryCounts {
+  vocabCount: number;
+  sessionCount: number;
+  chatThreadCount: number;
+  drillLogCount: number;
+  errorCount: number;
+}
+
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
@@ -31,8 +54,18 @@ interface SettingsModalProps {
   onUpdateConfig: (patch: Partial<MissionConfig>) => void;
   history: DrillHistoryEntry[];
   apiSavedCount: number;
+  memoryCounts?: SettingsMemoryCounts;
+  reminderPrefs?: VocabReminderPrefs;
+  overdueSummary?: VocabOverdueSummary;
+  browserNotificationPermission?: BrowserNotificationPermissionState;
+  isReminderSnoozed?: boolean;
+  onToggleInAppReminder?: () => void;
+  onToggleBrowserNotifications?: () => void;
+  onClearReminderSnooze?: () => void;
   onOpenWalkthrough: () => void;
   onResetTabIntros: () => void;
+  onExportBackup: () => void;
+  onRestoreBackup: (data: AppBackupData, mode: 'replace' | 'merge') => void;
   onResetAllData: () => void;
 }
 
@@ -43,12 +76,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateConfig,
   history,
   apiSavedCount,
+  memoryCounts,
+  reminderPrefs,
+  overdueSummary,
+  browserNotificationPermission = 'unsupported',
+  isReminderSnoozed = false,
+  onToggleInAppReminder,
+  onToggleBrowserNotifications,
+  onClearReminderSnooze,
   onOpenWalkthrough,
   onResetTabIntros,
+  onExportBackup,
+  onRestoreBackup,
   onResetAllData,
 }) => {
   const tts = useSpeechSynthesis();
   const [cacheStats, setCacheStats] = useState(() => getLocalCacheStats(config.language));
+  const [confirmingWipe, setConfirmingWipe] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<{
+    data: AppBackupData;
+    summary: AppBackupSummary;
+    filename: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleBackupFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setRestoreError(null);
+    setConfirmingWipe(false);
+    try {
+      const text = await file.text();
+      const parsed = await parseAppBackup(text);
+      if (!parsed.ok) {
+        setPendingBackup(null);
+        setRestoreError(parsed.error);
+        return;
+      }
+      setPendingBackup({
+        data: parsed.data,
+        summary: parsed.summary,
+        filename: file.name,
+      });
+    } catch {
+      setPendingBackup(null);
+      setRestoreError('Could not read the selected backup file.');
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -285,6 +361,94 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
+      {/* FSRS Vocabulary Reminders */}
+      {reminderPrefs && overdueSummary && (
+        <div className="pt-4 border-t border-[#23303E] space-y-3" data-testid="settings-vocab-reminders">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[#F8FAFC]">FSRS Vocabulary Reminders</h3>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Reminds you when saved {LANGUAGE_LABELS[config.language]} cards pass their FSRS review due time.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-[#F3C669] tabular-nums">
+              {overdueSummary.overdueCount} overdue now
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              data-testid="settings-toggle-inapp-reminder"
+              aria-pressed={reminderPrefs.inAppToastEnabled}
+              onClick={onToggleInAppReminder}
+              className={`flex items-center justify-between gap-3 min-h-[44px] px-3.5 py-2.5 rounded-lg border text-left transition-colors ${
+                reminderPrefs.inAppToastEnabled
+                  ? 'border-[#D99B26]/55 bg-[#D99B26]/10 text-[#F8FAFC]'
+                  : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8]'
+              }`}
+            >
+              <span className="flex items-center gap-2 text-xs font-medium">
+                {reminderPrefs.inAppToastEnabled ? (
+                  <Bell className="w-3.5 h-3.5 text-[#F3C669]" aria-hidden="true" />
+                ) : (
+                  <BellOff className="w-3.5 h-3.5 text-[#7D8FA3]" aria-hidden="true" />
+                )}
+                <span>In-app reminder toast</span>
+              </span>
+              <span className="font-mono text-xs text-[#CBD5E1]">{reminderPrefs.inAppToastEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="settings-toggle-browser-notifications"
+              disabled={browserNotificationPermission === 'unsupported'}
+              aria-pressed={reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'}
+              onClick={onToggleBrowserNotifications}
+              className={`flex items-center justify-between gap-3 min-h-[44px] px-3.5 py-2.5 rounded-lg border text-left transition-colors disabled:opacity-50 ${
+                reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
+                  ? 'border-[#7DD3FC]/55 bg-[#7DD3FC]/10 text-[#F8FAFC]'
+                  : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8]'
+              }`}
+            >
+              <span className="flex items-center gap-2 text-xs font-medium">
+                <Bell className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
+                <span>Browser desktop alerts</span>
+              </span>
+              <span className="font-mono text-xs text-[#CBD5E1]">
+                {browserNotificationPermission === 'unsupported'
+                  ? 'Unavailable'
+                  : browserNotificationPermission === 'denied'
+                    ? 'Blocked'
+                    : reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
+                      ? 'Enabled'
+                      : 'Off'}
+              </span>
+            </button>
+          </div>
+
+          {browserNotificationPermission === 'denied' && (
+            <p className="text-xs text-[#F87171]">
+              Browser notifications are blocked for this site. Enable notifications in your browser&apos;s site settings
+              to receive desktop alerts; the in-app toast continues working normally.
+            </p>
+          )}
+
+          {isReminderSnoozed && onClearReminderSnooze && (
+            <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
+              <span>In-app reminder is currently snoozed for {LANGUAGE_LABELS[config.language]}.</span>
+              <button
+                type="button"
+                onClick={onClearReminderSnooze}
+                className="min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#7DD3FC] hover:text-white transition-colors"
+              >
+                Resume alerts
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Speech Synthesis & Live Voice Calibration */}
       <div className="pt-4 border-t border-[#23303E] space-y-4">
         <div className="flex items-center justify-between">
@@ -475,18 +639,175 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         )}
       </div>
 
-      {/* PWA Install + Reset Local Data */}
+      {/* App Memory, Backup & Restart */}
+      <div className="pt-4 border-t border-[#23303E] space-y-3" data-testid="settings-app-memory">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#F8FAFC]">App Memory, Backup &amp; Restart</h3>
+            <p className="text-xs text-[#94A3B8] mt-0.5">
+              Back up your saved words, sessions, chats, and logs to a JSON file, restore from a backup, or wipe all app
+              memory to restart empty.
+            </p>
+          </div>
+        </div>
+
+        {memoryCounts && (
+          <p className="font-mono text-xs text-[#CBD5E1] tabular-nums">
+            {memoryCounts.vocabCount === 0 &&
+            memoryCounts.sessionCount === 0 &&
+            memoryCounts.chatThreadCount === 0 &&
+            memoryCounts.drillLogCount === 0 &&
+            memoryCounts.errorCount === 0 &&
+            cacheStats.cachedWordCount === 0
+              ? 'App memory is currently empty (0 saved words, 0 sessions).'
+              : `Stored locally: ${memoryCounts.vocabCount} words · ${memoryCounts.sessionCount} sessions · ${memoryCounts.chatThreadCount} chats · ${memoryCounts.drillLogCount} drills · ${memoryCounts.errorCount} logged errors`}
+          </p>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          data-testid="backup-file-input"
+          className="hidden"
+          onChange={(e) => void handleBackupFileSelected(e)}
+        />
+
+        {restoreError && (
+          <p role="alert" data-testid="backup-restore-error" className="text-xs text-red-300">
+            {restoreError}
+          </p>
+        )}
+
+        {pendingBackup ? (
+          <div
+            data-testid="backup-restore-preview"
+            className="rounded-xl border border-[#7DD3FC]/45 bg-[#0B1117] p-4 space-y-3"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#F8FAFC]">
+                Ready to restore: <span className="font-mono text-[#7DD3FC]">{pendingBackup.filename}</span>
+              </p>
+              <p className="font-mono text-xs text-[#CBD5E1] tabular-nums">
+                {pendingBackup.summary.vocabCount} words · {pendingBackup.summary.sessionCount} sessions ·{' '}
+                {pendingBackup.summary.chatThreadCount} chats · {pendingBackup.summary.drillLogCount} drills ·{' '}
+                {pendingBackup.summary.errorCount} logged errors
+                {pendingBackup.summary.exportedAt
+                  ? ` · saved ${new Date(pendingBackup.summary.exportedAt).toLocaleDateString()}`
+                  : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="confirm-restore-replace-btn"
+                onClick={() => {
+                  const data = pendingBackup.data;
+                  setPendingBackup(null);
+                  onRestoreBackup(data, 'replace');
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#7DD3FC]/55 bg-[#7DD3FC]/15 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/25 transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Replace Current Data</span>
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-restore-merge-btn"
+                onClick={() => {
+                  const data = pendingBackup.data;
+                  setPendingBackup(null);
+                  onRestoreBackup(data, 'merge');
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#E6EDF3] hover:border-[#35495E] transition-colors"
+              >
+                <span>Merge with Current</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingBackup(null)}
+                className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#94A3B8] hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : confirmingWipe ? (
+          <div
+            data-testid="wipe-app-memory-confirm-box"
+            className="rounded-xl border border-red-500/45 bg-red-950/25 p-4 space-y-3"
+          >
+            <p className="text-xs text-red-200 leading-relaxed">
+              This will permanently erase all saved vocabulary, OPI and role-play transcripts, chat threads, drill
+              history, error logs, daily plan progress, and cached dictionary lookups, returning the app to an empty
+              restart state.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="confirm-wipe-app-memory-btn"
+                onClick={() => {
+                  setConfirmingWipe(false);
+                  onResetAllData();
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-500 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Yes, Wipe Everything</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingWipe(false)}
+                className="px-4 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="backup-export-btn"
+              onClick={onExportBackup}
+              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-[#7DD3FC]" />
+              <span>Download Backup</span>
+            </button>
+            <button
+              type="button"
+              data-testid="backup-import-btn"
+              onClick={() => {
+                setRestoreError(null);
+                fileInputRef.current?.click();
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#F3C669]" />
+              <span>Restore Backup</span>
+            </button>
+            <button
+              type="button"
+              data-testid="wipe-app-memory-btn"
+              onClick={() => {
+                setRestoreError(null);
+                setPendingBackup(null);
+                setConfirmingWipe(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-red-500/35 bg-red-950/15 text-xs font-medium text-red-300 hover:bg-red-950/35 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Wipe All App Memory</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* PWA Install + Done */}
       <div className="pt-4 border-t border-[#23303E] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <PWAInstallButton compact />
-          <button
-            type="button"
-            onClick={onResetAllData}
-            className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-red-500/35 text-xs font-medium text-red-300 hover:bg-red-950/30 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Local Data</span>
-          </button>
         </div>
         <button
           type="button"

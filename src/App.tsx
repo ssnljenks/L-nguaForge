@@ -1,4 +1,4 @@
-import React, {lazy, Suspense, useCallback, useEffect, useState} from 'react';
+import {useEffect, useMemo, useState, useCallback, lazy, Suspense} from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -26,20 +26,42 @@ import type {
   OpiSession,
   RecordErrorLogFn,
   RoleplayDebriefResult,
+  TargetLanguage,
   TodayPlanCompletionStore,
   TodayPlanStepId,
   VocabFsrsRating,
   VocabItem,
 } from './types';
-import {DEFAULT_MISSION_CONFIG, SEED_SAMPLE_SESSIONS, SEED_VOCAB} from './data/seedData';
+import {DEFAULT_MISSION_CONFIG} from './data/seedData';
+import {createAppBackup, formatBackupFilename, mergeAppBackupData, type AppBackupData} from './utils/appBackup';
+import {wipeAllAppMemory} from './utils/appWipe';
 import {appendErrorEventsToStore} from './utils/errorEventStore';
-import {filterItemsByLanguage, getDialectInfo, getDomainInfo} from './utils/ilrLogic';
-import {API_SAVED_EVENT, clearLocalLookupCaches, getApiSavedCount} from './utils/lookupCacheStore';
-import {clearLastOpiAudio} from './utils/opiAudioStore';
+import {filterItemsByLanguage, getDialectInfo, getDomainInfo, LANGUAGE_LABELS} from './utils/ilrLogic';
+import {API_SAVED_EVENT, getApiSavedCount} from './utils/lookupCacheStore';
 import {getLocalDateKey, getPlanCompletionKey} from './utils/planKeys';
 import type {TodayPlanSpeakingItem} from './utils/todayPlan';
 import {createInitialVocabFsrs, legacyMasteryToFsrsRating} from './utils/vocabFsrsCore';
 import {LEGACY_VOCAB_STORAGE_KEYS, loadVocabReviewer, VOCAB_STORAGE_KEY} from './utils/vocabFsrsLoader';
+import {
+  buildBrowserNotificationPayload,
+  clearVocabReminderSnooze,
+  DEFAULT_REMINDER_SNOOZE_MS,
+  DEFAULT_VOCAB_REMINDER_PREFS,
+  getOverdueVocabSummary,
+  isVocabReminderSnoozed,
+  recordBrowserVocabNotification,
+  sanitizeVocabReminderPrefs,
+  shouldFireBrowserVocabNotification,
+  snoozeVocabReminder,
+  VOCAB_REMINDER_STORAGE_KEY,
+  type VocabReminderPrefs,
+} from './utils/vocabReminders';
+import {
+  dispatchBrowserNotification,
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+} from './utils/browserNotifications';
+import type {VocabMode} from './utils/vocabFilters';
 import {useLocalStorage} from './hooks/useLocalStorage';
 import {
   sanitizeActiveTab,
@@ -57,6 +79,7 @@ import {
 import type {RoleplayLevelRequest, TestPrepView} from './components/TestPrepModule';
 import type {TalkWorkRequest} from './components/FreeChatModule';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAControls';
+import {VocabReminderToast} from './components/shared/VocabReminderToast';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {setReportTab} from './services/errorReporter';
 import {createId} from './utils/ids';
@@ -146,9 +169,14 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [activeTab, testPrepView]);
 
-  const navigateToTab = (tab: ModuleTab, nextTestPrepView?: TestPrepView) => {
+  const navigateToTab = (tab: ModuleTab, nextTestPrepView?: TestPrepView, nextVocabMode: VocabMode = 'browse') => {
     if (tab === 'test_prep') {
       setTestPrepView(nextTestPrepView ?? 'opi');
+    }
+    if (tab === 'vocab') {
+      setVocabInitialMode(nextVocabMode);
+    } else {
+      setVocabInitialMode('browse');
     }
     setActiveTab(tab);
     scrollViewportToTop();
@@ -183,18 +211,14 @@ export default function App() {
   useEffect(() => {
     setApiWorkFocus(config.workFocusEnabled);
   }, [config.workFocusEnabled]);
-  // Seeds go through the sanitizer too, so they get FSRS state from their mastery (REVIEW M-7).
+  // Brand-new installs start completely empty (no pre-seeded words or sample sessions).
   const [vocabItems, setVocabItems] = useLocalStorage<VocabItem[]>(
     VOCAB_STORAGE_KEY,
-    () => sanitizeVocabItems(SEED_VOCAB) ?? SEED_VOCAB,
+    [],
     sanitizeVocabItems,
     LEGACY_VOCAB_STORAGE_KEYS
   );
-  const [sessions, setSessions] = useLocalStorage<OpiSession[]>(
-    'linguaforge_sessions_v1',
-    SEED_SAMPLE_SESSIONS,
-    sanitizeSessions
-  );
+  const [sessions, setSessions] = useLocalStorage<OpiSession[]>('linguaforge_sessions_v1', [], sanitizeSessions);
   const [history, setHistory] = useLocalStorage<DrillHistoryEntry[]>('linguaforge_history_v1', [], sanitizeHistory);
   const [dlptResults, setDlptResults] = useLocalStorage<DlptDrillResult[]>(
     'linguaforge_dlpt_results_v1',
@@ -202,7 +226,11 @@ export default function App() {
     sanitizeDlptResults
   );
   // Legacy gist hook kept for backward compatibility + Phase 8 unified append-only error log (60-day window)
-  const [, setErrorLog] = useLocalStorage<ErrorLogEntry[]>('linguaforge_error_log_v1', [], sanitizeErrorLogEntries);
+  const [errorLog, setErrorLog] = useLocalStorage<ErrorLogEntry[]>(
+    'linguaforge_error_log_v1',
+    [],
+    sanitizeErrorLogEntries
+  );
   const [errorEvents, setErrorEvents] = useLocalStorage<ErrorEvent[]>(
     'linguaforge_error_events_v1',
     [],
@@ -219,10 +247,20 @@ export default function App() {
     {},
     sanitizeTodayPlanCompletion
   );
+  const [vocabReminderPrefs, setVocabReminderPrefs] = useLocalStorage<VocabReminderPrefs>(
+    VOCAB_REMINDER_STORAGE_KEY,
+    DEFAULT_VOCAB_REMINDER_PREFS,
+    sanitizeVocabReminderPrefs
+  );
+  const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
+  const [dismissedToastByLang, setDismissedToastByLang] = useState<Partial<Record<TargetLanguage, boolean>>>({});
+  const [browserPermission, setBrowserPermission] = useState(() => getBrowserNotificationPermission());
+  const [vocabInitialMode, setVocabInitialMode] = useState<VocabMode>('browse');
   const [selectedSessionId, setSelectedSessionId] = useState<string>(() => sessions[0]?.id ?? '');
   const [activeBriefStory, setActiveBriefStory] = useState<BriefItem | null>(null);
   const [requestedRoleplayLevel, setRequestedRoleplayLevel] = useState<RoleplayLevelRequest | null>(null);
   const [workTalkRequest, setWorkTalkRequest] = useState<TalkWorkRequest | null>(null);
+  const [storageStatusNotice, setStorageStatusNotice] = useState<string | null>(null);
   const [activePlanReturn, setActivePlanReturn] = useState<{
     step: TodayPlanStepId;
     dateKey: string;
@@ -400,22 +438,209 @@ export default function App() {
   };
 
   const handleResetAllData = () => {
+    wipeAllAppMemory({preserveDataSafetyAck: true});
     setConfig(DEFAULT_MISSION_CONFIG);
-    setVocabItems(SEED_VOCAB);
-    setSessions(SEED_SAMPLE_SESSIONS);
+    setVocabItems([]);
+    setSessions([]);
     setHistory([]);
     setDlptResults([]);
     setErrorLog([]);
     setErrorEvents([]);
     setTodayPlanCompletion({});
+    setVocabReminderPrefs(DEFAULT_VOCAB_REMINDER_PREFS);
+    setDismissedToastByLang({});
+    setActiveBriefStory(null);
+    setRequestedRoleplayLevel(null);
+    setWorkTalkRequest(null);
     setActivePlanReturn(null);
     setChatThreads([]);
     setSeenTabs([]);
-    clearLocalLookupCaches();
-    void clearLastOpiAudio();
-    setSelectedSessionId(SEED_SAMPLE_SESSIONS[0]?.id ?? '');
+    setSelectedSessionId('');
+    setActiveTab('today');
     setSettingsOpen(false);
+    setStorageStatusNotice('All app memory wiped — starting fresh with 0 saved words and sessions.');
   };
+
+  const handleExportBackup = () => {
+    const payload = createAppBackup({
+      config,
+      vocabItems,
+      sessions,
+      history,
+      dlptResults,
+      errorLog,
+      errorEvents,
+      chatThreads,
+      todayPlanCompletion,
+      vocabReminderPrefs,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = formatBackupFilename();
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setStorageStatusNotice('Backup file downloaded to your device.');
+  };
+
+  const handleRestoreBackup = (incoming: AppBackupData, mode: 'replace' | 'merge') => {
+    const current: AppBackupData = {
+      config,
+      vocabItems,
+      sessions,
+      history,
+      dlptResults,
+      errorLog,
+      errorEvents,
+      chatThreads,
+      todayPlanCompletion,
+      vocabReminderPrefs,
+    };
+    const next = mode === 'replace' ? incoming : mergeAppBackupData(current, incoming);
+    if (mode === 'replace') {
+      wipeAllAppMemory({preserveDataSafetyAck: true});
+    }
+    setConfig(next.config);
+    setVocabItems(next.vocabItems);
+    setSessions(next.sessions);
+    setHistory(next.history);
+    setDlptResults(next.dlptResults);
+    setErrorLog(next.errorLog);
+    setErrorEvents(next.errorEvents);
+    setChatThreads(next.chatThreads);
+    setTodayPlanCompletion(next.todayPlanCompletion);
+    setVocabReminderPrefs(next.vocabReminderPrefs);
+    setDismissedToastByLang({});
+    setActiveBriefStory(null);
+    setRequestedRoleplayLevel(null);
+    setWorkTalkRequest(null);
+    setActivePlanReturn(null);
+    setSelectedSessionId(next.sessions[0]?.id ?? '');
+    setActiveTab('today');
+    setSettingsOpen(false);
+    setStorageStatusNotice(
+      `Backup ${mode === 'replace' ? 'restored' : 'merged'} — ${next.vocabItems.length} saved ${
+        next.vocabItems.length === 1 ? 'word' : 'words'
+      } and ${next.sessions.length} ${next.sessions.length === 1 ? 'session' : 'sessions'} loaded.`
+    );
+  };
+
+  // Keep overdue FSRS clock current every minute and whenever the user returns to the tab.
+  useEffect(() => {
+    const refreshClock = () => {
+      setReminderNowMs(Date.now());
+      setBrowserPermission(getBrowserNotificationPermission());
+    };
+    const intervalId = window.setInterval(refreshClock, 60_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshClock();
+    };
+    window.addEventListener('focus', refreshClock);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refreshClock);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const overdueVocabSummary = useMemo(
+    () => getOverdueVocabSummary(vocabItems, config.language, reminderNowMs),
+    [vocabItems, config.language, reminderNowMs]
+  );
+
+  // Dispatch optional native Browser Notification when enabled, granted, and overdue items exist.
+  useEffect(() => {
+    if (
+      showDataSafetyModal ||
+      !shouldFireBrowserVocabNotification(vocabReminderPrefs, overdueVocabSummary, reminderNowMs)
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const payload = buildBrowserNotificationPayload(overdueVocabSummary, LANGUAGE_LABELS[config.language]);
+      const sent = dispatchBrowserNotification({
+        ...payload,
+        onClick: () => {
+          setDismissedToastByLang((prev) => ({...prev, [config.language]: true}));
+          setVocabInitialMode('recall');
+          setActiveTab('vocab');
+        },
+      });
+      if (sent) {
+        setVocabReminderPrefs((prev) => recordBrowserVocabNotification(prev, overdueVocabSummary, reminderNowMs));
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [
+    showDataSafetyModal,
+    vocabReminderPrefs,
+    overdueVocabSummary,
+    reminderNowMs,
+    config.language,
+    setVocabReminderPrefs,
+    setVocabInitialMode,
+    setActiveTab,
+  ]);
+
+  const handleToggleInAppReminder = () => {
+    setVocabReminderPrefs((prev) => ({...prev, inAppToastEnabled: !prev.inAppToastEnabled}));
+  };
+
+  const handleToggleBrowserNotifications = async () => {
+    if (vocabReminderPrefs.browserNotificationsEnabled) {
+      setVocabReminderPrefs((prev) => ({...prev, browserNotificationsEnabled: false}));
+      return;
+    }
+    const permission = await requestBrowserNotificationPermission();
+    setBrowserPermission(permission);
+    if (permission === 'granted') {
+      setVocabReminderPrefs((prev) => ({...prev, browserNotificationsEnabled: true}));
+      if (overdueVocabSummary.overdueCount > 0) {
+        const payload = buildBrowserNotificationPayload(overdueVocabSummary, LANGUAGE_LABELS[config.language]);
+        const sent = dispatchBrowserNotification({
+          ...payload,
+          onClick: () => {
+            setVocabInitialMode('recall');
+            setActiveTab('vocab');
+          },
+        });
+        if (sent) {
+          setVocabReminderPrefs((prev) => recordBrowserVocabNotification(prev, overdueVocabSummary, Date.now()));
+        }
+      }
+    }
+  };
+
+  const handleSnoozeVocabToast = () => {
+    setVocabReminderPrefs((prev) => snoozeVocabReminder(prev, config.language, DEFAULT_REMINDER_SNOOZE_MS, Date.now()));
+  };
+
+  const handleDismissVocabToast = () => {
+    setDismissedToastByLang((prev) => ({...prev, [config.language]: true}));
+  };
+
+  const handleClearReminderSnooze = () => {
+    setVocabReminderPrefs((prev) => clearVocabReminderSnooze(prev, config.language));
+    setDismissedToastByLang((prev) => ({...prev, [config.language]: false}));
+  };
+
+  const isReminderSnoozed = isVocabReminderSnoozed(vocabReminderPrefs, config.language, reminderNowMs);
+  const showVocabReminderToast =
+    vocabReminderPrefs.inAppToastEnabled &&
+    overdueVocabSummary.overdueCount > 0 &&
+    !isReminderSnoozed &&
+    !dismissedToastByLang[config.language] &&
+    activeTab !== 'vocab' &&
+    !opiCallActive &&
+    !showDataSafetyModal &&
+    !tabIntroOpen &&
+    !settingsOpen &&
+    !missionSheetOpen &&
+    !walkthroughOpen;
 
   const todayCompletionKey = getPlanCompletionKey(config.language, getLocalDateKey());
   const todayDayCompletion = todayPlanCompletion[todayCompletionKey] ?? {};
@@ -556,6 +781,37 @@ export default function App() {
         {/* Main Content Viewport */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-28 md:pb-10">
           <div className="max-w-6xl mx-auto">
+            {storageStatusNotice && (
+              <div
+                role="status"
+                data-testid="memory-wiped-banner"
+                className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-200"
+              >
+                <span>{storageStatusNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setStorageStatusNotice(null)}
+                  className="min-h-[44px] px-3 rounded-lg border border-emerald-500/35 bg-[#0B1117] text-xs font-medium text-emerald-200 hover:text-white shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {showVocabReminderToast && (
+              <VocabReminderToast
+                summary={overdueVocabSummary}
+                onReviewNow={() => {
+                  setDismissedToastByLang((prev) => ({...prev, [config.language]: true}));
+                  navigateToTab('vocab', undefined, 'recall');
+                }}
+                onSnooze={handleSnoozeVocabToast}
+                onDismiss={handleDismissVocabToast}
+                canPromptBrowserNotifications={
+                  browserPermission === 'default' && !vocabReminderPrefs.browserNotificationsEnabled
+                }
+                onEnableBrowserNotifications={() => void handleToggleBrowserNotifications()}
+              />
+            )}
             {activePlanReturn && activeTab !== 'today' && !opiCallActive && (
               <div
                 data-testid="active-plan-return-bar"
@@ -675,6 +931,7 @@ export default function App() {
                   <VocabModule
                     config={config}
                     items={vocabItems}
+                    initialMode={vocabInitialMode}
                     onAddVocab={handleSaveVocab}
                     onDeleteVocab={handleDeleteVocab}
                     onUpdateMastery={handleUpdateMastery}
@@ -730,8 +987,24 @@ export default function App() {
             onUpdateConfig={updateConfig}
             history={history}
             apiSavedCount={apiSavedCount}
+            memoryCounts={{
+              vocabCount: vocabItems.length,
+              sessionCount: sessions.length,
+              chatThreadCount: chatThreads.length,
+              drillLogCount: history.length + dlptResults.length,
+              errorCount: errorEvents.length,
+            }}
+            reminderPrefs={vocabReminderPrefs}
+            overdueSummary={overdueVocabSummary}
+            browserNotificationPermission={browserPermission}
+            isReminderSnoozed={isReminderSnoozed}
+            onToggleInAppReminder={handleToggleInAppReminder}
+            onToggleBrowserNotifications={() => void handleToggleBrowserNotifications()}
+            onClearReminderSnooze={handleClearReminderSnooze}
             onOpenWalkthrough={() => setWalkthroughOpen(true)}
             onResetTabIntros={handleResetTabIntros}
+            onExportBackup={handleExportBackup}
+            onRestoreBackup={handleRestoreBackup}
             onResetAllData={handleResetAllData}
           />
         )}

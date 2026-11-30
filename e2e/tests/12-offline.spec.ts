@@ -28,7 +28,8 @@ test.describe('offline', () => {
     await expect(page.getByText('Offline Mode — Local Vocab & cached drills active')).toBeVisible();
     await checkScreen(page, testInfo, '25-offline-today');
     await gotoTab(page, 'Vocab');
-    await expect(page.getByRole('main')).toContainText('no obstante');
+    await expect(page.getByRole('main')).toContainText('Vocab & Active Recall');
+    await expect(page.getByRole('main')).toContainText('0 saved');
 
     // Talk: a typed turn fails with a clear message, and no "replying…" spinner is left behind.
     await gotoTab(page, 'Talk');

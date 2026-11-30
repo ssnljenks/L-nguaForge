@@ -6,6 +6,7 @@ import {getDialectInfo, getDomainInfo, LANGUAGE_LABELS} from '../../utils/ilrLog
 interface VaultItemListProps {
   language: TargetLanguage;
   items: VocabItem[];
+  totalLanguageCount?: number;
   onDeleteVocab: (id: string) => void;
   onSpeak: (text: string, lang: string) => void;
 }
@@ -24,11 +25,19 @@ const SOURCE_LABELS: Record<NonNullable<VocabItem['source']>, string> = {
 };
 
 /** The user's saved vocabulary for the current language and filters. */
-export const VaultItemList: React.FC<VaultItemListProps> = ({language, items, onDeleteVocab, onSpeak}) =>
+export const VaultItemList: React.FC<VaultItemListProps> = ({
+  language,
+  items,
+  totalLanguageCount,
+  onDeleteVocab,
+  onSpeak,
+}) =>
   items.length === 0 ? (
     <div className="rounded-xl border border-[#23303E] bg-[#111922] p-10 text-center space-y-2">
       <p className="text-sm font-medium text-[#E6EDF3]">
-        No {LANGUAGE_LABELS[language]} vocabulary entries match this filter.
+        {totalLanguageCount === 0
+          ? `No saved ${LANGUAGE_LABELS[language]} words yet.`
+          : `No ${LANGUAGE_LABELS[language]} vocabulary entries match this filter.`}
       </p>
       <p className="text-xs text-[#94A3B8]">
         Tap words in Talk or OPI Transcript, wrap up a chat with your tutor, save upgrades from Debrief, or add a new{' '}

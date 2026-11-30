@@ -24,6 +24,12 @@ test.describe('first launch', () => {
     await expect(profile.getByText('Do 1 drill to estimate')).toHaveCount(3);
     await checkScreen(page, testInfo, '02-today-first-launch');
 
+    // Fresh install starts completely empty: 0 saved words in Vocab.
+    await gotoTab(page, 'Vocab');
+    await expect(page.getByRole('main')).toContainText('0 saved');
+    await expect(page.getByRole('main')).toContainText('No saved Spanish words yet.');
+    await gotoTab(page, 'Today');
+
     // Mission chip -> sheet: change language, dialect and live voice.
     await page.getByRole('button', {name: /change mission context/i}).click();
     const sheet = page.getByRole('dialog');

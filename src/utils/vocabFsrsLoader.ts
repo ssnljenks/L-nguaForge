@@ -1,4 +1,3 @@
-import {SEED_VOCAB} from '../data/seedData.ts';
 import {setLegacyFsrsMigrator, storedVocabNeedsFsrsMigration} from './storageSchemas.ts';
 
 /** Current and legacy localStorage keys for the vocab deck, newest first. */
@@ -12,11 +11,11 @@ export async function loadLegacyFsrsMigrator(): Promise<void> {
 }
 
 /**
- * Run before the first render: if the stored deck (or the seed deck, for a new user) has items
- * without FSRS state, load the migrator so they are scheduled from their mastery, as before.
+ * Run before the first render: if the stored deck has items without FSRS state,
+ * load the migrator so they are scheduled from their mastery. Brand-new users start empty.
  */
 export async function prepareVocabFsrsMigration(storage: Pick<Storage, 'getItem'>): Promise<void> {
-  let raw: unknown = SEED_VOCAB;
+  let raw: unknown = [];
   for (const key of [VOCAB_STORAGE_KEY, ...LEGACY_VOCAB_STORAGE_KEYS]) {
     try {
       const stored = storage.getItem(key);

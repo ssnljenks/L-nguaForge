@@ -29,6 +29,7 @@ import {VaultItemList} from './vault/VaultItemList';
 interface VocabModuleProps {
   config: MissionConfig;
   items: VocabItem[];
+  initialMode?: VocabMode;
   onAddVocab: SaveVocabFn;
   onDeleteVocab: (id: string) => void;
   onUpdateMastery: (id: string, mastery: VocabItem['mastery']) => void;
@@ -39,13 +40,14 @@ interface VocabModuleProps {
 export const VocabModule: React.FC<VocabModuleProps> = ({
   config,
   items,
+  initialMode = 'browse',
   onAddVocab,
   onDeleteVocab,
   onUpdateMastery,
   onReviewVocabFsrs,
   onLogHistory,
 }) => {
-  const [requestedMode, setMode] = useState<VocabMode>('browse');
+  const [requestedMode, setMode] = useState<VocabMode>(() => initialMode);
   const [requestedCategoryFilter, setCategoryFilter] = useState<VocabCategoryFilter>('all');
   // Military Dict and the Operational/Military Terms filter exist only with Work focus on. If it is switched off
   // while one of them is selected, the normal list is shown instead.
@@ -355,7 +357,13 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
           onSpeak={(text) => speak(text)}
         />
       ) : mode === 'browse' ? (
-        <VaultItemList language={config.language} items={filteredItems} onDeleteVocab={onDeleteVocab} onSpeak={speak} />
+        <VaultItemList
+          language={config.language}
+          items={filteredItems}
+          totalLanguageCount={languageItems.length}
+          onDeleteVocab={onDeleteVocab}
+          onSpeak={speak}
+        />
       ) : currentCard ? (
         <RecallCard
           key={cardSeq}

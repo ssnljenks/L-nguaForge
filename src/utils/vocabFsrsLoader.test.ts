@@ -22,13 +22,17 @@ test('storedVocabNeedsFsrsMigration spots pre-FSRS items only (REVIEW M-7)', () 
   assert.equal(storedVocabNeedsFsrsMigration('junk'), false);
 });
 
-test('a new user (no stored deck) gets seeds scheduled from their mastery (REVIEW M-7)', async () => {
+test('a new user with no stored deck stays empty and stored legacy decks migrate from mastery (REVIEW M-7)', async () => {
   await prepareVocabFsrsMigration({getItem: () => null});
-  const seeds = sanitizeVocabItems(SEED_VOCAB) as VocabItem[];
-  const mastered = seeds.find((v) => v.mastery === 'mastered');
+  assert.deepEqual(sanitizeVocabItems([]), []);
+
+  const storage = {getItem: (key: string) => (key === VOCAB_STORAGE_KEY ? JSON.stringify(SEED_VOCAB) : null)};
+  await prepareVocabFsrsMigration(storage);
+  const migrated = sanitizeVocabItems(SEED_VOCAB) as VocabItem[];
+  const mastered = migrated.find((v) => v.mastery === 'mastered');
   assert.ok(mastered?.fsrs);
   assert.equal(mastered.fsrs.state, 'review');
-  assert.ok(Date.parse(mastered.fsrs.dueAt) > Date.now(), 'mastered seed is not due immediately');
+  assert.ok(Date.parse(mastered.fsrs.dueAt) > Date.now(), 'mastered item is not due immediately');
 });
 
 test('an already-migrated deck does not need the scheduler, and reviews load it on demand (REVIEW M-7)', async () => {

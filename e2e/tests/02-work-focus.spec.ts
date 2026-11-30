@@ -1,8 +1,17 @@
 import type {Page} from '@playwright/test';
+import {SEED_VOCAB} from '../../src/data/seedData';
 import {checkScreen, expect, gotoTab, openSettings, test} from '../support';
 
 const DOMAIN_TEXT =
   /Maritime|Interdiction|Aviation|Logistics|C2 & Comms|Cyber|Delegation|General Policy|military|Work focus domain/i;
+
+test.beforeEach(async ({page}) => {
+  await page.addInitScript((items) => {
+    if (!localStorage.getItem('linguaforge_vocab_v2')) {
+      localStorage.setItem('linguaforge_vocab_v2', JSON.stringify(items));
+    }
+  }, SEED_VOCAB);
+});
 
 async function setWorkFocus(page: Page, on: boolean) {
   await openSettings(page);
