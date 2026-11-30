@@ -155,3 +155,25 @@ test('Gist: listen once, summarize, the addition is flagged first', async ({page
   await expect(dialog.getByTestId('gist-stat-key-details')).toContainText('1 of 3');
   await checkScreen(page, testInfo, '21-gist-result');
 });
+
+test('Live headlines: grounded results show with Google Search suggestions, in their own section', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'Brief');
+  await page.getByTestId('brief-search-headlines-btn').click();
+
+  const results = page.getByTestId('brief-search-results');
+  const headline = 'Autoridades municipales amplían la red de energía solar';
+  await expect(results).toContainText(headline);
+  // Google's terms: the Search Suggestions chip is shown with the grounded results, unmodified, sandboxed.
+  const chip = page.getByTestId('google-search-suggestions');
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute('sandbox', /allow-popups/);
+  await expect(chip.contentFrame().getByRole('link', {name: 'noticias recientes'})).toBeVisible();
+  await checkScreen(page, testInfo, '16b-brief-live-headlines');
+
+  // Grounded results are not mixed into the feed list: the story appears once, in the live-headlines section.
+  await expect(page.getByRole('main').locator('article').filter({hasText: headline})).toHaveCount(1);
+  await expect(results.locator('article').filter({hasText: headline})).toHaveCount(1);
+});

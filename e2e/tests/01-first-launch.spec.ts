@@ -12,6 +12,20 @@ test.describe('first launch', () => {
     await page.getByRole('button', {name: 'I Understand — Continue'}).click();
     await expect(page.getByRole('button', {name: 'I Understand — Continue'})).toHaveCount(0);
 
+    // Phones get a one-time "Add to Home Screen" prompt right after the notice; once dismissed it stays away.
+    const installPrompt = page.getByTestId('pwa-install-dialog');
+    if (testInfo.project.name.includes('mobile')) {
+      await expect(installPrompt).toBeVisible();
+      await checkScreen(page, testInfo, '01b-install-prompt');
+      await page.getByTestId('pwa-install-dismiss-btn').click();
+      await expect(installPrompt).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByText('ILR profile')).toBeVisible();
+      await expect(installPrompt).toHaveCount(0);
+    } else {
+      await expect(installPrompt).toHaveCount(0);
+    }
+
     // Today: a brand-new user has no estimates yet (REVIEW H-7).
     const dismissIntro = page.getByRole('button', {name: /Got it|Start|Skip/}).first();
     if (await page.getByRole('dialog').count()) await dismissIntro.click();
@@ -24,11 +38,15 @@ test.describe('first launch', () => {
     await expect(profile.getByText('Do 1 drill to estimate')).toHaveCount(3);
     await checkScreen(page, testInfo, '02-today-first-launch');
 
-    // Fresh install starts completely empty: 0 saved words in Vocab.
+    // Fresh install starts completely empty: 0 saved words in Vocab (first visit shows the Vocab intro).
     await gotoTab(page, 'Vocab');
+    await page.getByRole('button', {name: 'Close tab introduction'}).click();
     await expect(page.getByRole('main')).toContainText('0 saved');
     await expect(page.getByRole('main')).toContainText('No saved Spanish words yet.');
+    // Tabs opened from the tab bar show their intro once: Today's too, on the way back.
     await gotoTab(page, 'Today');
+    await page.getByRole('button', {name: 'Close tab introduction'}).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Mission chip -> sheet: change language, dialect and live voice.
     await page.getByRole('button', {name: /change mission context/i}).click();

@@ -8,7 +8,8 @@ import {expect, type Page, type Request, test as base, type TestInfo} from '@pla
  * - Browser speech APIs are stubbed: SpeechRecognition "hears" the next queued utterance shortly after
  *   start() (window.e2eSpeech.say(...) queues more), and speechSynthesis finishes each utterance at
  *   once, so OPI and role-play calls move on without real audio.
- * - The data-safety notice is pre-acknowledged unless a test opts out with `freshInstall`.
+ * - The data-safety notice is pre-acknowledged, and the first-visit install prompt pre-dismissed, unless a test
+ *   opts out with `freshInstall` (01-first-launch checks both).
  * - `api` records every /api request and response body, for assertions on real network payloads.
  */
 
@@ -132,6 +133,8 @@ export const test = base.extend<Fixtures>({
             'linguaforge_seen_tabs_v2',
             JSON.stringify(['today', 'talk', 'test_prep', 'brief', 'vocab'])
           );
+          // So is the first-visit "Add to Home Screen" prompt (phones only).
+          localStorage.setItem('linguaforge_pwa_prompt_dismissed_v1', 'true');
         }
       });
     }

@@ -85,3 +85,26 @@ test('Talk: tutor + scene, live and typed turns, save a dotted word, wrap up int
   }
   await checkScreen(page, testInfo, '14-vocab');
 });
+
+test('How do locals say… never answers from the military repo with Work focus off (the default)', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'Talk');
+  await page
+    .getByRole('button', {name: /Start talking with/})
+    .filter({visible: true})
+    .first()
+    .click();
+  await page
+    .getByRole('button', {name: /How do locals say/})
+    .filter({visible: true})
+    .first()
+    .click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).not.toContainText(/military repo/i);
+  // "hydraulic leak" is in the offline military repo; with Work focus off it must go to the tutor instead.
+  await sheet.locator('#how-locals-say-input').fill('hydraulic leak');
+  await sheet.getByRole('button', {name: /Look up phrase|^Ask /}).click();
+  await expect(sheet.getByTestId('how-locals-say-results')).toBeVisible();
+  await expect(sheet.getByTestId('how-locals-say-source')).not.toContainText('Offline Military Repo');
+  await expect(sheet).not.toContainText(/fuga hidráulica/i);
+});

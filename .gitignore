@@ -10,3 +10,8 @@ dev-dist/
 
 # eval response cache (regenerable, may be large)
 evals/.cache/
+
+# Playwright output (CI uploads it as artifacts)
+e2e/screens/
+e2e/test-results/
+e2e/report/

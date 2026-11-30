@@ -1,3 +1,4 @@
+import {SEED_VOCAB} from '../../src/data/seedData';
 import {checkScreen, expect, gotoTab, isWebKit, test} from '../support';
 
 const OFFLINE = /You're offline\. Reconnect to the internet and try again/;
@@ -12,6 +13,11 @@ test.describe('offline', () => {
     // Playwright's WebKit can't navigate through a service worker while offline: the offline reload
     // fails with "WebKit encountered an internal error" (first CI run). Offline is covered on Chromium.
     test.skip(isWebKit(testInfo), 'Playwright WebKit cannot reload offline through a service worker');
+    // New installs start with an empty deck (cd381ce), so save some words first: offline must still show them.
+    await page.addInitScript((items) => {
+      if (!localStorage.getItem('linguaforge_vocab_v2'))
+        localStorage.setItem('linguaforge_vocab_v2', JSON.stringify(items));
+    }, SEED_VOCAB);
     await page.goto('/');
     // Let the service worker install and precache, then take control of the page.
     await page.evaluate(async () => {
@@ -29,7 +35,7 @@ test.describe('offline', () => {
     await checkScreen(page, testInfo, '25-offline-today');
     await gotoTab(page, 'Vocab');
     await expect(page.getByRole('main')).toContainText('Vocab & Active Recall');
-    await expect(page.getByRole('main')).toContainText('0 saved');
+    await expect(page.getByRole('main')).toContainText('no obstante');
 
     // Talk: a typed turn fails with a clear message, and no "replying…" spinner is left behind.
     await gotoTab(page, 'Talk');
