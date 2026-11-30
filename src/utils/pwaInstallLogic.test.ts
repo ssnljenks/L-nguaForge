@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  detectPwaEnvironment,
-  resolvePwaInstallMode,
-  shouldShowFirstVisitInstallPrompt,
-} from './pwaInstallLogic.ts';
+import {detectPwaEnvironment, resolvePwaInstallMode, shouldShowFirstVisitInstallPrompt} from './pwaInstallLogic.ts';
 
 test('detectPwaEnvironment identifies iOS Safari, iOS Chrome, iPadOS, Android, and desktop accurately', () => {
   const iphoneSafari = detectPwaEnvironment({

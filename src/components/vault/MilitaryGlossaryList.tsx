@@ -86,7 +86,9 @@ export const MilitaryGlossaryList: React.FC<MilitaryGlossaryListProps> = ({
             <p className="text-sm font-medium text-[#E6EDF3]">
               No offline {LANGUAGE_LABELS[config.language]} scripts match that filter.
             </p>
-            <p className="text-xs text-[#94A3B8]">Try selecting &ldquo;All Specialties&rdquo; or clearing the search.</p>
+            <p className="text-xs text-[#94A3B8]">
+              Try selecting &ldquo;All Specialties&rdquo; or clearing the search.
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -135,8 +137,7 @@ export const MilitaryGlossaryList: React.FC<MilitaryGlossaryListProps> = ({
                     <div className="border-t border-[#1D2835] bg-[#0D141C] p-4 sm:p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs text-[#94A3B8]">
-                          Key terms:{' '}
-                          <span className="text-[#CBD5E1]">{script.keyTerms.join(' · ')}</span>
+                          Key terms: <span className="text-[#CBD5E1]">{script.keyTerms.join(' · ')}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <button
@@ -178,9 +179,7 @@ export const MilitaryGlossaryList: React.FC<MilitaryGlossaryListProps> = ({
                                 {idx + 1}. {turn.speaker}
                               </p>
                               <p className="text-sm text-[#F8FAFC] leading-relaxed">{turn.text}</p>
-                              {showEnglish && (
-                                <p className="text-xs text-[#94A3B8] leading-relaxed">{turn.english}</p>
-                              )}
+                              {showEnglish && <p className="text-xs text-[#94A3B8] leading-relaxed">{turn.english}</p>}
                             </div>
                             <button
                               type="button"
@@ -313,4 +312,3 @@ export const MilitaryGlossaryList: React.FC<MilitaryGlossaryListProps> = ({
     </div>
   );
 };
-

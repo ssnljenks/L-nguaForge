@@ -1,13 +1,7 @@
 import type {MilitaryDomain, TargetLanguage, VocabCategory} from '../../types';
 
 export type MilitarySpecialty =
-  | 'flight_ops'
-  | 'maintenance'
-  | 'radios_comms'
-  | 'air_ground'
-  | 'radar_isr'
-  | 'logistics_it'
-  | 'general_joint';
+  'flight_ops' | 'maintenance' | 'radios_comms' | 'air_ground' | 'radar_isr' | 'logistics_it' | 'general_joint';
 
 export type MilitaryRepoKind = 'term' | 'phrase' | 'radio_call';
 
@@ -29,7 +23,8 @@ export const MILITARY_SPECIALTIES: MilitarySpecialtyInfo[] = [
     id: 'maintenance',
     label: 'Aircraft Maintenance',
     shortLabel: 'Maintenance',
-    description: 'Flight-line turnaround, hydraulics, avionics, propulsion, FOD, AGE, QA, parts & mission-capable status.',
+    description:
+      'Flight-line turnaround, hydraulics, avionics, propulsion, FOD, AGE, QA, parts & mission-capable status.',
   },
   {
     id: 'radios_comms',
@@ -53,7 +48,8 @@ export const MILITARY_SPECIALTIES: MilitarySpecialtyInfo[] = [
     id: 'logistics_it',
     label: 'Airlift, Logistics, Servers & Interop',
     shortLabel: 'Logistics & IT',
-    description: 'Loadmaster/airlift, PPR/overflight, supply/POL, deployable servers/mission networks & coalition LNO/ATO.',
+    description:
+      'Loadmaster/airlift, PPR/overflight, supply/POL, deployable servers/mission networks & coalition LNO/ATO.',
   },
   {
     id: 'general_joint',

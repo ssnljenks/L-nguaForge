@@ -860,7 +860,14 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
     domain: 'aviation_logistics',
     kind: 'term',
     english: 'egress / ejection seat / safety pins / grounding wire',
-    aliases: ['ejection seat', 'safety pins', 'remove before flight', 'grounding cable', 'static ground', 'fire bottle'],
+    aliases: [
+      'ejection seat',
+      'safety pins',
+      'remove before flight',
+      'grounding cable',
+      'static ground',
+      'fire bottle',
+    ],
     register: 'Flight-Line Safety',
     es: {
       term: 'sistema de eyección / pasadores de seguridad / cable a tierra',

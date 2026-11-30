@@ -333,7 +333,8 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
                   : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
               }`}
             >
-              All Specialties ({glossarySubView === 'scripts' ? allOfflineScripts.length : offlineMilitaryEntries.length})
+              All Specialties (
+              {glossarySubView === 'scripts' ? allOfflineScripts.length : offlineMilitaryEntries.length})
             </button>
             {MILITARY_SPECIALTIES.map((spec) => (
               <button

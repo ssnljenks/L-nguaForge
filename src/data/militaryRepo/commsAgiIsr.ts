@@ -652,7 +652,16 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
     domain: 'delegation_hosting',
     kind: 'phrase',
     english: 'ISR sharing relationship / bilateral intelligence liaison / cross-cueing',
-    aliases: ['isr relationship', 'isr relationships', 'intel sharing', 'information sharing', 'cross cueing', 'cross-cue', 'liaison', 'releasable'],
+    aliases: [
+      'isr relationship',
+      'isr relationships',
+      'intel sharing',
+      'information sharing',
+      'cross cueing',
+      'cross-cue',
+      'liaison',
+      'releasable',
+    ],
     register: 'Coalition ISR Liaison',
     es: {
       term: 'relación de intercambio ISR / enlace de inteligencia / alerta cruzada (cross-cueing)',
