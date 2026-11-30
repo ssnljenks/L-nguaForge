@@ -49,6 +49,8 @@ All optional except `GEMINI_API_KEY`; every cap is per server process (use one C
 | `API_RATE_LIMIT_PER_MINUTE`     | `40`    | Per-IP requests per minute on `/api`.                                                                                                                         |
 | `API_DAILY_LIMIT_PER_IP`        | `800`   | Per-IP POST requests (the Gemini-backed ones) per 24 hours. `0` = off.                                                                                        |
 | `GEMINI_DAILY_CALL_CAP`         | `3000`  | Upstream Gemini attempts per UTC day, everyone together; retries count. `0` = off.                                                                            |
+| `GROUNDED_SEARCH_DAILY_PER_IP`  | `20`    | Brief › Live headlines (Google Search grounding, billed per search) per IP per UTC day. Repeats within 15 minutes are cached and free. `0` = off.             |
+| `GROUNDED_SEARCH_DAILY_CAP`     | `200`   | Live headline searches per UTC day, everyone together. `0` = off.                                                                                             |
 | `MAX_LIVE_SESSIONS`             | `20`    | Concurrent Live voice sessions.                                                                                                                               |
 | `MAX_LIVE_SESSIONS_PER_IP`      | `2`     | Concurrent Live voice sessions per IP.                                                                                                                        |
 | `LIVE_DAILY_SESSIONS_PER_IP`    | `10`    | Live voice sessions one IP may start per UTC day. `0` = off.                                                                                                  |
