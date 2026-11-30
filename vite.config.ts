@@ -11,7 +11,11 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
+        // 'prompt' needs an update prompt in the UI (useRegisterSW) and there is none, so a new service worker sat
+        // in "waiting" until every tab and the installed app were fully closed (rare on phones) while the old one
+        // kept serving the old build. autoUpdate activates it at once (skipWaiting + clientsClaim); an open page
+        // that then asks for a removed chunk reloads once through the vite:preloadError guard in main.tsx.
+        registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
