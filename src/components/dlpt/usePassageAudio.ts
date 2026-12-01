@@ -147,8 +147,11 @@ export function usePassageAudio() {
           started = true;
         };
         utterance.onend = () => settle('ended');
-        utterance.onerror = (e) =>
-          settle((e as SpeechSynthesisErrorEvent).error === 'not-allowed' ? 'blocked' : 'error');
+        // Refused, or cut off by the phone (lock screen, a call): resumable with a tap. Anything else is fatal.
+        utterance.onerror = (e) => {
+          const code = (e as SpeechSynthesisErrorEvent).error;
+          settle(code === 'not-allowed' || code === 'interrupted' || code === 'canceled' ? 'blocked' : 'error');
+        };
         // A voice that never starts is treated as blocked (tap to continue).
         setTimeout(() => {
           if (!started && !synth.speaking) settle('blocked');

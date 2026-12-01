@@ -22,18 +22,29 @@ export async function runOpiExamCall(page: Page) {
   await expect(page.getByTestId('debrief-level-card')).toBeVisible({timeout: 20_000});
 }
 
-/** A gist drill on the Spanish fixture broadcast, with an unsupported addition. */
-export async function runGist(page: Page) {
-  await gotoTab(page, 'Brief');
-  await page.getByRole('tab', {name: 'Listening'}).click();
-  await page.getByTestId('brief-gist-btn-e2e-es-audio-1').click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByTestId('gist-play-once-btn').click();
-  await expect(dialog.getByTestId('gist-countdown')).toBeVisible({timeout: 15_000});
-  await dialog
-    .getByTestId('gist-summary-input')
-    .fill('The government will open new libraries. It is because of the war. Libraries will have internet.');
-  await dialog.getByTestId('gist-submit-btn').click();
-  await expect(dialog.getByTestId('fidelity-additions')).toBeVisible();
-  return dialog;
+/**
+ * A short Spanish Test-like reading set on the DLPT tab where every answer is wrong: choice B, C and D are the
+ * fixture's wrong_detail, not_in_passage and over_inference traps, so the misses reach the error log and Patterns.
+ */
+export async function runDlptMisses(page: Page) {
+  await gotoTab(page, 'DLPT');
+  const start = page.getByTestId('dlpt-start');
+  await start.locator('label', {has: page.getByRole('radio', {name: 'Reading', exact: true})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: '2', exact: true})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: /^Short/})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: /^Test-like/})}).click();
+  await page.getByTestId('dlpt-start-btn').click();
+  for (let p = 0; p < 3; p++) {
+    const questions = page.getByTestId('dlpt-question');
+    await expect(questions.first()).toBeVisible({timeout: 15_000});
+    const n = await questions.count();
+    for (let i = 0; i < n; i++)
+      await questions
+        .nth(i)
+        .getByRole('radio')
+        .nth(1 + ((p + i) % 3))
+        .check();
+    await page.getByTestId('dlpt-next').click();
+  }
+  await expect(page.getByTestId('dlpt-results')).toBeVisible();
 }

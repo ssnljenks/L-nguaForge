@@ -1,6 +1,17 @@
 # Brief RSS / Broadcast Sources Configuration
 
-This directory contains `server/sources.json`, which configures open-source news, broadcast, and podcast RSS/Atom feeds for the **Brief** tab in LinguaForge ILR.
+This directory contains `server/sources.json`, which configures open-source news, broadcast, and podcast RSS/Atom feeds for the **DLPT** tab (formerly Brief) and Today's drills in LinguaForge ILR.
+
+## How the DLPT tab uses them
+
+- **Passages are text feed items only**, unedited: the opening sentences of the publisher's RSS text, cut at a
+  sentence end to the length for the chosen ILR level (`src/utils/dlptPassage.ts`). Gemini writes only the questions.
+- **Listening** passages are the same real text read aloud by the natural voice (Gemini TTS) or the device voice, and
+  are labelled "Audio generated from a real article". Feed audio (RNE, RTP) is not used yet: it has no transcript.
+- A snippet shorter than 150 words uses the article's opening paragraphs **only** where `allowArticleFetch` is `true`
+  for that source (see below); otherwise the snippet is used, and an item under 15 words is left out.
+- The built-in practice passages are used only when no real text item is available for the language, and every set
+  that uses them says so.
 
 ## Feed Schema
 

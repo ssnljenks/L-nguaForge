@@ -118,38 +118,7 @@ test('role-play: a scenario that can no longer be opened says so and the convers
   await expect(page.getByTestId('roleplay-debrief-card')).toBeVisible({timeout: 20_000});
 });
 
-test('Brief: a feed outage is reported as an outage, with Try again, not as "no passages"', async ({page}) => {
-  await page.route('**/api/brief/feed*', (route) =>
-    route.fulfill({
-      status: 500,
-      headers: JSON_HEADERS,
-      body: JSON.stringify({error: 'Something went wrong on the server. Please try again.'}),
-    })
-  );
-  await page.goto('/');
-  await gotoTab(page, 'Brief');
-  const banner = page.getByTestId('brief-feed-error');
-  await expect(banner).toContainText('Something went wrong on the server');
-  await expect(page.getByText('No passages found for this combination')).toHaveCount(0);
-
-  await page.unroute('**/api/brief/feed*');
-  await banner.getByRole('button', {name: 'Try again'}).click();
-  await expect(banner).toHaveCount(0);
-  await expect(page.locator('[data-testid^="brief-card-"]').first()).toBeVisible();
-});
-
-test('Brief: typing in search sends one request, not one per keystroke', async ({page}) => {
-  await page.goto('/');
-  await gotoTab(page, 'Brief');
-  await expect(page.locator('[data-testid^="brief-card-"]').first()).toBeVisible();
-  let feedRequests = 0;
-  page.on('request', (req) => {
-    if (req.url().includes('/api/brief/feed')) feedRequests++;
-  });
-  await page.getByLabel('Search brief articles').pressSequentially('educación pública', {delay: 20});
-  await page.waitForTimeout(900);
-  expect(feedRequests).toBeLessThanOrEqual(1);
-});
+// The DLPT tab's outage and offline states are covered in 07-dlpt.spec.ts.
 
 test('OPI: when the browser refuses to speak, the examiner can be heard with a tap or read as text', async ({page}) => {
   // Speech that never starts, like iOS before audio is unlocked: the browser voice stays silent and the natural

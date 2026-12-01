@@ -60,7 +60,7 @@ async function expectVocabWorkContentShown(page: Page) {
   await expect(page.getByRole('main')).not.toContainText('no obstante');
 }
 
-test('Work focus is off by default and gates Work talk and the Brief Work chip', async ({page}, testInfo) => {
+test('Work focus is off by default and gates Work talk and the DLPT Work chip', async ({page}, testInfo) => {
   await page.goto('/');
 
   await openSettings(page);
@@ -71,7 +71,7 @@ test('Work focus is off by default and gates Work talk and the Brief Work chip',
   // Off: no Work talk scene, no Work chip, no domain anywhere in Test prep.
   await gotoTab(page, 'Talk');
   await expect(page.getByTestId('talk-work-chip')).toHaveCount(0);
-  await gotoTab(page, 'Brief');
+  await gotoTab(page, 'DLPT');
   await expect(page.getByRole('button', {name: 'Work focus'})).toHaveCount(0);
   await expectTestPrepHasNoDomainContent(page);
   await expectVocabWorkContentHidden(page);
@@ -82,7 +82,7 @@ test('Work focus is off by default and gates Work talk and the Brief Work chip',
   await expect(page.getByTestId('talk-work-chip')).toBeVisible();
   await page.getByTestId('talk-work-chip').click();
   await expect(page.getByRole('group', {name: 'Work talk focus domain'})).toBeVisible();
-  await gotoTab(page, 'Brief');
+  await gotoTab(page, 'DLPT');
   await expect(page.getByRole('button', {name: 'Work focus'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Work focus'})).toHaveAttribute('aria-pressed', 'false');
   await expectTestPrepHasNoDomainContent(page);
@@ -93,7 +93,7 @@ test('Work focus is off by default and gates Work talk and the Brief Work chip',
   await gotoTab(page, 'Talk');
   await expect(page.getByTestId('talk-work-chip')).toHaveCount(0);
   await expect(page.getByRole('group', {name: 'Work talk focus domain'})).toHaveCount(0);
-  await gotoTab(page, 'Brief');
+  await gotoTab(page, 'DLPT');
   await expect(page.getByRole('button', {name: 'Work focus'})).toHaveCount(0);
   await expectTestPrepHasNoDomainContent(page);
   await expectVocabWorkContentHidden(page);

@@ -1,5 +1,5 @@
 import type {Page} from '@playwright/test';
-import {runGist, runOpiExamCall} from '../flows';
+import {runDlptMisses, runOpiExamCall} from '../flows';
 import {checkScreen, expect, gotoTab, test} from '../support';
 
 const DAY_1 = new Date('2026-11-26T10:00:00-05:00');
@@ -9,17 +9,16 @@ async function planProgress(page: Page) {
   return page.getByTestId('today-plan-progress');
 }
 
-test('recurring errors from OPI and Gist rank on Today, the 2-min fix reaches 8/8, and the plan resets daily', async ({
+test('recurring errors from OPI and DLPT rank on Today, the 2-min fix reaches 8/8, and the plan resets daily', async ({
   page,
 }, testInfo) => {
   test.slow();
   await page.clock.install({time: DAY_1});
   await page.goto('/');
 
-  await test.step('produce errors in an OPI debrief and a gist', async () => {
+  await test.step('produce errors in an OPI debrief and a DLPT set', async () => {
     await runOpiExamCall(page);
-    const gist = await runGist(page);
-    await gist.getByRole('button', {name: 'Done'}).click();
+    await runDlptMisses(page);
   });
 
   await test.step('recurring errors are ranked on Today', async () => {
@@ -31,10 +30,11 @@ test('recurring errors from OPI and Gist rank on Today, the 2-min fix reaches 8/
     const view = page.getByTestId('recurring-errors-view');
     await expect(view).toBeVisible();
     const cards = view.locator('[data-testid="top-recurring-error-card"], [data-testid^="recurring-error-card-"]');
-    await expect(cards).toHaveCount(4);
+    // The OPI debrief's errors plus the three DLPT traps fallen for (wrong detail, not in passage, over-inference).
+    await expect(cards).toHaveCount(5);
     await expect(cards.first()).toHaveAttribute('data-testid', 'top-recurring-error-card');
     await expect(cards.first()).toContainText('Top priority');
-    for (const source of ['OPI', 'Gist']) await expect(view).toContainText(source);
+    for (const source of ['OPI', 'DLPT']) await expect(view).toContainText(source);
     await checkScreen(page, testInfo, '22-recurring-errors');
   });
 

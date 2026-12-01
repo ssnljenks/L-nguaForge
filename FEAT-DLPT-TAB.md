@@ -3,6 +3,10 @@
 Branch `feat/dlpt-tab`. One commit per phase. This file records the audit, the decisions, the limits, what could not
 be verified, and what Steven needs to do.
 
+**Status:** all eight phases done. Typecheck, lint, format, 398 unit tests, the eval harness tests and the full
+Chromium e2e suite (phone and desktop) pass locally. WebKit could not run in this container (see "Not verified"); CI
+runs it on the pull request. Ready to merge once CI is green on WebKit.
+
 ---
 
 ## Phase 1: audit (no code changes)
@@ -99,7 +103,143 @@ into it would bury the tab people open most before a DLPT. The internal tab id s
 "seen tabs" list and the last-open tab carry over without a storage migration. (Renaming "Test prep" to "OPI" would make
 the pair clearer; that is outside this work, so it's listed as a suggestion, not done.)
 
-### Problems elsewhere (left alone)
+---
+
+## Decisions (phases 2 to 8)
+
+### Phase 2: start screen
+
+- Order: **Skill → ILR level (1, 1+, 2, 2+, 3) → Length → Mode**, then **Options** (topic, timer, Work focus). Choices
+  are native radio groups (keyboard and screen-reader friendly) and are remembered in `linguaforge_dlpt_setup_v1`.
+- Lengths: **Short** = 3 passages, **Mini test** = 8 passages, **Full length** = enough passages to reach the real
+  test's question count (ES reading 35, listening 30; PT about 60 each), with the 3-hour clock if the timer is on.
+- **Work focus**: the button appears only when Work focus is on in Settings, is never selected by default, and is
+  ignored if Settings turns Work focus off later.
+- The tab's label is **DLPT**; its internal id stays `brief` (no storage migration). Its intro and walkthrough card
+  were rewritten. The news feed, search, Refresh, live headlines, study sheet and the unused waveform are gone.
+
+### Phase 3: modes and rules (`src/utils/dlptTabRules.ts`, `src/utils/dlptSession.ts`)
+
+|                 | Practice (both languages)                                                                                         | Test-like Spanish (DLPT5-CA)                                                     | Test-like Portuguese (Lower-Range)                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Feedback        | After each question: verdict, why the key is right, why your pick is a trap, quote from the passage (highlighted) | At the end                                                                       | At the end                                                                                               |
+| Listening plays | Unlimited                                                                                                         | **Exactly 2**, tone before the 2nd, then locked                                  | **Exactly 2**, tone before the 2nd, then locked; not again in review                                     |
+| Next            | Any time                                                                                                          | Only after the audio ends **and** every question is answered                     | Only after the audio ends (listening); any time (reading)                                                |
+| Back            | Yes                                                                                                               | No                                                                               | Reading: yes. Listening: only from the review                                                            |
+| Skip / blanks   | Yes                                                                                                               | No                                                                               | Yes, with "Mark this passage for later"                                                                  |
+| End review      | No                                                                                                                | No                                                                               | Yes: jump to any passage, answer blanks, change answers; Submit warns about blanks (no guessing penalty) |
+| Passage order   | Fixed, closest to the level                                                                                       | **Adaptive**: starts at your level, steps up after ≥ 2/3 correct, down under 1/2 | Fixed, easiest first                                                                                     |
+
+- The rules note (start screen, and the ⓘ button during a set) says which rules apply, and for Spanish listening that
+  the real test plays some passages only once.
+- Questions per passage follow the guides' caps (ES reading 5, listening 3; PT reading 4, listening 2) and grow with
+  the level (1 at level 1 up to the cap at 3).
+- Timer (optional): the set's share of the 3-hour limit. Test-like ends at zero; Practice says time is up and goes on.
+- Quitting a set (X) saves nothing.
+
+### Phase 4: passages (`/api/dlpt/pool`, `/api/dlpt/passage`, `server/dlptService.ts`)
+
+- The pool is **real RSS text items** for the language (topic and Work focus filters as before). The labelled practice
+  passages are served **only when no real item exists** (feeds unreachable or not fetched yet), and the set says so.
+- A passage is the **verbatim opening** of the publisher's RSS text, cut at a sentence end near the level's target
+  length (reading ~60 words at 1 to ~350 at 3; listening ~45 to ~230), never above the guides' maxima (500/400 words,
+  2.5/2 min). Nothing is reworded. Each passage shows **Source: {publisher}** with the link, and says whether it is the
+  feed text or the article's opening.
+- When the snippet is under 150 words and the source has `allowArticleFetch: true`, the article's opening paragraphs
+  are fetched on demand (robots.txt and robots meta obeyed, 2 MB cap, kept in memory 1 hour, never stored), else the
+  snippet is used. **All sources still have `allowArticleFetch: false`** (see "What Steven needs to do").
+- Level fit: feed analysis now rates items 1, 1+, 2, 2+, 3 or 3+ (was 2 to 3+); a set picks the items closest to the
+  chosen level, and each passage is cut and questioned for the level it is served at.
+- Caching: the server keeps each passage with its questions for 6 hours (one Gemini call per passage and level for
+  everyone). The phone saves the passages it used (excerpt, source, link, questions; 7 days, 30 max, cleared by Reset
+  all data); offline, a set runs from them.
+
+### Phase 5: listening
+
+- The audio is the passage text read by **gemini-3.8-flash-lite-tts** through the existing `/api/tts/speak` (server
+  circuit breaker and client back-off unchanged; 24-hour server cache), split at sentence ends into chunks under the
+  1,200-character limit and fetched before playing. Any chunk the natural voice can't deliver is read by the device
+  voice. If the phone blocks or interrupts audio, a "Tap to continue" button resumes; a play counts only at its end.
+- Every listening passage says **"Audio generated from a real article"** (practice passages: "from the practice
+  text"), and the player says which voice was heard. Text appears only after answering (Practice) or in the results.
+- **Future feature:** real broadcast audio (RNE, RTP feeds are already configured) with transcripts, so listening
+  can use real speakers. It needs a transcript source the publishers allow; not started.
+
+### Phase 6: questions (`server/dlptService.ts`, `server/dlptQuality.ts`)
+
+- English, four choices, one key; types: main idea, detail, inference, vocabulary in context, and the author's or
+  speaker's tone or purpose (stored as `speaker_attitude`, shown as "Tone or purpose"). Types fit the level: no
+  inference at 1, tone or purpose from 2. The model is asked for 2 more than needed; the set keeps the most varied.
+- Every item must pass, on the server: (1) schema and grounding (`validateDlptQuestions`: 4 distinct choices, a valid
+  key, a trap tag on each wrong choice, justifications, a source quote that is really in the passage); (2) quality
+  (`qualityProblem`: no "all/none/both of the above", the key doesn't stand out by length, no near-duplicate choices,
+  English stem, vocabulary items quote a word that is in the passage, type fits the level, no duplicate questions);
+  (3) an **answer check** by a second model (`gemini-3.1-flash-lite`) that sees only the passage and must pick the key
+  and find no other choice defensible. Failing items are discarded; a passage with none left is replaced by another.
+- If the answer check itself is down, items that passed (1) and (2) are kept and `dlpt_verify_unavailable` is logged.
+- Vocabulary sent to Vocab must occur in the passage. Explanations are in English.
+- Logs carry counts only (`dlpt_questions`: asked, returned, passed checks, kept), never text.
+
+### Phase 7: results and progress
+
+- Score; accuracy by question type; a **practice-estimate ILR level for listening and reading separately**; recent sets
+  per skill as bars (Test-like vs Practice) with the trend over the last three sets; a passage-by-passage review with
+  the text, answers, explanations and tap-to-look-up words.
+- The estimate rests on **Test-like sets when there are any**; Practice-only estimates say "likely high". The same
+  rule now applies to Today's profile (it reads the same results).
+- **Missed words → Vocab** in one tap (words from missed or blank questions, with the passage sentence).
+- **Errors → error log and Patterns**: one error event per trap fallen for (source DLPT, keyed by trap type, so they
+  rank in Today › Recurring errors) and one error-log entry per miss.
+- **Sample data never counts**: estimates and history skip `sample-` records; a quit set saves nothing.
+- Results record `origin: 'dlpt_tab'`, the chosen level, length and whether the timer ended the set.
+
+### Phase 8: quality
+
+- Phone-first layout (390 px), 44–56 px targets, native radios and checkboxes, labelled regions, focus moved to each
+  new passage, live status for audio; axe (WCAG 2.1 AA, serious and critical) passes on the start screen, Practice
+  feedback, Test-like listening, the review and the results.
+- Empty, loading, error, offline and "passage replaced" states all have a message and an action.
+- Tests: unit tests for setup, rules, session, passages, cache, scoring, quality and the routes; e2e (GEMINI_FAKE=1) in
+  `e2e/tests/07-dlpt.spec.ts` for both modes, both skills and both languages, plus outage and offline; eval
+  `dlpt_tab` (`bun run eval --only dlpt_tab`) scores the tab's questions with independent judges at every level.
+- `TESTING.md` has a DLPT phone checklist (D-1 to D-17).
+
+---
+
+## Limits
+
+- **Few real passages until article fetching is allowed.** Most RSS items are one or two sentences, so with every
+  `allowArticleFetch` off, real passages are short: fine for levels 1 and 1+, often too short for 2+ and 3, where they
+  are skipped or replaced. Expect practice passages or shortened sets at higher levels until sources are reviewed.
+- **Full length is rarely reachable.** The server fetches the 3 newest items per feed every 3 hours (4 Spanish and 2
+  Portuguese text feeds, 150 items kept). A full Portuguese set needs about 30 passages; the set shortens to what is
+  available and says so.
+- **Levels are estimates.** Item levels come from `gemini-3.1-flash-lite` reading the RSS text, not from trained
+  raters; level 1 and 1+ passages are short openings of news stories, while real level 1 items are often notices, ads
+  and messages.
+- **Listening is synthetic speech**, not broadcast audio: no real accents, noise or overlapping speakers.
+- **Spanish Test-like listening always plays twice**; the real CA test plays some passages once.
+- **Not modelled:** the real CA algorithm and scoring, the 15-minute break, note-taking space, comment screens.
+- **Cost per new passage:** one `gemini-3.8-flash` call (questions) + one `gemini-3.1-flash-lite` call (answer check),
+  plus 1–2 TTS calls for listening; all cached for everyone (questions 6 h, audio 24 h).
+
+## Not verified
+
+- **WebKit / Safari**: Playwright's WebKit can't start in this container (system libraries missing; the Ubuntu mirror
+  returned 503). CI runs the WebKit e2e job on the pull request.
+- **Real Gemini output**: no API key in this environment. The new prompt, the quality checks and the answer check
+  were tested with fixtures and a stub only; the `dlpt_tab` eval has not been run live.
+- **Real feeds and article fetching**: publisher hosts aren't reachable from here; the e2e passages are fixtures.
+- **Real phones**: audio unlock on iPhone, the silent switch, lock-screen interruptions, screen readers.
+- **Natural voice quality** for long passages (chunk joins) and per dialect.
+
+## Problems elsewhere (left alone, or changed only where shared)
+
+Shared code this work had to touch: the ILR level type now includes 1 and 1+ (`BriefIlrLevel`, its guard and the
+estimator's rank tables); the Portuguese listening cap in `dlptRules.ts` is now 2 (Today's drill uses it too); the ILR
+estimate prefers Test-like sets and skips sample data (Today's profile uses it too); feed analysis rates 1 to 3+;
+`App.tsx` passes `dlptResults` to the tab and renames the tab label. `PermissionsModal.tsx` and `devicePermissions.ts`
+were reformatted by Prettier (whitespace only): main already failed CI's format check on them.
 
 - `POST /api/brief/search-headlines` and `GET /api/brief/study-excerpt` have no caller once the tab stops using them.
   They are still rate-limited and harmless; remove them in a follow-up if Today doesn't need them.
@@ -107,3 +247,26 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
   It only affects which story Today picks; it doesn't crash.
 - The Today plan still offers the Gist drill, which needs a transcript that real feed audio never has; in production
   it can only run on practice text.
+- **Today's DLPT drill** (`BriefDrillModal`) still plays audio **once**; the Portuguese guide says twice. It also
+  still uses the old drill endpoint and audio items without transcripts. Worth aligning with the tab's rules.
+- e2e: `08-errors-fix-today` now produces its errors with a DLPT set instead of the Gist drill (which lived in the
+  Brief tab); `13-failure-states` lost the two feed tests (the tab's outage and offline tests are in `07-dlpt`).
+
+---
+
+## What Steven needs to do
+
+1. **Open the pull request** for `feat/dlpt-tab` and check CI, especially **End-to-end (webkit)**, which couldn't run
+   here. Merge when both e2e jobs and "Typecheck, lint, test, build" are green.
+2. **Run the question-quality eval** with a key: `bun run eval --only dlpt_tab,dlpt --label dlpt-tab` (460 calls at most, about $2.20 by the eval's price table; cached reruns are free). Targets: independent answerer agrees with the key ≥ 90%, a single defensible
+   answer ≥ 90%, blind guessing < 40%.
+3. **Review publishers' terms** and set `"allowArticleFetch": true` in `server/sources.json` only where a short excerpt
+   with a link is allowed. Without it, real passages above level 2 will be scarce. Consider adding Spanish and
+   Portuguese feeds that carry full article text under an open licence (check each licence first).
+4. **Phone test** with `TESTING.md` › DLPT (D-1 to D-17) on an iPhone and an Android phone.
+5. Decide whether to remove the now-unused `/api/brief/search-headlines` and `/api/brief/study-excerpt` routes, and
+   whether Today should keep offering the Gist drill.
+6. Optional: rename "Test prep" to "OPI" so the two test tabs read clearly.
+7. Environment note: to read the guides, this cloud session's "L-nguaForge" environment now also allows `dliflc.edu`
+   and `www.dliflc.edu`. Remove them in the environment settings if you don't want that.
+8. `bun.lock` did not change (no dependencies were added), so AI Studio's copy needs no update for this branch.

@@ -141,7 +141,10 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
         }))}
       />
 
-      <details className="group rounded-xl border border-[#23303E] bg-[#111922]" open={setup.topic !== 'all'}>
+      <details
+        className="group rounded-xl border border-[#23303E] bg-[#111922]"
+        open={setup.topic !== 'all' || config.workFocusEnabled}
+      >
         <summary className="flex items-center justify-between min-h-[48px] px-4 cursor-pointer text-sm font-semibold text-[#E2E8F0]">
           <span>Options</span>
           <span className="text-xs font-normal text-[#94A3B8]">

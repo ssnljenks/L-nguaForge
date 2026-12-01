@@ -54,7 +54,6 @@ export const DlptReviewScreen: React.FC<DlptReviewScreenProps> = ({session, onJu
               <button
                 type="button"
                 onClick={() => onJump(i)}
-                aria-label={`Passage ${i + 1}: ${answered} of ${qs.length} answered${blank ? `, ${blank} blank` : ''}${flagged ? ', marked' : ''}`}
                 className="w-full flex items-center justify-between gap-3 px-4 min-h-[52px] rounded-xl border border-[#23303E] bg-[#111922] hover:border-[#35495E] text-left"
               >
                 <span className="text-sm font-semibold text-[#F8FAFC]">Passage {i + 1}</span>
@@ -71,7 +70,7 @@ export const DlptReviewScreen: React.FC<DlptReviewScreenProps> = ({session, onJu
                     </span>
                   ) : (
                     <span className="text-[#94A3B8]">
-                      {answered}/{qs.length} answered
+                      {answered} of {qs.length} answered
                     </span>
                   )}
                 </span>
