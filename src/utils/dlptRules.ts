@@ -142,8 +142,9 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
     audioReplaysOnReview: false,
     noGuessingPenalty: true,
     warnUnansweredBeforeSubmit: true,
+    // Lower-Range guide (Nov 2024): a listening passage can have up to 2 questions, a reading passage up to 4.
     maxQuestions: {
-      audio: 3,
+      audio: 2,
       text: 4,
     },
     rules: [
@@ -164,7 +165,7 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
       {
         heading: 'No guessing penalty',
         detail:
-          'Blank answers score zero, so you will be warned about any unanswered questions before final submission. Up to 3 questions for listening and 4 for Portuguese reading.',
+          'Blank answers score zero, so you will be warned about any unanswered questions before final submission. Up to 2 questions for listening and 4 for Portuguese reading.',
       },
     ],
   },

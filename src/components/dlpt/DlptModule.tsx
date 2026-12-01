@@ -12,7 +12,11 @@ import type {
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {useLocalStorage} from '../../hooks/useLocalStorage';
 import {DEFAULT_DLPT_SETUP, DLPT_SETUP_STORAGE_KEY, sanitizeDlptSetup} from '../../utils/dlptSetup';
+import type {DlptSessionState} from '../../utils/dlptSession';
+import {DlptResults} from './DlptResults';
+import {DlptSession} from './DlptSession';
 import {DlptStartScreen} from './DlptStartScreen';
+import {feedPassageSource} from './passageSource';
 
 export interface DlptModuleProps {
   config: MissionConfig;
@@ -26,7 +30,10 @@ export interface DlptModuleProps {
   onBriefItBack: (item: BriefItem) => void;
 }
 
-type View = {kind: 'setup'} | {kind: 'session'; setup: DlptSetup};
+type View =
+  | {kind: 'setup'}
+  | {kind: 'session'; setup: DlptSetup; run: number}
+  | {kind: 'results'; setup: DlptSetup; session: DlptSessionState};
 
 /** The DLPT tab: pick skill, level, length and mode, then run a listening or reading set. */
 export const DlptModule: React.FC<DlptModuleProps> = ({config}) => {
@@ -38,18 +45,35 @@ export const DlptModule: React.FC<DlptModuleProps> = ({config}) => {
   // Work focus is honoured only while it is on in Settings.
   const effectiveSetup: DlptSetup = {...setup, workFocus: config.workFocusEnabled && setup.workFocus};
 
+  const handleFinished = useCallback((session: DlptSessionState) => {
+    setView((prev) => (prev.kind === 'session' ? {kind: 'results', setup: prev.setup, session} : prev));
+  }, []);
+
   if (view.kind === 'session') {
     return (
-      <div className="space-y-4" data-testid="dlpt-session">
-        <p className="text-sm text-[#CBD5E1]">Preparing your set…</p>
-        <button
-          type="button"
-          onClick={() => setView({kind: 'setup'})}
-          className="min-h-[44px] px-4 rounded-xl border border-[#23303E] text-sm text-[#CBD5E1]"
-        >
-          Back to setup
-        </button>
-      </div>
+      <DlptSession
+        key={view.run}
+        config={config}
+        setup={view.setup}
+        source={feedPassageSource}
+        naturalVoice={false}
+        onFinished={handleFinished}
+        onExit={() => setView({kind: 'setup'})}
+        onChangeSetup={(patch) => {
+          updateSetup(patch);
+          setView((prev) => (prev.kind === 'session' ? {...prev, setup: {...prev.setup, ...patch}} : prev));
+        }}
+      />
+    );
+  }
+
+  if (view.kind === 'results') {
+    return (
+      <DlptResults
+        session={view.session}
+        onAgain={() => setView({kind: 'session', setup: view.setup, run: Date.now()})}
+        onDone={() => setView({kind: 'setup'})}
+      />
     );
   }
 
@@ -58,7 +82,7 @@ export const DlptModule: React.FC<DlptModuleProps> = ({config}) => {
       config={config}
       setup={effectiveSetup}
       onChange={updateSetup}
-      onStart={() => setView({kind: 'session', setup: effectiveSetup})}
+      onStart={() => setView({kind: 'session', setup: effectiveSetup, run: Date.now()})}
     />
   );
 };

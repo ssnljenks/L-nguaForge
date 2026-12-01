@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type {BriefIlrLevel, DlptPassagePayload, DlptPoolItem} from '../types.ts';
+import {
+  canAdvance,
+  canAnswer,
+  canGoBack,
+  createDlptSession,
+  type DlptSessionState,
+  dlptSessionReducer,
+  nextAdaptiveLevel,
+  pickClosestItem,
+  plannedPassageCount,
+  questionsForLevel,
+  selectFixedLineup,
+  splitIntoSpeechChunks,
+  timeBudgetSeconds,
+  unansweredSummary,
+} from './dlptSession.ts';
+
+function item(id: string, ilrLevel: BriefIlrLevel, publishedAt = '2026-11-30T10:00:00Z'): DlptPoolItem {
+  return {
+    id,
+    title: `Title ${id}`,
+    sourceName: 'Test feed',
+    sourceUrl: `https://example.org/${id}`,
+    sourceKind: 'feed',
+    language: 'es',
+    dialectId: 'neutral_latam',
+    ilrLevel,
+    topic: 'society',
+    publishedAt,
+    orientationLine: 'This passage is from a news report.',
+  };
+}
+
+function payload(entryId: string, n: number, level: BriefIlrLevel = '2'): DlptPassagePayload {
+  return {
+    passage: {
+      id: entryId,
+      title: 't',
+      sourceName: 'Test feed',
+      sourceUrl: 'https://example.org',
+      sourceKind: 'feed',
+      passageSource: 'rss',
+      language: 'es',
+      dialectId: 'neutral_latam',
+      ilrLevel: level,
+      targetLevel: level,
+      topic: 'society',
+      orientationLine: 'o',
+      text: 'Texto de prueba.',
+      words: 3,
+    },
+    questions: Array.from({length: n}, (_, i) => ({
+      id: `${entryId}-q${i + 1}`,
+      question: `Q${i + 1}`,
+      options: ['a', 'b', 'c', 'd'],
+      correctIndex: 0,
+      explanation: 'because',
+    })),
+  };
+}
+
+const POOL = [item('a1', '1'), item('b2', '2'), item('c2', '2'), item('d2p', '2+'), item('e3', '3'), item('f1p', '1+')];
+
+/** Loads every lineup entry with `n` questions. */
+function loadAll(s: DlptSessionState, n = 2): DlptSessionState {
+  return s.lineup.reduce(
+    (acc, e) => dlptSessionReducer(acc, {type: 'loaded', id: e.item.id, payload: payload(e.item.id, n)}),
+    s
+  );
+}
+
+test('questions per passage grow with level and stay within each test’s cap', () => {
+  assert.equal(questionsForLevel('1', 'reading', 'es'), 1);
+  assert.equal(questionsForLevel('3', 'reading', 'es'), 4);
+  assert.equal(questionsForLevel('3+', 'reading', 'es'), 5);
+  assert.equal(questionsForLevel('3+', 'reading', 'pt'), 4);
+  assert.equal(questionsForLevel('3', 'listening', 'es'), 3);
+  assert.equal(questionsForLevel('3', 'listening', 'pt'), 2);
+});
+
+test('set length: short 3, mini 8, full length reaches the real question count', () => {
+  assert.equal(plannedPassageCount('short', '2', 'reading', 'es'), 3);
+  assert.equal(plannedPassageCount('mini', '2', 'reading', 'es'), 8);
+  assert.equal(plannedPassageCount('full', '2', 'reading', 'es'), 18); // 35 questions, 2 per passage
+  assert.equal(plannedPassageCount('full', '3', 'listening', 'pt'), 30); // 60 questions, 2 per passage
+});
+
+test('the timer is the set’s share of the 3-hour limit', () => {
+  assert.equal(timeBudgetSeconds(60, 'reading', 'pt'), 180 * 60);
+  assert.equal(timeBudgetSeconds(6, 'reading', 'pt'), 18 * 60);
+  assert.equal(timeBudgetSeconds(1, 'listening', 'pt'), 3 * 60); // floor of 3 minutes
+});
+
+test('passages closest to the level are picked; fixed lineups run easiest first', () => {
+  assert.equal(pickClosestItem(POOL, new Set(), '2+')?.id, 'd2p');
+  assert.equal(pickClosestItem(POOL, new Set(['d2p']), '2+')?.id, 'b2');
+  assert.equal(pickClosestItem([], new Set(), '2'), null);
+  const lineup = selectFixedLineup(POOL, '2', 4);
+  assert.deepEqual(
+    lineup.map((i) => i.id),
+    ['f1p', 'b2', 'c2', 'd2p']
+  );
+});
+
+test('adaptive steps stay within levels 1 to 3', () => {
+  assert.equal(nextAdaptiveLevel('3', 3, 3), '3');
+  assert.equal(nextAdaptiveLevel('2', 2, 2), '2+');
+  assert.equal(nextAdaptiveLevel('1', 0, 2), '1');
+  assert.equal(nextAdaptiveLevel('2', 0, 2), '1+');
+});
+
+test('speech chunks keep whole sentences under the size limit', () => {
+  const text = 'Primera frase corta. Segunda frase un poco más larga que la primera. ¿Tercera? Sí.';
+  assert.deepEqual(splitIntoSpeechChunks(text, 1100), [text]);
+  const chunks = splitIntoSpeechChunks(text, 40);
+  assert.ok(chunks.length >= 3);
+  for (const c of chunks) assert.ok(c.length <= 40, c);
+  assert.equal(chunks.join(' '), text);
+  const long = 'palabra '.repeat(300).trim() + '.';
+  for (const c of splitIntoSpeechChunks(long, 200)) assert.ok(c.length <= 200);
+});
+
+test('Spanish Test-like (CA): adaptive, Next only when every question is answered, never Back', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  assert.equal(s.lineup.length, 1, 'adaptive sets choose one passage at a time');
+  assert.equal(s.lineup[0].item.ilrLevel, '2');
+  s = loadAll(s, 2);
+  assert.equal(canAdvance(s), false);
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${s.lineup[0].item.id}-q1`, choice: 0});
+  assert.equal(canAdvance(s), false);
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${s.lineup[0].item.id}-q2`, choice: 0});
+  assert.equal(canAdvance(s), true);
+  // Answers can still be changed on the current page, as on the real screen.
+  assert.equal(canAnswer(s, `${s.lineup[0].item.id}-q1`), true);
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(s.index, 1);
+  assert.equal(s.lineup[1].targetLevel, '2+', 'all correct steps up');
+  assert.equal(canGoBack(s), false);
+  assert.equal(dlptSessionReducer(s, {type: 'back'}), s);
+  assert.equal(dlptSessionReducer(s, {type: 'review'}), s, 'no review on the CA');
+  // Previous answers are locked.
+  assert.equal(canAnswer(s, `${s.lineup[0].item.id}-q1`), false);
+});
+
+test('Portuguese Test-like (Lower-Range): skip, flag, Back in reading, end review, jump and return', () => {
+  let s = createDlptSession({
+    language: 'pt',
+    skill: 'reading',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  s = loadAll(s, 2);
+  assert.equal(s.lineup.length, 3);
+  assert.equal(canAdvance(s), true, 'Lower-Range allows moving on with blanks');
+  s = dlptSessionReducer(s, {type: 'flag', id: s.lineup[0].item.id, flagged: true});
+  assert.equal(s.flagged[s.lineup[0].item.id], true);
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(canGoBack(s), true);
+  s = dlptSessionReducer(s, {type: 'next'});
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(s.stage, 'review');
+  assert.equal(unansweredSummary(s).total, 6);
+  s = dlptSessionReducer(s, {type: 'jump', index: 0});
+  assert.equal(s.stage, 'running');
+  assert.equal(s.index, 0);
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${s.lineup[0].item.id}-q1`, choice: 2});
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(s.stage, 'review', 'Next from a jumped-to passage returns to the review');
+  assert.equal(unansweredSummary(s).total, 5);
+  s = dlptSessionReducer(s, {type: 'submit'});
+  assert.equal(s.stage, 'finished');
+});
+
+test('Portuguese listening Test-like: no Back during the set, Next waits for both plays', () => {
+  let s = createDlptSession({
+    language: 'pt',
+    skill: 'listening',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  s = loadAll(s, 2);
+  assert.equal(canAdvance(s), false, 'audio has not played');
+  s = dlptSessionReducer(s, {type: 'audioDone', id: s.lineup[0].item.id});
+  assert.equal(canAdvance(s), true);
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(canGoBack(s), false);
+});
+
+test('Practice: an answer is locked once checked; Back allowed; time-up does not end the set', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  s = loadAll(s, 2);
+  const q1 = `${s.lineup[0].item.id}-q1`;
+  s = dlptSessionReducer(s, {type: 'answer', questionId: q1, choice: 1});
+  assert.equal(dlptSessionReducer(s, {type: 'answer', questionId: q1, choice: 0}).answers[q1], 1);
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(canGoBack(s), true);
+  assert.equal(dlptSessionReducer(s, {type: 'timeUp'}).stage, 'running');
+});
+
+test('Test-like time-up ends the set; a passage that fails is replaced, or the set shortens', () => {
+  let s = createDlptSession({
+    language: 'pt',
+    skill: 'reading',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL.slice(0, 4),
+  });
+  assert.equal(dlptSessionReducer(s, {type: 'timeUp'}).endedEarly, 'time_up');
+  const first = s.lineup[0].item.id;
+  s = dlptSessionReducer(s, {type: 'drop', id: first});
+  assert.notEqual(s.lineup[0].item.id, first);
+  assert.equal(s.lineup.length, 3);
+  s = dlptSessionReducer(s, {type: 'drop', id: s.lineup[0].item.id});
+  assert.equal(s.lineup.length, 2, 'no replacement left: the set gets shorter');
+  assert.equal(s.endedEarly, 'pool_exhausted');
+});
+
+test('an empty pool finishes at once and says why', () => {
+  const s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: [],
+  });
+  assert.equal(s.stage, 'finished');
+  assert.equal(s.endedEarly, 'pool_exhausted');
+});

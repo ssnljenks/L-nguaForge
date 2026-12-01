@@ -52,7 +52,7 @@ test('ES uses DLPT5-CA adaptive profile with strict no-back/no-skip rules and 3/
   assert.equal(getMaxQuestionsForPassage('es', 'text'), 5);
 });
 
-test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, no replay, and 3/4 question caps', () => {
+test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, no replay, and 2/4 question caps', () => {
   const pt = getDlptProfileForLanguage('pt');
   assert.equal(pt.id, 'dlpt5_lower_range');
   assert.equal(pt.pillLabel, 'PT · DLPT5 Lower-Range rules');
@@ -65,7 +65,7 @@ test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, n
   assert.equal(pt.singleAudioPlay, true);
   assert.equal(pt.audioReplaysOnReview, false);
   assert.equal(pt.warnUnansweredBeforeSubmit, true);
-  assert.equal(getMaxQuestionsForPassage('pt', 'audio'), 3);
+  assert.equal(getMaxQuestionsForPassage('pt', 'audio'), 2);
   assert.equal(getMaxQuestionsForPassage('pt', 'text'), 4);
 });
 
