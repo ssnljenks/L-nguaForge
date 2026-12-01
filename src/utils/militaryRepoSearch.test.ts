@@ -8,7 +8,7 @@ import {
   searchMilitaryRepository,
   stripEnglishQuestionWrapper,
 } from './militaryRepoSearch';
-import {MILITARY_SPECIALTIES} from '../data/militaryRepo';
+import {ALL_MILITARY_REPO_ITEMS, MILITARY_SPECIALTIES} from '../data/militaryRepo';
 
 test('stripEnglishQuestionWrapper cleans common conversational prompts', () => {
   assert.equal(stripEnglishQuestionWrapper('How do I say hydraulic leak in Spanish?'), 'hydraulic leak');
@@ -16,18 +16,54 @@ test('stripEnglishQuestionWrapper cleans common conversational prompts', () => {
   assert.equal(stripEnglishQuestionWrapper('Translate FOD walk please'), 'fod walk');
 });
 
-test('Spanish and Portuguese combined offline military repositories have full specialty coverage and parity', () => {
-  const esEntries = getCombinedMilitaryEntries('es');
-  const ptEntries = getCombinedMilitaryEntries('pt');
-
-  assert.ok(esEntries.length >= 180, `Expected >= 180 ES military entries, got ${esEntries.length}`);
-  assert.ok(ptEntries.length >= 180, `Expected >= 180 PT military entries, got ${ptEntries.length}`);
-
+test('every repository entry has both a Spanish and a Portuguese term, note and example', () => {
+  for (const item of ALL_MILITARY_REPO_ITEMS) {
+    for (const lang of ['es', 'pt'] as const) {
+      const v = item[lang];
+      assert.ok(v.term.trim() && v.note.trim() && v.example.trim(), `${item.id} ${lang}`);
+    }
+  }
+  const es = getCombinedMilitaryEntries('es');
+  const pt = getCombinedMilitaryEntries('pt');
   for (const spec of MILITARY_SPECIALTIES) {
-    const esCount = esEntries.filter((e) => e.specialty === spec.id).length;
-    const ptCount = ptEntries.filter((e) => e.specialty === spec.id).length;
-    assert.ok(esCount >= 5, `Expected >= 5 ES entries for specialty ${spec.id}, got ${esCount}`);
-    assert.ok(ptCount >= 5, `Expected >= 5 PT entries for specialty ${spec.id}, got ${ptCount}`);
+    assert.equal(
+      es.some((e) => e.specialty === spec.id),
+      pt.some((e) => e.specialty === spec.id),
+      `${spec.id} present in both languages`
+    );
+  }
+});
+
+test('tactical procedures removed on Dec 1 are gone from entries, scripts and lookups', () => {
+  const removedIds = [
+    'agi-nine-line',
+    'agi-ip-egress',
+    'agi-friendly-danger-close',
+    'agi-talk-on-visual',
+    'agi-roz-aca-fscl',
+    'agi-bda-cde',
+    'isr-ew-rwr',
+    'com-comsec-crypto',
+    'com-freq-hop',
+    'isr-relationships-sharing',
+    'isr-handover-orbit',
+  ];
+  const ids = new Set(ALL_MILITARY_REPO_ITEMS.map((i) => i.id));
+  for (const id of removedIds) assert.ok(!ids.has(id), id);
+  const scriptIds = getOfflineMilitaryScripts('es').map((s) => s.id);
+  assert.ok(!scriptIds.includes('script-agi-jtac') && !scriptIds.includes('script-isr-radar-cue'));
+  assert.ok(!JSON.stringify(ALL_MILITARY_REPO_ITEMS).includes('305.4'), 'no specific tactical frequency');
+  for (const lang of ['es', 'pt'] as const) {
+    for (const q of [
+      'cleared hot',
+      '9-line brief',
+      'chaff and flares',
+      'frequency hopping',
+      'COMSEC',
+      'cross-cueing',
+    ]) {
+      assert.equal(lookupOfflineMilitaryPhrase(lang, q), null, `${q} (${lang})`);
+    }
   }
 });
 
@@ -44,7 +80,6 @@ test('lookupOfflineMilitaryPhrase resolves Air Force flight, maintenance, radio,
     'server down',
     'aerial refueling',
     'NVG',
-    'cleared hot',
     'AESA',
     'brownout',
   ];
@@ -96,7 +131,7 @@ test('searchMilitaryRepository filters cleanly by specialty and searches bidirec
   assert.ok(maintEs.length >= 1);
   assert.ok(maintEs.every((e) => e.specialty === 'maintenance'));
 
-  const isrPt = searchMilitaryRepository('pt', 'cross-cueing', {specialty: 'radar_isr'});
+  const isrPt = searchMilitaryRepository('pt', 'radar', {specialty: 'radar_isr'});
   assert.ok(isrPt.length >= 1);
   assert.ok(isrPt.every((e) => e.specialty === 'radar_isr'));
 
@@ -104,10 +139,11 @@ test('searchMilitaryRepository filters cleanly by specialty and searches bidirec
   assert.ok(serverEs.length >= 1);
 });
 
-test('getOfflineMilitaryScripts returns 6 complete 5-turn operational scripts for both ES and PT', () => {
+test('getOfflineMilitaryScripts returns complete 5-turn scripts for both ES and PT', () => {
   for (const lang of ['es', 'pt'] as const) {
     const scripts = getOfflineMilitaryScripts(lang);
-    assert.equal(scripts.length, 6);
+    assert.equal(scripts.length, getOfflineMilitaryScripts(lang === 'es' ? 'pt' : 'es').length);
+    assert.ok(scripts.length >= 1);
     for (const script of scripts) {
       assert.equal(script.turns.length, 5, `Script ${script.id} (${lang}) should have 5 turns`);
       assert.ok(script.keyTerms.length >= 3);
