@@ -15,7 +15,7 @@ export async function answerTurns(page: Page, turns: number) {
 
 /** A short Exam-mode OPI call through to its debrief (which logs the debrief's errors). */
 export async function runOpiExamCall(page: Page) {
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   await answerTurns(page, 4);
   await page.getByTestId('call-btn-end').click();

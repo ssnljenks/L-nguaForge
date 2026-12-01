@@ -43,7 +43,7 @@ test('PREP: a portion-marked monologue is rejected before grading; normal text i
   request,
 }, testInfo) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: /PREP & Interp Lab/}).click();
   const transcript = page.locator('#prep-transcript-area');
   await expect(transcript).toBeVisible();

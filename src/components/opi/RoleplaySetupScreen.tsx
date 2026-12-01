@@ -62,7 +62,7 @@ export const RoleplaySetupScreen: React.FC<RoleplaySetupScreenProps> = ({
           className="inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
         >
           <ArrowLeft className="w-4 h-4 text-[#D99B26]" />
-          <span>Back to Test prep</span>
+          <span>Back to OPI prep</span>
         </button>
       </div>
 

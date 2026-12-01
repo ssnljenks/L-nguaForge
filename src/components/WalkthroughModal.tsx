@@ -54,31 +54,31 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'opi-pipeline',
-    eyebrow: 'Test Prep · ILR 2 → 2+/3',
+    eyebrow: 'OPI prep · ILR 2 → 2+/3',
     title: 'Live Voice OPI & Automatic Debrief',
     description:
-      'Run an adaptive OPI practice interview under Test prep; your practice-estimate Debrief opens automatically when you finish.',
+      'Run an adaptive OPI practice interview under OPI prep; your practice-estimate Debrief opens automatically when you finish.',
     highlights: [
       'Live Voice OPI starts at Level 2 baseline, then probes into Level 3 abstract policy and counterfactuals.',
       '5-Second Tip-of-the-Tongue Helper trains active recall when you pause mid-thought.',
-      'Past sessions stay accessible right inside Test prep with Natural 2+ Rewrites.',
+      'Past sessions stay accessible right inside OPI prep with Natural 2+ Rewrites.',
     ],
     targetTab: 'test_prep',
-    targetLabel: 'Open Test Prep',
+    targetLabel: 'Open OPI prep',
     icon: Mic,
   },
   {
     id: 'lab-drills',
-    eyebrow: 'Test Prep · PREP & Interp Lab',
+    eyebrow: 'OPI prep · PREP & Interp Lab',
     title: '90-Second PREP & Consecutive Interp',
-    description: 'Sharpen high-register briefing delivery and consecutive note-chunking inside Test prep.',
+    description: 'Sharpen high-register briefing delivery and consecutive note-chunking inside OPI prep.',
     highlights: [
       'PREP Monologue tracks Point → Reason → Example → Pivot on a live 90-second pacing bar.',
       'Consecutive Interp pairs Blind Listen audio clips with a Rozan-style symbol scratchpad.',
       'All AI scores are practice estimates built from original, open-source scenarios.',
     ],
     targetTab: 'test_prep',
-    targetLabel: 'Go to Test Prep',
+    targetLabel: 'Go to OPI prep',
     icon: Timer,
   },
   {

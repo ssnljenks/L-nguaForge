@@ -3,7 +3,7 @@ import {checkScreen, expect, gotoTab, test} from '../support';
 
 test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions', async ({page}, testInfo) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await expect(page.getByTestId('opi-mode-description')).toContainText('No hints, no level badge, no live transcript');
   await checkScreen(page, testInfo, '05-test-prep-opi-setup');
 
@@ -40,7 +40,7 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
   await expect(ceiling).toContainText('Stronger answer');
 
   // Past sessions lists this call (today). New installs start with no sample session (cd381ce), so it is the only one.
-  await page.getByRole('button', {name: 'Back to Test prep'}).click();
+  await page.getByRole('button', {name: 'Back to OPI prep'}).click();
   await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('1 debrief available');
   await page.getByRole('button', {name: /Past sessions/}).click();
   // The browser context runs in America/New_York (playwright.config.ts), so "today" must be computed there, not in the host's timezone.
@@ -53,7 +53,7 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
 for (const level of ['1', '3'] as const) {
   test(`OPI Practice mode, focus level ${level}: transcript and hint visible`, async ({page}) => {
     await page.goto('/');
-    await gotoTab(page, 'Test prep');
+    await gotoTab(page, 'OPI prep');
     await page.getByRole('tab', {name: /Practice mode/}).click();
     await page.getByTestId(`focus-level-${level}`).click();
     await expect(page.getByTestId(`focus-level-${level}`)).toHaveAttribute('aria-checked', 'true');

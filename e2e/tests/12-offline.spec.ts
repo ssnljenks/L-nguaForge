@@ -58,7 +58,7 @@ test.describe('offline', () => {
     await checkScreen(page, testInfo, '26-offline-talk');
 
     // OPI: the call can't reach the examiner and says why instead of spinning.
-    await gotoTab(page, 'Test prep');
+    await gotoTab(page, 'OPI prep');
     await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
     await expect(page.getByTestId('opi-call-screen').getByRole('alert')).toHaveText(OFFLINE);
     await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking|Connecting/i);

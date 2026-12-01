@@ -538,7 +538,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label htmlFor="settings-live-voice" className="text-xs font-medium text-[#CBD5E1]">
-              AI Voice (Talk &amp; Test Prep)
+              AI Voice (Talk &amp; OPI prep)
             </label>
             <select
               id="settings-live-voice"

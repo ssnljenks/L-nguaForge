@@ -23,7 +23,7 @@ async function setWorkFocus(page: Page, on: boolean) {
 }
 
 async function expectTestPrepHasNoDomainContent(page: Page) {
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await expect(page.getByRole('main')).toContainText(/OPI/);
   await expect(page.getByRole('main')).not.toContainText(DOMAIN_TEXT);
 }

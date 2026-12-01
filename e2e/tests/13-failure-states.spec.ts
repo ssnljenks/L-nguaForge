@@ -12,7 +12,7 @@ const RATE_LIMIT = 'Gemini API rate limit reached. Please wait a moment and try 
 
 test('OPI: a rate-limit error keeps the answer in the box and Send works again', async ({page}) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await answerTurns(page, 1);
@@ -43,7 +43,7 @@ test('OPI: going offline mid-call explains it, keeps the answer, and recovers wh
   context,
 }) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await answerTurns(page, 1);
@@ -62,7 +62,7 @@ test('OPI: going offline mid-call explains it, keeps the answer, and recovers wh
 
 test('OPI: a failed first request offers Try again', async ({page}) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.route(
     '**/api/opi/turn',
     (route) =>
@@ -87,7 +87,7 @@ test('OPI: a failed first request offers Try again', async ({page}) => {
 
 test('role-play: a scenario that can no longer be opened says so and the conversation is kept', async ({page}) => {
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'L2', exact: true}).click();
   await page.getByRole('button', {name: 'Open', exact: true}).click();
   await expect(page.getByRole('main')).toContainText('Your situation');
@@ -128,7 +128,7 @@ test('OPI: when the browser refuses to speak, the examiner can be heard with a t
     (window as unknown as {e2eAudio: {refuse: (on: boolean) => void}}).e2eAudio.refuse(true);
   });
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await expect(call.getByTestId('call-tap-to-hear')).toBeVisible({timeout: 15_000});
@@ -161,7 +161,7 @@ test('OPI: when voice input is refused, typing opens by itself and the reason is
     Object.defineProperty(window, 'webkitSpeechRecognition', {value: RefusingRecognition, configurable: true});
   });
   await page.goto('/');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await expect(call).toContainText(/Voice input/);

@@ -18,7 +18,7 @@ test('Settings: load sample data, which never counts toward the ILR profile, the
   await expect(page.getByRole('main')).toContainText('en la medida en que');
   await page.getByTestId('vocab-tab-all').click();
   await expect(page.getByRole('main')).toContainText('no obstante');
-  await gotoTab(page, 'Test prep');
+  await gotoTab(page, 'OPI prep');
   await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('1 debrief available');
 
   // The ILR profile still has no estimates: samples are not the learner's progress.

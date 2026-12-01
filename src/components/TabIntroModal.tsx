@@ -46,7 +46,7 @@ const TAB_INTROS: Record<ModuleTab, TabIntroSpec> = {
     icon: MessageSquare,
   },
   test_prep: {
-    eyebrow: 'Test Prep Tab · Simulated Evaluation',
+    eyebrow: 'OPI prep Tab · Simulated Evaluation',
     title: 'OPI Simulator, PREP Lab & Past Debriefs',
     summary:
       'Stress-test your ILR Level 2 to 2+/3 progression with adaptive OPI probes, 90-second PREP monologues, and consecutive interpretation.',
@@ -55,7 +55,7 @@ const TAB_INTROS: Record<ModuleTab, TabIntroSpec> = {
       'Open PREP & Interp Lab for timed 90-second monologues and note-chunking drills.',
       'Review past interviews and Natural 2+ Rewrites anytime under Past sessions.',
     ],
-    cta: 'Enter Test Prep',
+    cta: 'Enter OPI prep',
     icon: Mic,
   },
   brief: {
@@ -75,7 +75,7 @@ const TAB_INTROS: Record<ModuleTab, TabIntroSpec> = {
     eyebrow: 'Vocab Tab · Active Recall',
     title: 'Personal Vocab & Active Recall',
     summary:
-      'Turn every word you struggled with during Talk or Test prep into active-recall drills instead of letting live practice slip away.',
+      'Turn every word you struggled with during Talk or OPI prep into active-recall drills instead of letting live practice slip away.',
     bullets: [
       'Filter saved words in your active language by category, search keywords, or mastery status.',
       'Drill terms in original sentences with AI or manual recall checks.',

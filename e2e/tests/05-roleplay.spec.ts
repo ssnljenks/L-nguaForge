@@ -10,7 +10,7 @@ for (const level of [1, 2, 3] as const) {
     api,
   }, testInfo) => {
     await page.goto('/');
-    await gotoTab(page, 'Test prep');
+    await gotoTab(page, 'OPI prep');
     await page.getByRole('button', {name: `L${level}`, exact: true}).click();
     await page.getByRole('button', {name: 'Open', exact: true}).click();
     const levelRadio = page

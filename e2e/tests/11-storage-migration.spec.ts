@@ -39,7 +39,7 @@ test.describe('storage migration', () => {
     }
 
     // Sessions: both past OPI calls are listed with their debriefs.
-    await gotoTab(page, 'Test prep');
+    await gotoTab(page, 'OPI prep');
     await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('2 debriefs available');
 
     // Talk: the old chat thread can be resumed.

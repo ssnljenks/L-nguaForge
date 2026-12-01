@@ -181,11 +181,11 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           )}
         </div>
 
-        {/* Natural AI Voice (Talk & Test Prep) */}
+        {/* Natural AI Voice (Talk & OPI prep) */}
         <div className="space-y-2 pt-3 border-t border-[#23303E]">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="mission-sheet-live-voice" className="text-xs font-medium text-[#CBD5E1]">
-              AI Voice (Talk &amp; Test Prep)
+              AI Voice (Talk &amp; OPI prep)
             </label>
             <button
               type="button"

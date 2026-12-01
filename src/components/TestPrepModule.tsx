@@ -160,7 +160,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
             className="inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
           >
             <ArrowLeft className="w-4 h-4 text-[#D99B26]" />
-            <span>Back to Test prep</span>
+            <span>Back to OPI prep</span>
           </button>
 
           <button
@@ -195,7 +195,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
             className="inline-flex items-center gap-2 min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
           >
             <ArrowLeft className="w-4 h-4 text-[#D99B26]" />
-            <span>Back to Test prep</span>
+            <span>Back to OPI prep</span>
           </button>
 
           <button
@@ -244,7 +244,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
       {/* Secondary Entries: Standalone Role-play + PREP & Interp Lab + Past Sessions */}
       {!isOpiCallActive && (
         <section
-          aria-label="Additional test prep tools"
+          aria-label="Additional OPI prep tools"
           className="grid grid-cols-1 md:grid-cols-3 gap-3 pb-24 md:pb-0"
         >
           {/* Standalone Role-play card with inline 1 / 2 / 3 level picker */}

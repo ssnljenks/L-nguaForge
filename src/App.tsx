@@ -134,7 +134,8 @@ const NAV_ITEMS: {
 }[] = [
   {id: 'today', label: 'Today', shortLabel: 'Today', icon: Sun},
   {id: 'talk', label: 'Talk', shortLabel: 'Talk', icon: MessageSquare},
-  {id: 'test_prep', label: 'Test prep', shortLabel: 'Test prep', icon: Mic},
+  // Keeps internal id 'test_prep' so stored tab state carries over.
+  {id: 'test_prep', label: 'OPI prep', shortLabel: 'OPI prep', icon: Mic},
   // The DLPT tab keeps the internal id 'brief' so stored tab state carries over.
   {id: 'brief', label: 'DLPT', shortLabel: 'DLPT', icon: FileText},
   {id: 'vocab', label: 'Vocab', shortLabel: 'Vocab', icon: Layers},
