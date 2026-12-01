@@ -238,6 +238,42 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
   `POST /api/brief/grade-gist`, `src/utils/gistLogic.ts`, and the `gist` eval. Bring it back once a transcript source
   exists (or for the DLPT tab's listening passages, whose text is known).
 
+## Longer passages: which sources could allow them (proposal, nothing switched on)
+
+`allowArticleFetch` stays `false` everywhere. What follows is from each publisher's terms page as found by web search
+on 1 Dec 2026 (this environment cannot open publisher sites), so **read each page yourself before deciding**. Even
+where a licence allows reuse, the server still obeys robots.txt and robots meta tags, keeps fetched text in memory for
+an hour only, and always shows the source and link.
+
+### Current sources
+
+| Source (feed)                    | What the terms say (as found)                                                                                                                                                                             | Verdict                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| BBC News Mundo, BBC News Brasil  | BBC Terms of Use cover RSS content; the RSS licence (2005) let other sites show the feeds (headlines, summaries, links). No licence for reusing article text was found.                                   | Keep the RSS snippet only. Longer text needs BBC permission.                                                                 |
+| Clarín (AR)                      | Terms page not found by search. Argentine outlets' terms (C5N, Página/12) typically forbid total or partial reproduction without written authorization.                                                   | Keep off unless Clarín grants permission.                                                                                    |
+| El Tiempo (CO)                   | [eltiempo.com/terminos-condiciones](https://www.eltiempo.com/terminos-condiciones): users may not use bots, scrapers or crawlers to access the content except as expressly allowed.                       | **Keep off**: an article fetch would breach this.                                                                            |
+| El Nuevo Día (PR)                | Terms not found by search.                                                                                                                                                                                | Keep off; check the site's footer terms.                                                                                     |
+| Público (PT)                     | [publico.pt/nos/termos-e-condicoes](https://publico.pt/nos/termos-e-condicoes): content protected by copyright, not to be used beyond free uses allowed by law without Público's express written consent. | Keep off; would need written consent.                                                                                        |
+| RNE (RTVE), RTP Antena 1 (audio) | Public broadcasters. RTVE terms not found; RTP's general terms (PDF) mention a ban on commercial reproduction of certain elements; archive footage has its own licensing.                                 | Not text feeds, so no article fetch applies. The best candidates to **ask** for a licence (public service, educational use). |
+
+Bottom line: none of the current sources clearly allows longer excerpts. Longer passages need either permission from
+one of them or new, openly licensed sources.
+
+### Reuse-friendly sources to consider (attribution required)
+
+| Language   | Source                                                                                       | Licence / terms (as found)                                                                                                                                                                          | Attribution required                                                                | Notes                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spanish    | **Global Voices en Español** ([es.globalvoices.org](https://es.globalvoices.org))            | CC BY 3.0 for content Global Voices creates ([republishing guidelines](https://globalvoices.org/about/global-voices-attribution-policy/))                                                           | Author's name and a link to the original story at the top                           | Third-party images/audio/video excluded. Citizen-media reports; levels about 2 to 3.                                                                                         |
+| Spanish    | **Agencia SINC** ([agenciasinc.es](https://www.agenciasinc.es/en/About-SINC))                | "All contents produced by SINC have a Creative Commons 4.0 licence": copy, distribute, modify, commercial use allowed                                                                               | Credit SINC as the source                                                           | Exact CC variant not confirmed; materials sent to the press have narrower terms ([FAQ](https://www.agenciasinc.es/en/About-SINC/FAQ)). Science news (Spain); levels 2+ to 3. |
+| Spanish    | **La Moncloa** ([aviso legal](https://www.lamoncloa.gob.es/Paginas/es_AvisoLegal.aspx))      | Reuse, modification and distribution authorized, except content where third parties hold rights; the content must not be distorted                                                                  | "Origen de los datos: sitio web de lamoncloa.gob.es. Ministerio de la Presidencia." | Spanish government press releases: formal register, European Spanish.                                                                                                        |
+| Portuguese | **Global Voices em Português** ([pt.globalvoices.org](https://pt.globalvoices.org))          | CC BY 3.0 (same policy as above)                                                                                                                                                                    | Author and link at the top                                                          | Mix of Brazilian and European Portuguese translations.                                                                                                                       |
+| Portuguese | **Agência Senado** ([política de uso](https://www12.senado.leg.br/noticias/politica-de-uso)) | Texts and photos may be reproduced freely, without distortion ("sem descaracterização")                                                                                                             | Agência Senado and the author                                                       | Brazilian Senate news; unedited excerpts fit "no distortion". Levels about 2 to 3.                                                                                           |
+| Portuguese | Agência Brasil ([sobre](https://agenciabrasil.ebc.com.br/sobre)), with caveats               | Portuguese page: reproduction authorized for media outlets for journalistic purposes, with the source credited. English page is broader. The old CC BY 3.0 BR doesn't cover content after Feb 2017. | Agência Brasil                                                                      | Partner-agency texts are excluded. Ask EBC whether a learning app counts before using it.                                                                                    |
+
+Before adding any of these: find and test each RSS URL, check that the feed carries enough text, decide how the
+attribution is shown (the source line already names the publisher and links the article; Global Voices also needs the
+author's name), then set `allowArticleFetch` per source.
+
 ## Not verified
 
 - **WebKit / Safari**: Playwright's WebKit can't start in this container (system libraries missing; the Ubuntu mirror
@@ -280,9 +316,10 @@ were reformatted by Prettier (whitespace only): main already failed CI's format 
    here. Merge when both e2e jobs and "Typecheck, lint, test, build" are green.
 2. **Run the question-quality eval** with a key: `bun run eval --only dlpt_tab,dlpt --label dlpt-tab` (460 calls at most, about $2.20 by the eval's price table; cached reruns are free). Targets: independent answerer agrees with the key ≥ 90%, a single defensible
    answer ≥ 90%, blind guessing < 40%.
-3. **Review publishers' terms** and set `"allowArticleFetch": true` in `server/sources.json` only where a short excerpt
-   with a link is allowed. Without it, real passages above level 2 will be scarce. Consider adding Spanish and
-   Portuguese feeds that carry full article text under an open licence (check each licence first).
+3. **Decide on sources for longer passages** using "Longer passages" above: none of the current sources clearly allows
+   it. Either ask a current publisher (RTVE or RTP are the likeliest) or add openly licensed feeds (Global Voices es/pt,
+   Agencia SINC, La Moncloa, Agência Senado). Read each terms page first, then set `"allowArticleFetch": true` only
+   for those. Until then, real passages above level 2 will be scarce.
 4. **Phone test** with `TESTING.md` › DLPT (D-1 to D-17) on an iPhone and an Android phone.
 5. Decide whether to keep `POST /api/brief/refresh` (no caller since the Refresh button went). If Cloud Run sets
    `GROUNDED_SEARCH_DAILY_PER_IP` or `GROUNDED_SEARCH_DAILY_CAP`, remove them: nothing reads them any more.
