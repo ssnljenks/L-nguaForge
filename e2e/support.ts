@@ -120,9 +120,27 @@ export const test = base.extend<Fixtures>({
     await provide(calls);
     await Promise.all(pending);
   },
-  page: async ({page, freshInstall, utterances, request}, provide) => {
+  page: async ({page, freshInstall, utterances, request}, provide, testInfo) => {
     // Every test starts each canned Gemini sequence from its first answer.
     await request.post('/__fixtures/reset');
+    // Network timeline, printed only when a test fails: which requests were slow or never finished, and any
+    // page errors. Needed to debug browsers we can't run locally (WebKit runs in CI only).
+    const startedAt = Date.now();
+    const timeline = new Map<Request, {start: number; end?: number; outcome?: string}>();
+    const pageErrors: string[] = [];
+    page.on('request', (req) => timeline.set(req, {start: Date.now()}));
+    page.on('requestfinished', async (req) => {
+      const entry = timeline.get(req);
+      if (entry) Object.assign(entry, {end: Date.now(), outcome: String((await req.response())?.status() ?? '?')});
+    });
+    page.on('requestfailed', (req) => {
+      const entry = timeline.get(req);
+      if (entry) Object.assign(entry, {end: Date.now(), outcome: `failed: ${req.failure()?.errorText ?? ''}`});
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') pageErrors.push(`console: ${msg.text()}`);
+    });
     await page.addInitScript(installSpeechStubs, utterances);
     if (!freshInstall) {
       await page.addInitScript(() => {
@@ -139,6 +157,18 @@ export const test = base.extend<Fixtures>({
       });
     }
     await provide(page);
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const now = Date.now();
+      const lines = [...timeline.entries()]
+        .filter(([req, e]) => !/\.(js|css|svg|png|woff2?)$/.test(new URL(req.url()).pathname) || !e.end)
+        .map(([req, e]) => {
+          const {pathname} = new URL(req.url());
+          const took = (e.end ?? now) - e.start;
+          return `  +${e.start - startedAt}ms ${req.method()} ${pathname} ${e.end ? `${e.outcome} in ${took}ms` : `UNFINISHED after ${took}ms`}`;
+        });
+      console.log(`[e2e network] ${testInfo.project.name} › ${testInfo.title}\n${lines.join('\n')}`);
+      if (pageErrors.length) console.log(`[e2e page errors]\n  ${pageErrors.slice(0, 20).join('\n  ')}`);
+    }
   },
 });
 
