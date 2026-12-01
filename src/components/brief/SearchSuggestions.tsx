@@ -22,7 +22,6 @@ export const SearchSuggestions: React.FC<{html: string}> = ({html}) => {
       srcDoc={buildSearchSuggestionsDocument(html)}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
-      loading="lazy"
       className="block w-full h-[64px] rounded-lg border-0 bg-transparent"
     />
   );

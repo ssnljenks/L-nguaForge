@@ -10,6 +10,7 @@ import {
   NATURAL_SPEECH_BACKOFF_MS,
   NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS,
   normalizeClientTtsText,
+  playNaturalAudioBlob,
   resetNaturalSpeechAvailabilityForTests,
 } from './ttsService';
 
@@ -116,5 +117,60 @@ test('after natural voice fails, the device voice is used without another reques
     globalThis.fetch = realFetch;
     resetNaturalSpeechAvailabilityForTests();
     clearClientTtsCacheForTests();
+  }
+});
+
+test('a natural clip that never starts, or never advances, counts as blocked instead of stalling the call', async () => {
+  type PlayMode = 'pending' | 'stuck' | 'plays';
+  let mode: PlayMode = 'pending';
+  class FakeAudio {
+    src = '';
+    muted = false;
+    volume = 1;
+    playbackRate = 1;
+    preload = '';
+    currentTime = 0;
+    ended = false;
+    paused = true;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onplay: (() => void) | null = null;
+    play() {
+      if (mode === 'pending') return new Promise<void>(() => {});
+      this.paused = false;
+      if (mode === 'plays') {
+        setTimeout(() => {
+          this.currentTime = 0.5;
+        }, 5);
+        setTimeout(() => {
+          this.ended = true;
+          this.onended?.();
+        }, 30);
+      }
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  }
+  const g = globalThis as unknown as {Audio?: unknown};
+  const realAudio = g.Audio;
+  g.Audio = FakeAudio;
+  const run = (m: PlayMode) =>
+    new Promise<string>((resolve) => {
+      mode = m;
+      playNaturalAudioBlob(
+        'blob:x',
+        1,
+        {onEnd: () => resolve('end'), onBlocked: () => resolve('blocked'), onError: () => resolve('error')},
+        {startTimeoutMs: 40, progressCheckMs: 60}
+      );
+    });
+  try {
+    assert.equal(await run('pending'), 'blocked', 'play() never settles');
+    assert.equal(await run('stuck'), 'blocked', 'playing but currentTime never moves');
+    assert.equal(await run('plays'), 'end', 'a normal clip ends normally');
+  } finally {
+    g.Audio = realAudio;
   }
 });

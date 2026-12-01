@@ -326,10 +326,20 @@ export function clampNaturalPlaybackRate(rate: number | undefined): number {
   return Math.min(1.35, Math.max(0.75, rate));
 }
 
+/**
+ * Watchdog limits: a clip that hasn't started playing, or started but hasn't advanced, is treated like an autoplay
+ * refusal (tap-to-hear, and the call carries on) instead of leaving the learner waiting on the safety timer.
+ * Seen on WebKit, where play() can stay pending with no error; a phone can stall the same way.
+ */
+export const NATURAL_START_TIMEOUT_MS = 4000;
+export const NATURAL_PROGRESS_CHECK_MS = 2500;
+let playToken = 0;
+
 export function playNaturalAudioBlob(
   blobUrl: string,
   rate: number | undefined,
-  callbacks: NaturalAudioCallbacks
+  callbacks: NaturalAudioCallbacks,
+  limits: {startTimeoutMs?: number; progressCheckMs?: number} = {}
 ): void {
   const audio = getSharedAudioElement();
   if (!audio) {
@@ -338,15 +348,27 @@ export function playNaturalAudioBlob(
   }
 
   stopNaturalAudio();
+  const token = ++playToken;
 
   let settled = false;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   const settle = (fn?: () => void) => {
     if (settled) return;
     settled = true;
+    if (watchdog) clearTimeout(watchdog);
     audio.onended = null;
     audio.onerror = null;
     audio.onplay = null;
     fn?.();
+  };
+  const stalled = () => {
+    if (settled || token !== playToken) return;
+    try {
+      audio.pause();
+    } catch {
+      // Ignore pause errors
+    }
+    settle(callbacks.onBlocked);
   };
 
   audio.src = blobUrl;
@@ -357,32 +379,35 @@ export function playNaturalAudioBlob(
   audio.onended = () => settle(callbacks.onEnd);
   audio.onerror = () => settle(() => callbacks.onError?.(new Error('Natural audio playback failed.')));
 
-  try {
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise.then(
-        () => {
-          if (!settled) callbacks.onStart?.();
-        },
-        (err: unknown) => {
-          const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
-          if (name === 'NotAllowedError') {
-            settle(callbacks.onBlocked);
-          } else {
-            settle(() => callbacks.onError?.(err));
-          }
-        }
-      );
-    } else {
-      callbacks.onStart?.();
-    }
-  } catch (err) {
+  const onPlaying = () => {
+    if (settled) return;
+    callbacks.onStart?.();
+    if (watchdog) clearTimeout(watchdog);
+    const startedAt = audio.currentTime;
+    watchdog = setTimeout(() => {
+      if (!audio.ended && audio.currentTime <= startedAt) stalled();
+    }, limits.progressCheckMs ?? NATURAL_PROGRESS_CHECK_MS);
+  };
+
+  const refused = (err: unknown) => {
     const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
     if (name === 'NotAllowedError') {
       settle(callbacks.onBlocked);
     } else {
       settle(() => callbacks.onError?.(err));
     }
+  };
+
+  watchdog = setTimeout(stalled, limits.startTimeoutMs ?? NATURAL_START_TIMEOUT_MS);
+  try {
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(onPlaying, refused);
+    } else {
+      onPlaying();
+    }
+  } catch (err) {
+    refused(err);
   }
 }
 
