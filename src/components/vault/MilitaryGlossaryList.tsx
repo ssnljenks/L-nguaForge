@@ -237,7 +237,21 @@ export const MilitaryGlossaryList: React.FC<MilitaryGlossaryListProps> = ({
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <h3 className="text-base font-semibold text-[#F8FAFC]">{entry.term}</h3>
                     <span className="text-sm text-[#CBD5E1]">{entry.meaning}</span>
+                    {entry.needsReview && (
+                      <span
+                        data-testid="military-unverified-badge"
+                        title={`Awaiting a native speaker's check: ${entry.needsReview}`}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded border border-[#F3C669]/60 text-[11px] font-semibold uppercase tracking-wide text-[#F3C669]"
+                      >
+                        Unverified
+                      </span>
+                    )}
                   </div>
+                  {entry.needsReview && (
+                    <p className="text-xs text-[#F3C669]">
+                      Awaiting a native speaker&apos;s check: {entry.needsReview}
+                    </p>
+                  )}
                   {entry.alt && (
                     <p className="text-xs text-[#7DD3FC]">
                       Also used: <span className="text-[#CBD5E1]">{entry.alt}</span>

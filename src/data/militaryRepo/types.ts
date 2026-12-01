@@ -64,6 +64,11 @@ export interface LocalizedRepoVariant {
   alt?: string;
   note: string;
   example: string;
+  /**
+   * Set when a native speaker still has to check this variant (term, alternative or note). The text says what to
+   * check; the Military Dict shows an "Unverified" badge. Listed in NATIVE-REVIEW.md.
+   */
+  needsReview?: string;
 }
 
 export interface MilitaryRepoItem {
@@ -91,6 +96,8 @@ export interface OfflineMilitaryEntry {
   domain: MilitaryDomain;
   specialty: MilitarySpecialty;
   kind: MilitaryRepoKind;
+  /** What a native speaker still has to check (see LocalizedRepoVariant.needsReview). */
+  needsReview?: string;
 }
 
 export interface DialogueScriptTurn {

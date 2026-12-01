@@ -107,6 +107,11 @@ test('Work focus switched off while the Military Dict or its filter is open fall
   await gotoTab(page, 'Vocab');
   await page.getByRole('tab', {name: /Military Dict/}).click();
   await expect(page.getByRole('tab', {name: /Military Dict/})).toHaveAttribute('aria-selected', 'true');
+  // Entries awaiting a native speaker's check carry an "Unverified" badge and say what to check.
+  await page.getByRole('searchbox').fill('cleared for takeoff');
+  await expect(page.getByTestId('military-unverified-badge').first()).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Awaiting a native speaker');
+  await page.getByRole('searchbox').fill('');
 
   await setWorkFocus(page, false);
   await expect(page.getByRole('tab', {name: /Military Dict/})).toHaveCount(0);

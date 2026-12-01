@@ -69,6 +69,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'afirmativo / negativo / QSL',
       note: '"Ciente" is standard Brazilian military acknowledgment.',
       example: 'Ciente, cumprindo desvio para o setor sul imediatamente.',
+      needsReview: '"QSL" is amateur-radio slang: register mismatch for military voice procedure.',
     },
   },
   {
@@ -105,6 +106,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'pausa (break) / espere fuera',
       note: '"Cambio" invites reply; "fuera" ends exchange. Never say "cambio y fuera" in formal procedure.',
       example: 'Espere en frecuencia mientras verifico con el centro de operaciones; cambio.',
+      needsReview: '"corto y fuera", and the note "never say cambio y fuera": check against Latin American practice.',
     },
     pt: {
       term: 'aguarde (stand by) / câmbio (over) / desligo (out)',
@@ -298,6 +300,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'apoyo aéreo estrecho',
       note: 'Requires detailed integration with fire and movement of friendly ground forces.',
       example: 'Dos aeronaves permanecen en espera para misiones de apoyo aéreo cercano.',
+      needsReview: '"apoyo aéreo estrecho" is Spain usage; Latin America uses "apoyo aéreo cercano".',
     },
     pt: {
       term: 'apoio aéreo aproximado (Ap Ae Apr / CAS)',

@@ -205,6 +205,7 @@ function buildCombinedEntries(language: TargetLanguage): OfflineMilitaryEntry[] 
       domain: item.domain,
       specialty: item.specialty,
       kind: item.kind,
+      ...(localized.needsReview ? {needsReview: localized.needsReview} : {}),
     });
   }
 

@@ -158,3 +158,26 @@ test('getOfflineMilitaryScripts returns complete 5-turn scripts for both ES and 
   const maintScripts = getOfflineMilitaryScripts('es', 'maintenance');
   assert.equal(maintScripts.length, 1);
 });
+
+test('entries awaiting a native speaker are flagged per language, and the flag reaches the Military Dict entries', () => {
+  const flagged = ALL_MILITARY_REPO_ITEMS.flatMap((item) =>
+    (['es', 'pt'] as const).filter((lang) => item[lang].needsReview).map((lang) => `${item.id}:${lang}`)
+  );
+  assert.deepEqual(flagged.sort(), [
+    'agi-cas:es',
+    'com-roger-wilco:pt',
+    'com-standby-over-out:es',
+    'flt-clearance-takeoff:es',
+    'flt-clearance-takeoff:pt',
+    'flt-formation-wingman:es',
+    'flt-formation-wingman:pt',
+    'flt-go-around:pt',
+    'flt-nvg:es',
+    'flt-sortie:pt',
+    'mnt-airframe-corrosion:es',
+    'mnt-airframe-corrosion:pt',
+  ]);
+  const ptSortie = getCombinedMilitaryEntries('pt').find((e) => e.id === 'flt-sortie');
+  assert.match(ptSortie?.needsReview ?? '', /surtida/);
+  assert.equal(getCombinedMilitaryEntries('es').find((e) => e.id === 'flt-sortie')?.needsReview, undefined);
+});
