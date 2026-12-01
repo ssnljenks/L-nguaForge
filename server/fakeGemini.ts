@@ -45,6 +45,7 @@ export const FIXTURE_BY_CALL: Readonly<Record<string, string>> = {
   'Could not grade the gist summary right now.': 'brief-gist.json',
   'Brief analysis failed.': 'brief-analysis.json',
   'Could not write DLPT practice questions for this passage.': 'dlpt-questions.json',
+  'Could not check the DLPT practice questions.': 'dlpt-verify.json',
 };
 
 interface Fixture {

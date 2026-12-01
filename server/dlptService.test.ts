@@ -7,6 +7,7 @@ import {jsonErrorHandler} from './app.ts';
 import {ArticleFetcher} from './articleFetch.ts';
 import {BriefService, type StoredBriefItem} from './briefService.ts';
 import {DlptService, NO_VALID_QUESTIONS_MESSAGE, PASSAGE_TOO_SHORT_MESSAGE} from './dlptService.ts';
+import {DLPT_VERIFY_EMPTY_MESSAGE} from './dlptQuality.ts';
 import type {GenerateStructured, StructuredPromptRequest} from './gemini.ts';
 import {registerDlptRoutes} from './routes/dlpt.ts';
 import {createRoleplayTokenSealer} from './roleplayToken.ts';
@@ -43,6 +44,9 @@ function item(over: Partial<StoredBriefItem>): StoredBriefItem {
 /** A model that writes valid items quoting the passage, plus one bad item and an invented passage. */
 function questionModel(prompts: StructuredPromptRequest[] = []): GenerateStructured {
   return async (req) => {
+    if (req.emptyMessage === DLPT_VERIFY_EMPTY_MESSAGE) {
+      return {answers: [1, 2, 3, 4, 5].map((question) => ({question, answer: 'A', alsoDefensible: []}))};
+    }
     prompts.push(req);
     const block = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n([\s\S]*?)\n<<<END SOURCE_PASSAGE/.exec(req.contents)?.[1] ?? '';
     const quote = block.split(/\s+/).slice(0, 8).join(' ');

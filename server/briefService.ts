@@ -227,7 +227,7 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
 };
 
-function normalizeForSourceMatch(text: string): string {
+export function normalizeForSourceMatch(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

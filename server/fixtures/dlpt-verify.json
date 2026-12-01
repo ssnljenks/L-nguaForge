@@ -1,0 +1,48 @@
+{
+  "responses": [
+    {
+      "answers": [
+        {
+          "question": 1,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 2,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 3,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 4,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 5,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 6,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 7,
+          "answer": "A",
+          "alsoDefensible": []
+        },
+        {
+          "question": 8,
+          "answer": "A",
+          "alsoDefensible": []
+        }
+      ]
+    }
+  ]
+}

@@ -3,13 +3,21 @@ import type {
   BriefDrillQuestion,
   DlptPassagePayload,
   DlptPracticeLevel,
+  DlptQuestionType,
   DlptSkill,
   TargetLanguage,
 } from '../src/types.ts';
 import {countWords, excerptForLevel} from '../src/utils/dlptPassage.ts';
 import {questionsForLevel} from '../src/utils/dlptSession.ts';
 import {MODELS} from './config.ts';
-import {type BriefService, type StoredBriefItem, validateDlptQuestions} from './briefService.ts';
+import {
+  type BriefService,
+  normalizeForSourceMatch,
+  type StoredBriefItem,
+  validateDlptQuestions,
+} from './briefService.ts';
+import {pickDiverse, QUESTION_TYPES_BY_LEVEL, qualityProblem, verifyAnswers} from './dlptQuality.ts';
+import {log} from './logger.ts';
 import {UserFacingError} from './errors.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {createUntrustedFence} from './untrustedContent.ts';
@@ -35,30 +43,49 @@ export interface DlptQuestionRequest {
   count: number;
 }
 
-/** Writes DLPT-style questions about a real passage and keeps only the ones that pass validation. */
+const TYPE_GUIDE: Record<DlptQuestionType, string> = {
+  main_idea: '"main_idea": the main point or purpose of the whole passage',
+  detail: '"detail": a fact the passage states (who, what, when, where, how many)',
+  inference: '"inference": something the passage clearly implies but does not state',
+  vocabulary_in_context:
+    '"vocabulary_in_context": the meaning of a specific word or phrase as used here; quote the exact target-language word or phrase in the question, e.g. In the passage, "medida" most nearly means',
+  speaker_attitude: '"speaker_attitude": the author\'s or speaker\'s tone, attitude or purpose',
+};
+
+/**
+ * Writes DLPT-style questions about a real passage and keeps only those that pass every check: schema and source
+ * grounding (validateDlptQuestions), item quality (qualityProblem) and an independent answer check (verifyAnswers).
+ */
 export async function generateDlptQuestions(
   req: DlptQuestionRequest,
   generate: GenerateStructured
 ): Promise<BriefDrillQuestion[]> {
   const fence = createUntrustedFence();
   const skillLabel = req.skill === 'listening' ? 'Listening' : 'Reading';
-  const prompt = `You write practice items in the style of the Defense Language Proficiency Test (DLPT5) ${skillLabel} Comprehension test, in English, about a ${LANGUAGE_NAMES[req.language]} passage at ILR level ${req.level}. These are practice items, not real test items.
+  const types = QUESTION_TYPES_BY_LEVEL[req.level];
+  const asked = req.count + 2;
+  const prompt = `You write practice items in the style of the Defense Language Proficiency Test (DLPT5) ${skillLabel} Comprehension test, in English, about a ${LANGUAGE_NAMES[req.language]} passage at ILR level ${req.level}. These are practice items, not real DLPT items.
 
 ${fence.notice}
 
 ORIENTATION (English, shown before the passage):
 ${fence.wrap('ORIENTATION', req.orientationLine)}
 
-SOURCE PASSAGE (${LANGUAGE_NAMES[req.language]}, real news text):
+SOURCE PASSAGE (${LANGUAGE_NAMES[req.language]}, real news text${req.skill === 'listening' ? ', heard twice, not read' : ''}):
 ${fence.wrap('SOURCE_PASSAGE', req.passageText)}
 
-Write ${req.count + 1} questions. Each has exactly 4 English choices, exactly one correct.
-- questionType: one of "main_idea", "detail", "inference", "vocabulary_in_context", "speaker_attitude" (the author's or speaker's tone or purpose).
-- correctIndex: 0 to 3.
+Write ${asked} questions. Use different question types across the set, chosen from these (level ${req.level}):
+${types.map((t) => `- ${TYPE_GUIDE[t]}`).join('\n')}
+
+Each question:
+- Is in English, as a complete question or an incomplete statement (e.g. "According to the passage, the new rule is meant to").
+- Has exactly 4 English choices of similar length and style, exactly ONE of them correct.
+- Wrong choices are plausible to a learner who half-understood: they reuse people, places or numbers from the passage but get them wrong, state something true that does not answer the question, or go beyond what the passage supports. Never use "all of the above", "none of the above" or "both".
+- The correct answer must be supported by the passage itself, never by outside knowledge.
 - sourceQuote: 5 to 20 words copied exactly from the SOURCE PASSAGE that prove the answer.
-- For every choice: "text", a "justification" in English (why it is right, or why it is wrong), and "trapType": "none" for the correct choice; for each wrong choice one of "mentioned_not_answer", "not_in_passage", "true_not_answer", "wrong_detail", "over_inference".
-- targetVocabulary: 1 to 3 terms copied from the passage with English glosses.
-The answer must come from the passage, never from outside knowledge.`;
+- correctIndex: 0 to 3 (vary its position across questions).
+- For every choice: "text"; a "justification" in plain English (one or two sentences on why it is right, or why it is wrong, pointing to the passage); "trapType": "none" for the correct choice, and for each wrong choice one of "mentioned_not_answer", "not_in_passage", "true_not_answer", "wrong_detail", "over_inference".
+- targetVocabulary: 1 to 3 words or short phrases copied exactly from the passage that a learner needs for this question, with English glosses.`;
 
   const response = await generate({
     model: MODELS.standard,
@@ -68,7 +95,36 @@ The answer must come from the passage, never from outside knowledge.`;
     emptyMessage: DLPT_QUESTIONS_EMPTY_MESSAGE,
     budget: BUDGETS.standard,
   });
-  return validateDlptQuestions(response.questions, req.passageText, req.count, req.itemId).validQuestions;
+  // Validate everything returned (capped), so a later good item can replace an earlier bad one.
+  const valid = validateDlptQuestions(response.questions, req.passageText, asked + 4, req.itemId);
+  const passageNorm = normalizeForSourceMatch(req.passageText);
+  const seenStems = new Set<string>();
+  const reasons: string[] = [...valid.rejectionReasons];
+  const good = valid.validQuestions
+    .map((q) => ({
+      ...q,
+      // Only vocabulary that really occurs in the passage goes to the learner's Vocab.
+      targetVocabulary: (q.targetVocabulary ?? []).filter((v) => passageNorm.includes(normalizeForSourceMatch(v.term))),
+    }))
+    .filter((q) => {
+      const stemKey = normalizeForSourceMatch(q.questionEnglish || q.question);
+      const problem = seenStems.has(stemKey) ? 'duplicate question' : qualityProblem(q, req.passageText, req.level);
+      seenStems.add(stemKey);
+      if (problem) reasons.push(problem);
+      return !problem;
+    });
+  const checked = await verifyAnswers(good, req.passageText, generate);
+  const kept = pickDiverse(checked.kept, req.count);
+  log.info('dlpt_questions', {
+    asked,
+    returned: Array.isArray(response.questions) ? response.questions.length : 0,
+    passedChecks: good.length,
+    passedAnswerCheck: checked.kept.length,
+    answerCheckRan: checked.verified,
+    kept: kept.length,
+    rejected: reasons.length,
+  });
+  return kept;
 }
 
 export const QUESTIONS_SCHEMA = {

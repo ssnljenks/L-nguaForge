@@ -105,7 +105,7 @@
           ]
         },
         {
-          "questionEnglish": "In the passage, the key term most nearly means",
+          "questionEnglish": "In the passage, \"{{word:SOURCE_PASSAGE}}\" most nearly means",
           "questionType": "vocabulary_in_context",
           "correctIndex": 0,
           "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
