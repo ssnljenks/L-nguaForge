@@ -27,7 +27,7 @@ import {
   type AppBackupData,
   type AppBackupSummary,
 } from '../utils/appBackup';
-import type {BrowserNotificationPermissionState} from '../utils/browserNotifications';
+import type {BrowserNotificationPermissionState, NotificationSupport} from '../utils/browserNotifications';
 import type {VocabOverdueSummary, VocabReminderPrefs} from '../utils/vocabReminders';
 import {DATA_SAFETY_SHORT_NOTICE} from '../utils/classificationGuard';
 import {
@@ -64,6 +64,7 @@ interface SettingsModalProps {
   reminderPrefs?: VocabReminderPrefs;
   overdueSummary?: VocabOverdueSummary;
   browserNotificationPermission?: BrowserNotificationPermissionState;
+  notificationSupport?: NotificationSupport;
   isReminderSnoozed?: boolean;
   onToggleInAppReminder?: () => void;
   onToggleBrowserNotifications?: () => void;
@@ -90,6 +91,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   reminderPrefs,
   overdueSummary,
   browserNotificationPermission = 'unsupported',
+  notificationSupport = 'unsupported',
   isReminderSnoozed = false,
   onToggleInAppReminder,
   onToggleBrowserNotifications,
@@ -432,26 +434,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <span className="flex items-center gap-2 text-xs font-medium">
                 <Bell className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
-                <span>Browser desktop alerts</span>
+                <span>Phone &amp; browser notifications</span>
               </span>
               <span className="font-mono text-xs text-[#CBD5E1]">
-                {browserNotificationPermission === 'unsupported'
-                  ? 'Unavailable'
-                  : browserNotificationPermission === 'denied'
-                    ? 'Blocked'
-                    : reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
-                      ? 'Enabled'
-                      : 'Off'}
+                {notificationSupport === 'ios_install_required'
+                  ? 'Home-screen app only'
+                  : browserNotificationPermission === 'unsupported'
+                    ? 'Unavailable'
+                    : browserNotificationPermission === 'denied'
+                      ? 'Blocked'
+                      : reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
+                        ? 'Enabled'
+                        : 'Off'}
               </span>
             </button>
           </div>
 
-          {browserNotificationPermission === 'denied' && (
-            <p className="text-xs text-[#F87171]">
-              Browser notifications are blocked for this site. Enable notifications in your browser&apos;s site settings
-              to receive desktop alerts; the in-app toast continues working normally.
-            </p>
-          )}
+          <p data-testid="settings-notification-help" className="text-xs text-[#94A3B8] leading-relaxed">
+            {notificationSupport === 'ios_install_required'
+              ? 'On iPhone and iPad, notifications only work from the home-screen app (Share › Add to Home Screen, iOS 16.4 or later). Open LinguaForge from its icon, then turn this on. The in-app reminder works everywhere.'
+              : notificationSupport === 'unsupported'
+                ? "This browser can't show notifications (on iPhone, iOS 16.4 or later is needed). The in-app reminder still works."
+                : browserNotificationPermission === 'denied'
+                  ? "Notifications are blocked for this site. Allow them in your browser's or phone's site settings; the in-app reminder still works."
+                  : 'Reminders arrive while LinguaForge is open or running in the background. A fully closed app can’t send them; the in-app reminder shows on your next visit.'}
+          </p>
 
           {isReminderSnoozed && onClearReminderSnooze && (
             <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">

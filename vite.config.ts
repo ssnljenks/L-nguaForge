@@ -57,6 +57,8 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Review-reminder taps (see src/utils/browserNotifications.ts).
+          importScripts: ['sw-notifications.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
           runtimeCaching: [
             {
