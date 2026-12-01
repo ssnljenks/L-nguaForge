@@ -169,9 +169,14 @@ export function decodeHtmlEntities(text: string): string {
   );
 }
 
-/** Plain text from an HTML fragment: tags removed first, then entities decoded once. */
+/** Plain text from an HTML fragment: non-prose blocks and tags removed first, then entities decoded once. */
 export function htmlToText(html: string): string {
-  return decodeHtmlEntities(html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]*>/g, ' '))
+  return decodeHtmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|figure|figcaption|aside)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ')
+  )
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -270,12 +275,15 @@ export function parseFeedXml(xml: string, mediaType: BriefMediaType): RawFeedIte
     if (!title || !link) continue;
     const audioUrl = audioUrlOf(item);
     if (mediaType === 'audio' && !audioUrl) continue;
-    const rawDescription = textOf(item.description) || textOf(item.summary) || textOf(item.content);
+    const candidates = [item['content:encoded'], item.content, item.description, item.summary]
+      .map((field) => htmlToText(textOf(field)))
+      .filter(Boolean);
+    const cleanestText = candidates.reduce((best, next) => (next.length > best.length ? next : best), '');
     const pubDate = [item.pubDate, item.published, item.updated, item['dc:date']].map(textOf).find(Boolean);
     results.push({
       title,
       link,
-      description: capWords(htmlToText(rawDescription), 500),
+      description: capWords(cleanestText, 500),
       pubDate: pubDate || undefined,
       audioUrl: audioUrl || (mediaType === 'audio' ? link : undefined),
       durationSeconds: parseDurationSeconds(textOf(item['itunes:duration'])),

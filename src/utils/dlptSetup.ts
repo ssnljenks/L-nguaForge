@@ -87,12 +87,42 @@ export function describeLength(length: DlptSetLength, language: TargetLanguage, 
 export const DLPT_MODE_INFO: Record<DlptDrillMode, {label: string; detail: string}> = {
   practice: {
     label: 'Practice',
-    detail: 'Feedback and a short explanation after each question. Replay the audio as often as you like.',
+    detail: 'Feedback and a short explanation after each question.',
   },
   test: {
     label: 'Test-like',
     detail: 'Follows the DLPT rules for your language. Feedback at the end.',
   },
 };
+
+export function describeSkill(skill: DlptSkill, language: TargetLanguage): string {
+  if (language === 'es') {
+    return skill === 'listening'
+      ? 'Spanish DLPT5-CA Listening: spoken passages up to ~2.5 min, up to 3 questions each, 3-hour test (at least 30 questions).'
+      : 'Spanish DLPT5-CA Reading: written passages up to ~500 words, up to 5 questions each, 3-hour test (at least 35 questions).';
+  }
+  return skill === 'listening'
+    ? 'Portuguese DLPT5 Lower-Range Listening: spoken passages up to ~2 min, up to 2 questions each, 3-hour test (about 60 questions across ~37 passages).'
+    : 'Portuguese DLPT5 Lower-Range Reading: written passages up to ~400 words, up to 4 questions each, 3-hour test (about 60 questions across ~36 passages).';
+}
+
+export function describeMode(mode: DlptDrillMode, skill: DlptSkill, language?: TargetLanguage): string {
+  if (mode === 'practice') {
+    return skill === 'listening'
+      ? 'Feedback and a short explanation after each question. Replay the audio as often as you like.'
+      : 'Feedback and a short explanation after each question. Take as long as you need on each passage.';
+  }
+  if (language === 'es') {
+    return skill === 'listening'
+      ? 'Adaptive, each passage plays twice, no going back. Feedback at the end.'
+      : 'Adaptive, no going back, answer every question to move on. Feedback at the end.';
+  }
+  if (language === 'pt') {
+    return skill === 'listening'
+      ? 'Fixed order, each passage plays twice, end review (no audio replay). Feedback at the end.'
+      : 'Fixed order with Back, flagging, and end review. Feedback at the end.';
+  }
+  return DLPT_MODE_INFO.test.detail;
+}
 
 export const SKILL_LABELS: Record<DlptSkill, string> = {listening: 'Listening', reading: 'Reading'};

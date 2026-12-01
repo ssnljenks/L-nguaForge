@@ -13,6 +13,8 @@ import {cachedPool, findCachedPassage, savePassage} from '../../utils/dlptPassag
 export interface DlptPoolRequest {
   language: TargetLanguage;
   skill: DlptSkill;
+  level?: DlptPracticeLevel;
+  count?: number;
   topic: 'all' | BriefTopic;
   workFocus: boolean;
   userDomain?: MilitaryDomain;
@@ -43,6 +45,9 @@ export const serverPassageSource: DlptPassageSource = {
         topic: req.topic,
         workFocus: req.workFocus,
         userDomain: req.userDomain,
+        level: req.level,
+        skill: req.skill,
+        count: req.count,
       });
       return {items: res.items, practiceFallback: res.practiceFallback};
     } catch (err) {

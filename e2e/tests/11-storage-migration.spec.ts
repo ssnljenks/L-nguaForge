@@ -30,8 +30,9 @@ test.describe('storage migration', () => {
     await expect(page.locator('#settings-work-focus')).toHaveAttribute('aria-checked', 'false');
     await page.getByRole('button', {name: 'Close settings'}).click();
 
-    // Vocab: every Spanish item with its sentence (Portuguese ones are in the PT deck).
+    // Vocab: every Spanish item with its sentence lives in All Vocabulary (Portuguese ones are in the PT deck).
     await gotoTab(page, 'Vocab');
+    await page.getByTestId('vocab-tab-all').click();
     for (const item of vocab.filter((v) => v.language === 'es')) {
       await expect(page.getByRole('main')).toContainText(item.term);
       await expect(page.getByRole('main')).toContainText(item.contextSentence);
@@ -54,6 +55,7 @@ test.describe('storage migration', () => {
     await page.reload();
     await expect(page.getByRole('button', {name: 'I Understand — Continue'})).toHaveCount(0);
     await gotoTab(page, 'Vocab');
+    await page.getByTestId('vocab-tab-all').click();
     await expect(page.getByRole('main')).toContainText(vocab[0].term);
   });
 });

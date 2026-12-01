@@ -64,3 +64,15 @@ test('Practice: instant feedback, unlimited replays, free navigation, in both la
     }
   }
 });
+
+test('Reading rules never mention audio or replay; Listening rules describe spoken passages', () => {
+  for (const language of ['es', 'pt'] as const) {
+    for (const mode of ['practice', 'test'] as const) {
+      const readingText = getDlptTabRules(language, 'reading', mode).notes.join(' ');
+      const listeningText = getDlptTabRules(language, 'listening', mode).notes.join(' ');
+      assert.ok(!/audio|replay|spoken/i.test(readingText), `unexpected audio wording in reading notes: ${readingText}`);
+      assert.match(readingText, /Written passages/i);
+      assert.match(listeningText, /Spoken passages/i);
+    }
+  }
+});

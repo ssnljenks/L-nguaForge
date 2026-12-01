@@ -26,7 +26,22 @@ export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: Brie
       const domainParam = sanitizeString(req.query.userDomain, 40);
       const userDomain: MilitaryDomain | undefined =
         workFilter && isMilitaryDomain(domainParam) ? domainParam : undefined;
-      const {items, practiceFallback} = briefs.getDlptPool({language, topic, workFilter, userDomain});
+      const levelParam = sanitizeString(req.query.level, 8);
+      const level = isDlptPracticeLevel(levelParam) ? levelParam : undefined;
+      const skillParam = sanitizeString(req.query.skill, 16);
+      const skill: DlptSkill | undefined =
+        skillParam === 'listening' ? 'listening' : skillParam === 'reading' ? 'reading' : undefined;
+      const rawCount = Number(req.query.count);
+      const targetCount = Number.isInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 40) : undefined;
+      const {items, practiceFallback} = await dlpt.preparePool({
+        language,
+        topic,
+        workFilter,
+        userDomain,
+        level,
+        skill,
+        targetCount,
+      });
       const body: DlptPoolResponse = {
         items: items.map((item) => briefs.toDlptPoolItem(item)),
         lastRefreshedAt: briefs.getLastRefreshedAt(),

@@ -15,6 +15,8 @@ test('Settings: load sample data, which never counts toward the ILR profile, the
   // Sample words show in Vocab; the sample session is listed in Test prep.
   await gotoTab(page, 'Vocab');
   await expect(page.getByRole('main')).not.toContainText('0 saved');
+  await expect(page.getByRole('main')).toContainText('en la medida en que');
+  await page.getByTestId('vocab-tab-all').click();
   await expect(page.getByRole('main')).toContainText('no obstante');
   await gotoTab(page, 'Test prep');
   await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('1 debrief available');

@@ -84,9 +84,9 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
       notes: [
         'Practice mode: you see right or wrong and a short explanation after each question, with the evidence from the passage.',
         listening
-          ? 'Replay the audio as often as you like. The text appears after you answer.'
-          : 'Take as long as you need on each passage.',
-        `Up to ${maxQuestionsPerPassage} questions per passage, 4 choices each, as on the ${isEs ? 'Spanish DLPT5-CA' : 'Portuguese Lower-Range'} test.`,
+          ? `Spoken passages up to ~${isEs ? '2.5' : '2'} min. Replay the audio as often as you like. The text appears after you answer.`
+          : `Written passages up to ~${base.maxPassageWords} words. Read at your own pace; the passage stays visible while you answer.`,
+        `Up to ${maxQuestionsPerPassage} questions per passage, 4 choices each, as on the ${isEs ? 'Spanish DLPT5-CA' : 'Portuguese Lower-Range'} ${listening ? 'listening' : 'reading'} test.`,
       ],
     };
   }
@@ -109,10 +109,11 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
       notes: [
         'Adaptive: you start at the level you picked, and each passage gets harder or easier depending on your answers.',
         'No skipping, no going back, no review at the end. Next appears only when every question on the passage is answered.',
+        listening
+          ? 'Each passage plays twice, with a short tone before the second play. No replays after that. You can answer while it plays; Next appears when it ends.'
+          : 'Written passages up to ~500 words. Read at your own pace (no dictionaries); full test is at least 35 questions in 3 hours.',
         ...(listening
-          ? [
-              'Each passage plays twice, with a short tone before the second play. No replays after that. You can answer while it plays; Next appears when it ends.',
-            ]
+          ? ['Spoken passages up to ~2.5 min (no transcripts or dictionaries); full test is at least 30 questions in 3 hours.']
           : []),
         `Up to ${maxQuestionsPerPassage} questions per passage. Your score is the number correct, so answer everything.`,
       ],
@@ -140,7 +141,10 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
       'Fixed order. Tick "Mark this passage for later" to come back to it.',
       listening
         ? 'Each passage plays twice, with a short tone before the second play. You can answer while it plays; Next appears when it ends. You can go back only from the review screen at the end, and the audio does not play again.'
-        : 'Use Back and Next to move between passages.',
+        : 'Use Back and Next to move between passages. Written passages up to ~400 words; full test is about 60 questions across ~36 passages in 3 hours.',
+      ...(listening
+        ? ['Spoken passages up to ~2 min (no transcripts); full test is about 60 questions across ~37 passages in 3 hours.']
+        : []),
       'At the end, a review screen lets you jump to any passage, answer blanks and change answers before you submit.',
       `Up to ${maxQuestionsPerPassage} questions per passage. There is no penalty for guessing, so answer every question.`,
     ],

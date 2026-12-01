@@ -8,9 +8,14 @@ import {useSpeechRecognition} from '../../hooks/useSpeech';
 
 interface RecallCardProps {
   card: VocabItem;
-  /** 1-based position in the deck, for display. */
+  /** 1-based position in the deck, or remaining count in due-only mode. */
   position: number;
   deckSize: number;
+  sessionKind?: 'due' | 'custom';
+  customLabel?: string;
+  /** When false in Custom Study, ratings advance the practice set without mutating FSRS due dates. */
+  updateFsrs?: boolean;
+  onExitCustom?: () => void;
   onGradeFsrs?: (rating: VocabFsrsRating) => void;
   onGrade: (mastery: VocabItem['mastery']) => void;
   onSpeak: (text: string, lang: string) => void;
@@ -26,7 +31,17 @@ function stripNotes(term: string): string {
  * spoken), then use it in a sentence for AI coaching, then self-rate mastery. The parent remounts
  * this component for each card, which resets all per-card state.
  */
-export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize, onGradeFsrs, onGrade, onSpeak}) => {
+export const RecallCard: React.FC<RecallCardProps> = ({
+  card,
+  deckSize,
+  sessionKind = 'due',
+  customLabel,
+  updateFsrs = true,
+  onExitCustom,
+  onGradeFsrs,
+  onGrade,
+  onSpeak,
+}) => {
   const [recallGuess, setRecallGuess] = useState('');
   const [revealed, setRevealed] = useState(false);
   const [recallMatchScore, setRecallMatchScore] = useState<number | null>(null);
@@ -104,18 +119,44 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
   return (
     <div className="max-w-3xl mx-auto rounded-xl border border-[#23303E] bg-[#111922] p-5 sm:p-7 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
-        <span>
-          FSRS Active Recall · Card{' '}
-          <span className="font-mono text-[#F8FAFC] tabular-nums">
-            {position}/{deckSize}
-          </span>
-          <span className="mx-1.5" aria-hidden="true">
-            ·
-          </span>
-          <span className="text-[#F3C669]">{dueSummary}</span>
+        <span data-testid="recall-queue-meta">
+          {sessionKind === 'custom' ? (
+            <>
+              Custom Study{customLabel ? ` · ${customLabel}` : ''} ·{' '}
+              <span className="font-mono text-[#F8FAFC] tabular-nums">{deckSize} left</span>
+              <span className="mx-1.5" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[#CBD5E1]">
+                {updateFsrs ? 'Updating FSRS schedule' : 'Practice only (schedule unchanged)'}
+              </span>
+            </>
+          ) : (
+            <>
+              Due Queue ·{' '}
+              <span className="font-mono text-[#F8FAFC] tabular-nums">
+                {deckSize} {deckSize === 1 ? 'due card left' : 'due cards left'}
+              </span>
+              <span className="mx-1.5" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[#F3C669]">{dueSummary}</span>
+            </>
+          )}
         </span>
-        <span>
-          Target: <strong className="text-[#E6EDF3]">{LANGUAGE_LABELS[card.language]}</strong> · {card.category}
+        <span className="flex items-center gap-3">
+          <span>
+            Target: <strong className="text-[#E6EDF3]">{LANGUAGE_LABELS[card.language]}</strong> · {card.category}
+          </span>
+          {sessionKind === 'custom' && onExitCustom && (
+            <button
+              type="button"
+              onClick={onExitCustom}
+              className="text-xs font-medium text-[#F3C669] hover:text-white underline underline-offset-2 whitespace-nowrap"
+            >
+              Exit Custom Study
+            </button>
+          )}
         </span>
       </div>
 
@@ -280,7 +321,11 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
           {/* FSRS Self-Rating & Next Card */}
           <div className="space-y-2.5 pt-4 border-t border-[#23303E]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-[#94A3B8]">Rate recall (FSRS schedule):</span>
+              <span className="text-xs text-[#94A3B8]">
+                {sessionKind === 'custom' && !updateFsrs
+                  ? 'Rate recall (practice only — schedule unchanged):'
+                  : 'Rate recall (FSRS schedule):'}
+              </span>
               <span className="font-mono text-[11px] text-[#7D8FA3] tabular-nums">
                 {card.reviewCount} {card.reviewCount === 1 ? 'review' : 'reviews'}
               </span>
@@ -292,7 +337,9 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
                 className="flex flex-col items-center justify-center px-3 py-2 min-h-[48px] rounded-lg border border-red-500/35 bg-red-950/20 text-xs font-semibold text-red-300 hover:bg-red-950/40 transition-colors"
               >
                 <span>Again</span>
-                <span className="font-mono text-[11px] text-red-300/80 tabular-nums">{fsrsPreviews.again}</span>
+                <span className="font-mono text-[11px] text-red-300/80 tabular-nums">
+                  {sessionKind === 'custom' && !updateFsrs ? 'Repeat in set' : fsrsPreviews.again}
+                </span>
               </button>
               <button
                 type="button"
@@ -300,7 +347,9 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
                 className="flex flex-col items-center justify-center px-3 py-2 min-h-[48px] rounded-lg border border-amber-500/35 bg-amber-950/20 text-xs font-semibold text-amber-300 hover:bg-amber-950/40 transition-colors"
               >
                 <span>Hard</span>
-                <span className="font-mono text-[11px] text-amber-300/80 tabular-nums">{fsrsPreviews.hard}</span>
+                <span className="font-mono text-[11px] text-amber-300/80 tabular-nums">
+                  {sessionKind === 'custom' && !updateFsrs ? 'Done in set' : fsrsPreviews.hard}
+                </span>
               </button>
               <button
                 type="button"
@@ -308,7 +357,9 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
                 className="flex flex-col items-center justify-center px-3 py-2 min-h-[48px] rounded-lg border border-sky-500/35 bg-sky-950/20 text-xs font-semibold text-[#7DD3FC] hover:bg-sky-950/40 transition-colors"
               >
                 <span>Good</span>
-                <span className="font-mono text-[11px] text-[#7DD3FC]/80 tabular-nums">{fsrsPreviews.good}</span>
+                <span className="font-mono text-[11px] text-[#7DD3FC]/80 tabular-nums">
+                  {sessionKind === 'custom' && !updateFsrs ? 'Done in set' : fsrsPreviews.good}
+                </span>
               </button>
               <button
                 type="button"
@@ -319,7 +370,9 @@ export const RecallCard: React.FC<RecallCardProps> = ({card, position, deckSize,
                   <Check className="w-3.5 h-3.5" />
                   Easy
                 </span>
-                <span className="font-mono text-[11px] text-emerald-300/80 tabular-nums">{fsrsPreviews.easy}</span>
+                <span className="font-mono text-[11px] text-emerald-300/80 tabular-nums">
+                  {sessionKind === 'custom' && !updateFsrs ? 'Done in set' : fsrsPreviews.easy}
+                </span>
               </button>
             </div>
           </div>

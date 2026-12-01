@@ -7,7 +7,7 @@ import {VALID_VOCAB_CATEGORIES} from './ilrLogic';
  * showing in "All Categories", whatever their category.
  */
 
-export type VocabMode = 'browse' | 'recall' | 'glossary';
+export type VocabMode = 'due' | 'browse' | 'recall' | 'glossary';
 export type VocabCategoryFilter = 'all' | VocabCategory;
 
 /** Categories that only get a filter chip while Work focus is on. */

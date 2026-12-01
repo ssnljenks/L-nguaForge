@@ -212,14 +212,14 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [activeTab, testPrepView]);
 
-  const navigateToTab = (tab: ModuleTab, nextTestPrepView?: TestPrepView, nextVocabMode: VocabMode = 'browse') => {
+  const navigateToTab = (tab: ModuleTab, nextTestPrepView?: TestPrepView, nextVocabMode: VocabMode = 'due') => {
     if (tab === 'test_prep') {
       setTestPrepView(nextTestPrepView ?? 'opi');
     }
     if (tab === 'vocab') {
       setVocabInitialMode(nextVocabMode);
     } else {
-      setVocabInitialMode('browse');
+      setVocabInitialMode('due');
     }
     setActiveTab(tab);
     scrollViewportToTop();
@@ -298,7 +298,7 @@ export default function App() {
   const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
   const [dismissedToastByLang, setDismissedToastByLang] = useState<Partial<Record<TargetLanguage, boolean>>>({});
   const [browserPermission, setBrowserPermission] = useState(() => getBrowserNotificationPermission());
-  const [vocabInitialMode, setVocabInitialMode] = useState<VocabMode>('browse');
+  const [vocabInitialMode, setVocabInitialMode] = useState<VocabMode>('due');
   const [selectedSessionId, setSelectedSessionId] = useState<string>(() => sessions[0]?.id ?? '');
   const [activeBriefStory, setActiveBriefStory] = useState<BriefItem | null>(null);
   const [requestedRoleplayLevel, setRequestedRoleplayLevel] = useState<RoleplayLevelRequest | null>(null);

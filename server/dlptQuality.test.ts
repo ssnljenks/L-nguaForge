@@ -105,9 +105,13 @@ test('the final set covers as many question types as possible, in passage order'
 
 test('the answer check keeps only items whose key a second model picks with no other defensible choice', async () => {
   const qs = [q({id: 'ok'}), q({id: 'wrong-key'}), q({id: 'two-answers'}), q({id: 'unanswered'})];
-  const calls: string[] = [];
+  const calls: {emptyMessage: string; bestEffort?: boolean; attemptTimeoutMs: number}[] = [];
   const generate: GenerateStructured = async (req) => {
-    calls.push(req.emptyMessage);
+    calls.push({
+      emptyMessage: req.emptyMessage,
+      bestEffort: req.bestEffort,
+      attemptTimeoutMs: req.budget.attemptTimeoutMs,
+    });
     return {
       answers: [
         {question: 1, answer: 'A', alsoDefensible: []},
@@ -122,7 +126,8 @@ test('the answer check keeps only items whose key a second model picks with no o
     ['ok']
   );
   assert.equal(res.verified, true);
-  assert.deepEqual(calls, [DLPT_VERIFY_EMPTY_MESSAGE]);
+  assert.equal(typeof res.durationMs, 'number');
+  assert.deepEqual(calls, [{emptyMessage: DLPT_VERIFY_EMPTY_MESSAGE, bestEffort: true, attemptTimeoutMs: 9_000}]);
 
   // An outage of the check keeps the items that passed the other checks, and says so.
   const down = await verifyAnswers(qs, PASSAGE, async () => {
@@ -130,4 +135,5 @@ test('the answer check keeps only items whose key a second model picks with no o
   });
   assert.equal(down.verified, false);
   assert.equal(down.kept.length, 4);
+  assert.equal(typeof down.durationMs, 'number');
 });

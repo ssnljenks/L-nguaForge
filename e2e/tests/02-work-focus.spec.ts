@@ -31,19 +31,22 @@ async function expectTestPrepHasNoDomainContent(page: Page) {
 // Seed item in the Operational/Military Terms category (src/data/seedData.ts).
 const SAVED_MILITARY_TERM = 'conciencia del dominio marítimo';
 
-/** Vocab with Work focus off: no Military Dict view, no military category chip, saved military items still listed. */
+/** Vocab with Work focus off: no Military Dict view, no military category chip, saved military items still listed in All Vocabulary. */
 async function expectVocabWorkContentHidden(page: Page) {
   await gotoTab(page, 'Vocab');
   const main = page.getByRole('main');
-  await expect(main).toContainText('no obstante');
+  await expect(main).toContainText('en la medida en que');
   await expect(page.getByRole('tab', {name: /Military Dict/})).toHaveCount(0);
-  await expect(page.getByRole('tab', {name: /Library/})).toBeVisible();
-  await expect(page.getByRole('tab', {name: /Recall/})).toBeVisible();
+  await expect(page.getByTestId('vocab-tab-due')).toBeVisible();
+  await expect(page.getByTestId('vocab-tab-all')).toBeVisible();
+  await expect(page.getByTestId('vocab-tab-recall')).toBeVisible();
   const categories = page.getByRole('group', {name: 'Filter by category'});
   await expect(categories.getByRole('button', {name: 'Operational/Military Terms'})).toHaveCount(0);
   await expect(categories.getByRole('button', {name: 'All Categories'})).toHaveAttribute('aria-pressed', 'true');
   await expect(categories.getByRole('button', {name: 'Regional Idioms'})).toBeVisible();
-  // Nothing saved is hidden: the military item is in the normal list.
+  // Nothing saved is hidden: switch to All Vocabulary to confirm scheduled items (including military) are in the repository.
+  await page.getByTestId('vocab-tab-all').click();
+  await expect(main).toContainText('no obstante');
   await expect(main).toContainText(SAVED_MILITARY_TERM);
 }
 
@@ -51,6 +54,7 @@ async function expectVocabWorkContentHidden(page: Page) {
 async function expectVocabWorkContentShown(page: Page) {
   await gotoTab(page, 'Vocab');
   await expect(page.getByRole('tab', {name: /Military Dict/})).toBeVisible();
+  await page.getByTestId('vocab-tab-all').click();
   const chip = page
     .getByRole('group', {name: 'Filter by category'})
     .getByRole('button', {name: 'Operational/Military Terms'});
@@ -115,14 +119,14 @@ test('Work focus switched off while the Military Dict or its filter is open fall
 
   await setWorkFocus(page, false);
   await expect(page.getByRole('tab', {name: /Military Dict/})).toHaveCount(0);
-  await expect(page.getByRole('tab', {name: /Library/})).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('vocab-tab-all')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('main')).toContainText(SAVED_MILITARY_TERM);
 
   // The same for the category filter. (Turning Work focus back on returns to the Military Dict, where the
-  // selection was left, so go back to the library first.)
+  // selection was left, so go back to All Vocabulary first.)
   await setWorkFocus(page, true);
   await expect(page.getByRole('tab', {name: /Military Dict/})).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', {name: /Library/}).click();
+  await page.getByTestId('vocab-tab-all').click();
   await page
     .getByRole('group', {name: 'Filter by category'})
     .getByRole('button', {name: 'Operational/Military Terms'})

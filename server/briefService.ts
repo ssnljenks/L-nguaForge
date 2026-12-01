@@ -11,6 +11,7 @@ import {
   MIN_DRILL_PASSAGE_WORDS,
   SEED_BRIEF_ITEMS,
 } from '../src/utils/briefLogic.ts';
+import {excerptForLevel} from '../src/utils/dlptPassage.ts';
 import {getMaxQuestionsForPassage, CHOICE_LETTERS, isDlptQuestionType, isDlptTrapType} from '../src/utils/dlptRules.ts';
 import {isGistMainPointRating} from '../src/utils/gistLogic.ts';
 import type {
@@ -22,7 +23,9 @@ import type {
   BriefTopic,
   DlptChoiceDetail,
   DlptPoolItem,
+  DlptPracticeLevel,
   DlptQuestionType,
+  DlptSkill,
   DlptTrapType,
   GistFinding,
   GistGradeResult,
@@ -570,15 +573,18 @@ export class BriefService {
   }
 
   /**
-   * DLPT tab pool: real RSS text items whose text (or on-demand article) can make a passage. The labelled practice
-   * passages are served only when no real passage exists for the language (feeds unreachable or not yet fetched).
+   * DLPT tab pool: real RSS text items whose text (or on-demand article) can make a passage at the requested level
+   * and skill. Ready-now items (whose RSS text already meets the level's length rule) come first so the set does not
+   * stall on short snippets. Labelled practice passages are served only when no usable real passage exists.
    */
   public getDlptPool(options: {
     language: TargetLanguage;
     topic?: BriefTopic | 'all';
     workFilter?: boolean;
     userDomain?: MilitaryDomain;
-  }): {items: StoredBriefItem[]; practiceFallback: boolean} {
+    level?: DlptPracticeLevel;
+    skill?: DlptSkill;
+  }): {items: StoredBriefItem[]; practiceFallback: boolean; droppedTooShortCount: number} {
     const filtered = filterBriefItems(Array.from(this.cache.values()), {
       language: options.language,
       mediaType: 'text',
@@ -586,14 +592,42 @@ export class BriefService {
       workFilter: options.workFilter,
       userDomain: options.userDomain,
     }) as StoredBriefItem[];
-    const real = filtered.filter(
+
+    const skill: DlptSkill = options.skill ?? 'reading';
+    const rawTextOf = (item: StoredBriefItem) => item.rawContent || item.studyExcerpt || '';
+    const isUsableNow = (item: StoredBriefItem): boolean => {
+      const text = rawTextOf(item);
+      if (options.level) {
+        return excerptForLevel(text, options.level, skill, item.language) !== null;
+      }
+      return countWords(text) >= DLPT_MIN_SOURCE_WORDS;
+    };
+
+    const allReal = filtered.filter((item) => item.sourceKind !== 'practice');
+    const readyReal: StoredBriefItem[] = [];
+    const fetchableReal: StoredBriefItem[] = [];
+    let droppedTooShortCount = 0;
+
+    for (const item of allReal) {
+      if (isUsableNow(item)) {
+        readyReal.push(item);
+      } else if (item.articleFetchAllowed) {
+        fetchableReal.push(item);
+      } else {
+        droppedTooShortCount += 1;
+      }
+    }
+
+    const real = [...readyReal, ...fetchableReal];
+    if (real.length > 0) return {items: real, practiceFallback: false, droppedTooShortCount};
+
+    const practice = filtered.filter(
       (item) =>
-        item.sourceKind !== 'practice' &&
-        (countWords(item.rawContent || item.studyExcerpt || '') >= DLPT_MIN_SOURCE_WORDS || item.articleFetchAllowed)
+        item.sourceKind === 'practice' &&
+        isBriefItemDrillable(item) &&
+        (!options.level || excerptForLevel(rawTextOf(item), options.level, skill, item.language) !== null)
     );
-    if (real.length > 0) return {items: real, practiceFallback: false};
-    const practice = filtered.filter((item) => item.sourceKind === 'practice' && isBriefItemDrillable(item));
-    return {items: practice, practiceFallback: practice.length > 0};
+    return {items: practice, practiceFallback: practice.length > 0, droppedTooShortCount};
   }
 
   /** Public metadata for a DLPT pool item (no text). */
@@ -1029,30 +1063,45 @@ GRADING RULES (STRICT FIDELITY):
     let fetchedCount = 0;
     let newItemsCount = 0;
 
-    for (const source of this.sources) {
-      if (!this.isSafeFeedUrl(source.url)) {
-        continue;
-      }
-
-      try {
-        const items = await this.fetchFeedItems(source);
-        fetchedCount += items.length;
-
-        for (const rawItem of items.slice(0, 3)) {
-          // Process at most top 3 newest per feed
-          const hashId = `${source.language}-${source.mediaType}-${this.hashUrl(rawItem.link).slice(0, 16)}`;
-          if (this.cache.has(hashId)) {
-            continue; // Already processed once!
-          }
-
-          const analyzed = await this.analyzeItem(rawItem, source, hashId, generate);
-          if (analyzed) {
-            this.cache.set(hashId, analyzed);
-            newItemsCount++;
-          }
+    const safeSources = this.sources.filter((source) => this.isSafeFeedUrl(source.url));
+    const fetchedBySource = await Promise.all(
+      safeSources.map(async (source) => {
+        try {
+          const items = await this.fetchFeedItems(source);
+          return {source, items};
+        } catch {
+          // Individual feed failure should never crash the refresh job
+          return {source, items: [] as RawFeedItem[]};
         }
-      } catch {
-        // Individual feed failure should never crash the refresh job
+      })
+    );
+
+    const pending: Array<{rawItem: RawFeedItem; source: SourceFeedConfig; hashId: string}> = [];
+    for (const {source, items} of fetchedBySource) {
+      fetchedCount += items.length;
+      const maxPerFeed = source.mediaType === 'text' ? 6 : 3;
+      for (const rawItem of items.slice(0, maxPerFeed)) {
+        const hashId = `${source.language}-${source.mediaType}-${this.hashUrl(rawItem.link).slice(0, 16)}`;
+        if (this.cache.has(hashId)) {
+          continue; // Already processed once!
+        }
+        pending.push({rawItem, source, hashId});
+      }
+    }
+
+    // Analyze in small concurrent batches so cold starts populate quickly without spiking API rate limits.
+    const batchSize = generate ? 4 : pending.length || 1;
+    for (let i = 0; i < pending.length; i += batchSize) {
+      const batch = pending.slice(i, i + batchSize);
+      const analyzedBatch = await Promise.all(
+        batch.map(({rawItem, source, hashId}) => this.analyzeItem(rawItem, source, hashId, generate))
+      );
+      for (let j = 0; j < analyzedBatch.length; j += 1) {
+        const analyzed = analyzedBatch[j];
+        if (analyzed) {
+          this.cache.set(batch[j].hashId, analyzed);
+          newItemsCount++;
+        }
       }
     }
 

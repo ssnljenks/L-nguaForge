@@ -1,6 +1,7 @@
 import React from 'react';
 import {Info} from 'lucide-react';
 import type {DlptDrillMode, DlptSkill, TargetLanguage} from '../../types';
+import {SKILL_LABELS} from '../../utils/dlptSetup';
 import {getDlptTabRules} from '../../utils/dlptTabRules';
 
 interface DlptRulesNoteProps {
@@ -13,8 +14,11 @@ interface DlptRulesNoteProps {
 /** Which rules apply to this set, in plain words. Shown on the start screen and from inside a set. */
 export const DlptRulesNote: React.FC<DlptRulesNoteProps> = ({language, skill, mode, compact}) => {
   const rules = getDlptTabRules(language, skill, mode);
+  const skillLabel = SKILL_LABELS[skill];
   const heading =
-    mode === 'practice' ? `Practice · based on the ${rules.testName}` : `Test-like · ${rules.testName} rules`;
+    mode === 'practice'
+      ? `Practice · ${skillLabel} · based on the ${rules.testName}`
+      : `Test-like · ${rules.testName} rules (${skillLabel})`;
   return (
     <section
       aria-label="Rules for this set"

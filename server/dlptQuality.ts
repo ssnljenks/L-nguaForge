@@ -3,9 +3,16 @@ import type {BriefDrillQuestion, DlptPracticeLevel, DlptQuestionType} from '../s
 import {CHOICE_LETTERS} from '../src/utils/dlptRules.ts';
 import {normalizeForSourceMatch} from './briefService.ts';
 import {MODELS} from './config.ts';
-import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
+import {type GenerateStructured, type RetryBudget, ThinkingLevel} from './gemini.ts';
 import {log} from './logger.ts';
 import {createUntrustedFence} from './untrustedContent.ts';
+
+/** Tight budget for the independent second-model answer check so it never pushes a passage past the client timeout. */
+export const DLPT_VERIFY_BUDGET: RetryBudget = {
+  attemptTimeoutMs: 9_000,
+  totalBudgetMs: 14_000,
+  maxAttempts: 2,
+};
 
 /**
  * Question types that fit each level. Level 1 tests stated facts and simple words; inference from 1+; the author's
@@ -122,14 +129,16 @@ const VERIFY_SCHEMA = {
 /**
  * A second model answers each question from the passage alone, without the key. A question is kept only when it
  * picks the key and finds no other choice defensible: one correct answer, supported by the passage. If the check
- * itself fails (outage), the questions that passed the deterministic checks are kept and the event is logged.
+ * itself fails (outage or timeout), the questions that passed the deterministic checks are kept and the event is logged.
  */
 export async function verifyAnswers(
   questions: BriefDrillQuestion[],
   passage: string,
-  generate: GenerateStructured
-): Promise<{kept: BriefDrillQuestion[]; verified: boolean}> {
-  if (questions.length === 0) return {kept: [], verified: true};
+  generate: GenerateStructured,
+  options: {budget?: RetryBudget; signal?: AbortSignal} = {}
+): Promise<{kept: BriefDrillQuestion[]; verified: boolean; durationMs: number}> {
+  if (questions.length === 0) return {kept: [], verified: true, durationMs: 0};
+  const startedAt = Date.now();
   const fence = createUntrustedFence();
   const listing = questions
     .map(
@@ -147,10 +156,12 @@ ${fence.wrap('SOURCE_PASSAGE', passage)}
 
 QUESTIONS:
 ${fence.wrap('QUESTIONS', listing)}`,
-      thinkingLevel: ThinkingLevel.LOW,
+      thinkingLevel: ThinkingLevel.MINIMAL,
       responseSchema: VERIFY_SCHEMA,
       emptyMessage: DLPT_VERIFY_EMPTY_MESSAGE,
-      budget: BUDGETS.standard,
+      budget: options.budget ?? DLPT_VERIFY_BUDGET,
+      signal: options.signal,
+      bestEffort: true,
     });
     const byNumber = new Map<number, {answer: string; also: string[]}>();
     for (const raw of Array.isArray(res.answers) ? res.answers : []) {
@@ -169,9 +180,14 @@ ${fence.wrap('QUESTIONS', listing)}`,
       const v = byNumber.get(i + 1);
       return v !== undefined && v.answer === CHOICE_LETTERS[q.correctIndex] && v.also.length === 0;
     });
-    return {kept, verified: true};
+    return {kept, verified: true, durationMs: Date.now() - startedAt};
   } catch (err) {
-    log.warn('dlpt_verify_unavailable', {message: err instanceof Error ? err.message : 'unknown'});
-    return {kept: questions, verified: false};
+    const durationMs = Date.now() - startedAt;
+    log.warn('dlpt_verify_unavailable', {
+      durationMs,
+      questionCount: questions.length,
+      message: err instanceof Error ? err.message : 'unknown',
+    });
+    return {kept: questions, verified: false, durationMs};
   }
 }

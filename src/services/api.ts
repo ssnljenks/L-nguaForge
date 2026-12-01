@@ -280,6 +280,9 @@ export async function fetchDlptPool(params: {
   topic: string;
   workFocus: boolean;
   userDomain?: MilitaryDomain;
+  level?: DlptPracticeLevel;
+  skill?: DlptSkill;
+  count?: number;
 }): Promise<DlptPoolResponse> {
   const query = new URLSearchParams({language: params.language});
   if (params.topic !== 'all') query.set('topic', params.topic);
@@ -287,6 +290,9 @@ export async function fetchDlptPool(params: {
     query.set('workFocus', 'true');
     if (params.userDomain) query.set('userDomain', params.userDomain);
   }
+  if (params.level) query.set('level', params.level);
+  if (params.skill) query.set('skill', params.skill);
+  if (typeof params.count === 'number' && params.count > 0) query.set('count', String(params.count));
   return getJson(`/api/dlpt/pool?${query.toString()}`, 20_000);
 }
 

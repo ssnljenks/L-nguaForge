@@ -82,10 +82,16 @@ export const DlptResults: React.FC<DlptResultsProps> = ({
         {session.endedEarly === 'time_up' && (
           <p className="text-sm text-[#F3C669]">Time ran out, so the set ended there, as on the real test.</p>
         )}
-        {session.endedEarly === 'pool_exhausted' && (
-          <p className="text-sm text-[#F3C669]">
+        {session.endedEarly === 'pool_exhausted' && loaded.length > 0 && (
+          <p data-testid="dlpt-shortened-note" className="text-sm text-[#F3C669]">
             Only {loaded.length} {loaded.length === 1 ? 'passage was' : 'passages were'} available for these choices, so
             the set was shorter than planned.
+          </p>
+        )}
+        {session.endedEarly === 'pool_exhausted' && loaded.length === 0 && (
+          <p data-testid="dlpt-shortened-note" className="text-sm text-[#F3C669]">
+            None of the available passages could be prepared right now. Try again in a moment, or pick another level or
+            topic.
           </p>
         )}
         <p className="text-xs text-[#94A3B8]">Practice estimate, not an official rating.</p>

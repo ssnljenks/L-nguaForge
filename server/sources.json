@@ -35,11 +35,38 @@
     "allowArticleFetch": false
   },
   {
-    "id": "es-elnuevodia-pr-text",
-    "name": "El Nuevo Día Puerto Rico",
-    "url": "https://www.elnuevodia.com/arc/outboundfeeds/rss/",
+    "id": "es-un-news-text",
+    "name": "Noticias ONU",
+    "url": "https://news.un.org/feed/subscribe/es/news/all/rss.xml",
     "language": "es",
-    "dialectId": "caribbean",
+    "dialectId": "neutral_latam",
+    "mediaType": "text",
+    "allowArticleFetch": false
+  },
+  {
+    "id": "es-globalvoices-text",
+    "name": "Global Voices en Español",
+    "url": "https://es.globalvoices.org/feed/",
+    "language": "es",
+    "dialectId": "neutral_latam",
+    "mediaType": "text",
+    "allowArticleFetch": false
+  },
+  {
+    "id": "pt-agenciabrasil-text",
+    "name": "Agência Brasil (EBC)",
+    "url": "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml",
+    "language": "pt",
+    "dialectId": "br_standard",
+    "mediaType": "text",
+    "allowArticleFetch": false
+  },
+  {
+    "id": "pt-globalvoices-text",
+    "name": "Global Voices em Português",
+    "url": "https://pt.globalvoices.org/feed/",
+    "language": "pt",
+    "dialectId": "br_standard",
     "mediaType": "text",
     "allowArticleFetch": false
   },

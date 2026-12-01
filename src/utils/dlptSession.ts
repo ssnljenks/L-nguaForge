@@ -169,6 +169,7 @@ export function createDlptSession(params: {
   const lineupItems = rules.adaptive
     ? [pickClosestItem(params.pool, new Set(), params.level)].filter((x): x is DlptPoolItem => x !== null)
     : selectFixedLineup(params.pool, params.level, planned);
+  const actualPlanned = rules.adaptive ? Math.min(planned, params.pool.length) : lineupItems.length;
   return {
     language: params.language,
     skill: params.skill,
@@ -179,14 +180,14 @@ export function createDlptSession(params: {
     pool: params.pool,
     lineup: lineupItems.map((item) => ({item, targetLevel: params.level})),
     index: 0,
-    planned: rules.adaptive ? Math.min(planned, params.pool.length) : lineupItems.length,
+    planned: actualPlanned,
     intended: planned,
     answers: {},
     flagged: {},
     audioDone: {},
     stage: lineupItems.length === 0 ? 'finished' : 'running',
     fromReview: false,
-    endedEarly: lineupItems.length === 0 ? 'pool_exhausted' : undefined,
+    endedEarly: actualPlanned < planned ? 'pool_exhausted' : undefined,
     droppedIds: [],
   };
 }
@@ -194,8 +195,12 @@ export function createDlptSession(params: {
 export type DlptSessionAction =
   | {type: 'loaded'; id: string; payload: DlptPassagePayload}
   | {type: 'loadFailed'; id: string; error: string}
-  /** Drop the current passage (it can't load or play) and take the next candidate. */
+  /** Clear a rate-limit error on a lineup entry so it can be retried. */
+  | {type: 'retry'; id: string}
+  /** Drop a passage in the lineup (it can't load or play) and silently take the next candidate. */
   | {type: 'drop'; id: string}
+  /** Discard a pool candidate that failed during adaptive background preparation before entering the lineup. */
+  | {type: 'discardCandidate'; id: string}
   | {type: 'answer'; questionId: string; choice: number}
   | {type: 'flag'; id: string; flagged: boolean}
   | {type: 'audioDone'; id: string}
@@ -245,6 +250,15 @@ function usedIds(s: DlptSessionState): Set<string> {
   return new Set([...s.lineup.map((e) => e.item.id), ...s.droppedIds]);
 }
 
+function unusedCount(s: DlptSessionState): number {
+  const used = usedIds(s);
+  let count = 0;
+  for (const item of s.pool) {
+    if (!used.has(item.id)) count += 1;
+  }
+  return count;
+}
+
 function replacementFor(s: DlptSessionState, level: BriefIlrLevel): DlptPoolItem | null {
   return pickClosestItem(s.pool, usedIds(s), level);
 }
@@ -263,30 +277,61 @@ export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): D
       };
     case 'loadFailed':
       return {...s, lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: a.error} : e))};
+    case 'retry':
+      return {...s, lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: undefined} : e))};
     case 'drop': {
       const at = s.lineup.findIndex((e) => e.item.id === a.id);
       if (at < 0 || s.lineup[at].payload?.questions.some((q) => typeof s.answers[q.id] === 'number')) return s;
       const entry = s.lineup[at];
-      const droppedIds = [...s.droppedIds, a.id];
+      const droppedIds = s.droppedIds.includes(a.id) ? s.droppedIds : [...s.droppedIds, a.id];
       const replacement = replacementFor({...s, droppedIds}, entry.targetLevel);
       if (replacement) {
         const lineup = [...s.lineup];
         lineup[at] = {item: replacement, targetLevel: entry.targetLevel};
-        return {...s, lineup, droppedIds};
+        const updated: DlptSessionState = {...s, lineup, droppedIds};
+        if (s.rules.adaptive) {
+          const maxPossible = lineup.length + unusedCount(updated);
+          const planned = Math.min(s.planned, maxPossible);
+          return {
+            ...updated,
+            planned,
+            endedEarly: planned < s.intended ? 'pool_exhausted' : s.endedEarly,
+          };
+        }
+        return updated;
       }
       const lineup = s.lineup.filter((_, i) => i !== at);
-      const planned = Math.max(0, s.planned - 1);
+      const planned = s.rules.adaptive
+        ? Math.min(Math.max(0, s.planned - 1), lineup.length + unusedCount({...s, lineup, droppedIds}))
+        : lineup.length;
+      const adjustedIndex =
+        at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
       const next: DlptSessionState = {
         ...s,
         lineup,
         planned,
         droppedIds,
         endedEarly: 'pool_exhausted',
-        index: Math.min(s.index, Math.max(0, lineup.length - 1)),
+        index: adjustedIndex,
       };
       if (lineup.length === 0) return {...next, stage: 'finished'};
-      if (at >= lineup.length) return finishOrReview(next);
+      // Only finish/review if the learner was standing on the removed last passage; never interrupt an earlier passage
+      // when a future background passage is dropped.
+      if (s.index >= lineup.length) return finishOrReview(next);
       return next;
+    }
+    case 'discardCandidate': {
+      if (s.droppedIds.includes(a.id) || s.lineup.some((e) => e.item.id === a.id)) return s;
+      const droppedIds = [...s.droppedIds, a.id];
+      const updated: DlptSessionState = {...s, droppedIds};
+      if (!s.rules.adaptive) return updated;
+      const maxPossible = s.lineup.length + unusedCount(updated);
+      const planned = Math.min(s.planned, maxPossible);
+      return {
+        ...updated,
+        planned,
+        endedEarly: planned < s.intended ? 'pool_exhausted' : s.endedEarly,
+      };
     }
     case 'answer':
       if (!canAnswer(s, a.questionId) || a.choice < 0 || a.choice > 3) return s;
@@ -329,6 +374,121 @@ export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): D
       return s.mode === 'test' && s.stage !== 'finished' ? {...s, stage: 'finished', endedEarly: 'time_up'} : s;
     default:
       return s;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Background preparation & resilient loading helpers
+// ---------------------------------------------------------------------------
+
+export type BackgroundPrepTarget =
+  | {kind: 'lineup'; index: number; item: DlptPoolItem; targetLevel: DlptPracticeLevel}
+  | {kind: 'adaptive'; item: DlptPoolItem; targetLevel: DlptPracticeLevel};
+
+/**
+ * Predicts the next adaptive passage once the learner has answered every question on the current passage, so it can
+ * be prepared in the background before Next is tapped (and during listening playback).
+ */
+export function predictNextAdaptiveTarget(
+  s: DlptSessionState
+): {item: DlptPoolItem; targetLevel: DlptPracticeLevel} | null {
+  if (!s.rules.adaptive || s.stage !== 'running' || s.index !== s.lineup.length - 1 || s.lineup.length >= s.planned) {
+    return null;
+  }
+  const entry = currentEntry(s);
+  const qs = entry?.payload?.questions ?? [];
+  if (qs.length === 0) return null;
+  if (!qs.every((q) => typeof s.answers[q.id] === 'number')) return null;
+  const correct = qs.filter((q) => s.answers[q.id] === q.correctIndex).length;
+  const targetLevel = nextAdaptiveLevel(entry?.targetLevel ?? s.level, correct, qs.length);
+  const item = pickClosestItem(s.pool, usedIds(s), targetLevel);
+  return item ? {item, targetLevel} : null;
+}
+
+/**
+ * Chooses the next passage to prepare in the background while the learner works on the current passage.
+ * Waits until the current passage has loaded so background work never competes with the passage on screen.
+ */
+export function nextBackgroundTarget(s: DlptSessionState): BackgroundPrepTarget | null {
+  if (s.stage !== 'running') return null;
+  const current = currentEntry(s);
+  if (!current?.payload) return null;
+  if (!s.rules.adaptive) {
+    const nextIdx = s.index + 1;
+    const next = s.lineup[nextIdx];
+    if (!next || next.payload || next.error) return null;
+    return {kind: 'lineup', index: nextIdx, item: next.item, targetLevel: next.targetLevel};
+  }
+  const predicted = predictNextAdaptiveTarget(s);
+  return predicted ? {kind: 'adaptive', ...predicted} : null;
+}
+
+export type PassageFailureKind = 'rate_limited' | 'replace_immediately' | 'retry_then_replace';
+
+/**
+ * Decides how the DLPT session should recover from a failed passage load:
+ * - 429 rate limits stop and inform the learner instead of burning through the pool.
+ * - 422 (too short), 404 (gone) and 400 are permanent for this passage: silently switch to another passage at once.
+ * - Transient failures (504/502/503/network/timeout) retry once automatically unless the server already spent >= 20 s
+ *   timing out on its own retries, in which case we switch straight to another passage.
+ */
+export function classifyPassageFailure(err: unknown, elapsedMs = 0): PassageFailureKind {
+  const rec = err && typeof err === 'object' ? (err as {status?: unknown; code?: unknown}) : null;
+  const status = typeof rec?.status === 'number' ? rec.status : undefined;
+  const code = typeof rec?.code === 'string' ? rec.code : undefined;
+  if (status === 429) return 'rate_limited';
+  if (status === 422 || status === 404 || status === 400 || code === 'passage_too_short') {
+    return 'replace_immediately';
+  }
+  if (elapsedMs >= 20_000) return 'replace_immediately';
+  return 'retry_then_replace';
+}
+
+export type PassageLoadResult =
+  | {ok: true; payload: DlptPassagePayload; attempts: number}
+  | {ok: false; kind: 'rate_limited' | 'replace'; error: string; attempts: number};
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Loads one passage with at most one automatic retry for transient failures. Permanent per-passage failures (such as
+ * a short snippet) return `kind: 'replace'` immediately so the session can silently swap in another candidate.
+ */
+export async function loadPassageWithRetry(
+  loader: () => Promise<DlptPassagePayload>,
+  options: {retryDelayMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>} = {}
+): Promise<PassageLoadResult> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? defaultSleep;
+  const retryDelayMs = options.retryDelayMs ?? 350;
+
+  const firstStart = now();
+  try {
+    const payload = await loader();
+    return {ok: true, payload, attempts: 1};
+  } catch (firstErr) {
+    const firstKind = classifyPassageFailure(firstErr, now() - firstStart);
+    const firstMsg = firstErr instanceof Error ? firstErr.message : 'This passage could not be prepared.';
+    if (firstKind === 'rate_limited') {
+      return {ok: false, kind: 'rate_limited', error: firstMsg, attempts: 1};
+    }
+    if (firstKind === 'replace_immediately') {
+      return {ok: false, kind: 'replace', error: firstMsg, attempts: 1};
+    }
+    if (retryDelayMs > 0) await sleep(retryDelayMs);
+    try {
+      const payload = await loader();
+      return {ok: true, payload, attempts: 2};
+    } catch (secondErr) {
+      const secondKind = classifyPassageFailure(secondErr, 0);
+      const secondMsg = secondErr instanceof Error ? secondErr.message : firstMsg;
+      return {
+        ok: false,
+        kind: secondKind === 'rate_limited' ? 'rate_limited' : 'replace',
+        error: secondMsg,
+        attempts: 2,
+      };
+    }
   }
 }
 

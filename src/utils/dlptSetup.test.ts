@@ -4,6 +4,8 @@ import {
   DEFAULT_DLPT_SETUP,
   DLPT_PRACTICE_LEVELS,
   describeLength,
+  describeMode,
+  describeSkill,
   FULL_TEST_QUESTIONS,
   isDlptPracticeLevel,
   sanitizeDlptSetup,
@@ -46,4 +48,21 @@ test('full length uses the real tests’ question counts from the familiarizatio
   assert.equal(describeLength('full', 'es', 'reading'), '35 questions, 3 hours');
   assert.equal(describeLength('short', 'pt', 'listening'), '3 passages');
   assert.equal(describeLength('mini', 'pt', 'listening'), '8 passages');
+});
+
+test('skill and mode descriptions match Reading vs Listening per the familiarization guides', () => {
+  const reading = describeMode('practice', 'reading', 'es');
+  const listening = describeMode('practice', 'listening', 'es');
+  assert.ok(!/audio/i.test(reading), `reading practice description should not mention audio: ${reading}`);
+  assert.match(listening, /Replay the audio as often as you like/i);
+
+  assert.ok(!/audio|plays twice/i.test(describeMode('test', 'reading', 'es')));
+  assert.match(describeMode('test', 'listening', 'es'), /plays twice/i);
+  assert.ok(!/audio|plays twice/i.test(describeMode('test', 'reading', 'pt')));
+  assert.match(describeMode('test', 'listening', 'pt'), /plays twice/i);
+
+  assert.match(describeSkill('reading', 'es'), /~500 words.*up to 5 questions/i);
+  assert.match(describeSkill('listening', 'es'), /~2\.5 min.*up to 3 questions/i);
+  assert.match(describeSkill('reading', 'pt'), /~400 words.*up to 4 questions/i);
+  assert.match(describeSkill('listening', 'pt'), /~2 min.*up to 2 questions/i);
 });

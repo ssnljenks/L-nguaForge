@@ -271,3 +271,101 @@ test('DLPT: a server outage says so with Try again; offline, saved passages stil
   await error.getByRole('button', {name: 'Try again'}).click();
   await expect(page.getByTestId('dlpt-play-btn')).toBeVisible({timeout: 15_000});
 });
+
+test('DLPT: a short passage is replaced silently without a dead-end button', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+
+  let rejectedFirst = false;
+  await page.route('**/api/dlpt/passage', async (route) => {
+    if (!rejectedFirst) {
+      rejectedFirst = true;
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: 'This story’s feed text is too short for a passage at this level. Another passage will be used.',
+          code: 'passage_too_short',
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(page.getByRole('button', {name: /Use another passage/i})).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3');
+
+  for (let p = 0; p < 3; p++) {
+    await answerAll(page);
+    await page.getByTestId('dlpt-next').click();
+  }
+  await expect(page.getByTestId('dlpt-results')).toBeVisible();
+  await expect(page.getByTestId('dlpt-score')).toHaveText(/\d+ of \d+ correct/);
+});
+
+test('DLPT: a slow generation or timeout shows a calm preparing state and recovers automatically', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+
+  let passageAttempts = 0;
+  await page.route('**/api/dlpt/passage', async (route) => {
+    passageAttempts += 1;
+    if (passageAttempts === 1) {
+      await new Promise((r) => setTimeout(r, 450));
+      await route.fulfill({
+        status: 504,
+        contentType: 'application/json',
+        body: JSON.stringify({error: 'The AI took too long to respond. Please try again.'}),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(page.getByTestId('dlpt-loading-passage')).toContainText('Preparing passage 1 of 3');
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(passageAttempts).toBeGreaterThanOrEqual(2);
+
+  for (let p = 0; p < 3; p++) {
+    await answerAll(page);
+    await page.getByTestId('dlpt-next').click();
+  }
+  await expect(page.getByTestId('dlpt-results')).toBeVisible();
+});
+
+test('DLPT: when fewer usable passages exist, a smaller set finishes gracefully and says so', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+
+  // Return only 2 usable passages for a 3-passage Short set.
+  await page.route('**/api/dlpt/pool*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {items: unknown[]; lastRefreshedAt: string; practiceFallback: boolean};
+    await route.fulfill({
+      response,
+      json: {...body, items: body.items.slice(0, 2)},
+    });
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 2');
+  await expect(page.getByTestId('dlpt-shortened-banner')).toContainText('Only 2 passages were available');
+
+  for (let p = 0; p < 2; p++) {
+    await answerAll(page);
+    await page.getByTestId('dlpt-next').click();
+  }
+
+  const results = page.getByTestId('dlpt-results');
+  await expect(results).toBeVisible();
+  await expect(results.getByTestId('dlpt-shortened-note')).toContainText('Only 2 passages were available');
+});

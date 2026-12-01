@@ -200,4 +200,166 @@ test('routes: pool returns metadata only; passage validates input and returns te
   const payload = (await ok.json()) as {passage: {text: string}; questions: unknown[]};
   assert.ok(RSS_TEXT.startsWith(payload.passage.text));
   assert.ok(payload.questions.length > 0);
+
+  // Level-aware pool filtering excludes items too short for the requested level.
+  svc.useFixtureItems([
+    item({id: 'long-for-2'}),
+    item({
+      id: 'short-for-2',
+      rawContent: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
+      studyExcerpt: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
+    }),
+  ]);
+  const poolL1 = (await (await fetch(`${base}/dlpt/pool?language=es&level=1&skill=reading&count=3`)).json()) as {
+    items: {id: string}[];
+  };
+  assert.ok(poolL1.items.some((i) => i.id === 'short-for-2'), '19 words is usable at level 1');
+  const poolL2 = (await (await fetch(`${base}/dlpt/pool?language=es&level=2&skill=reading&count=3`)).json()) as {
+    items: {id: string}[];
+  };
+  assert.ok(!poolL2.items.some((i) => i.id === 'short-for-2'), '19 words is filtered out before building a level 2 set');
+  assert.ok(poolL2.items.some((i) => i.id === 'long-for-2'));
+});
+
+test('preparePool filters by level, pre-checks fetchable articles in parallel, and keeps reserves', async () => {
+  const longArticle = Array.from({length: 6}, () => SENTENCE).join(' ');
+  const fetcher = {
+    fetchExcerpt: async (url: string) => {
+      if (url.includes('good-article')) return {text: longArticle, words: longArticle.split(/\s+/).length};
+      return null; // failed or blocked
+    },
+  };
+  const svc = new BriefService({articleFetcher: fetcher as unknown as ArticleFetcher});
+  svc.useFixtureItems([
+    item({id: 'ready-1', publishedAt: '2026-11-30T10:00:00.000Z'}),
+    item({
+      id: 'too-short-no-fetch',
+      rawContent: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+      studyExcerpt: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+    }),
+    item({
+      id: 'good-article',
+      sourceUrl: 'https://news.test/good-article',
+      rawContent: 'Resumen corto.',
+      studyExcerpt: 'Resumen corto.',
+      articleFetchAllowed: true,
+    }),
+    item({
+      id: 'bad-article',
+      sourceUrl: 'https://news.test/bad-article',
+      rawContent: 'Resumen corto.',
+      studyExcerpt: 'Resumen corto.',
+      articleFetchAllowed: true,
+    }),
+  ]);
+  const dlpt = new DlptService(svc);
+  const pool = await dlpt.preparePool({language: 'es', level: '2', skill: 'reading', targetCount: 3});
+  assert.equal(pool.practiceFallback, false);
+  assert.deepEqual(
+    pool.items.map((i) => i.id),
+    ['ready-1', 'good-article']
+  );
+});
+
+test('bad questions are discarded and regenerated once when quality checks drop too many items', async () => {
+  const svc = new BriefService();
+  svc.useFixtureItems([item({id: 'regen-1'})]);
+  const dlpt = new DlptService(svc);
+  let genCalls = 0;
+  const model: GenerateStructured = async (req) => {
+    if (req.emptyMessage === DLPT_VERIFY_EMPTY_MESSAGE) {
+      return {answers: [1, 2, 3, 4].map((question) => ({question, answer: 'A', alsoDefensible: []}))};
+    }
+    genCalls += 1;
+    const block = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n([\s\S]*?)\n<<<END SOURCE_PASSAGE/.exec(req.contents)?.[1] ?? '';
+    const quote = block.split(/\s+/).slice(0, 8).join(' ');
+    if (genCalls === 1) {
+      // First pass returns only 1 valid question + 1 ungrounded item (level 2 reading wants 2).
+      return {
+        questions: [
+          {
+            questionEnglish: 'According to the passage, what did the government announce?',
+            questionType: 'main_idea',
+            correctIndex: 0,
+            sourceQuote: quote,
+            choices: [
+              {text: 'An expansion of public libraries', justification: 'Stated in the opening.', trapType: 'none'},
+              {text: 'A closure of public libraries', justification: 'Opposite of the passage.', trapType: 'wrong_detail'},
+              {text: 'A new metro line in town', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
+              {text: 'A rise in municipal taxes', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
+            ],
+            targetVocabulary: [{term: 'bibliotecas', english: 'libraries'}],
+          },
+          {
+            questionEnglish: 'Bad question with fake quote',
+            questionType: 'detail',
+            correctIndex: 0,
+            sourceQuote: 'texto que nunca aparece en el pasaje',
+            choices: [
+              {text: 'Choice A text', justification: 'Not supported here.', trapType: 'none'},
+              {text: 'Choice B text', justification: 'Not supported here.', trapType: 'not_in_passage'},
+              {text: 'Choice C text', justification: 'Not supported here.', trapType: 'not_in_passage'},
+              {text: 'Choice D text', justification: 'Not supported here.', trapType: 'not_in_passage'},
+            ],
+            targetVocabulary: [],
+          },
+        ],
+      };
+    }
+    // Second pass fills the missing question without duplicating the first stem.
+    assert.match(req.contents, /Do NOT repeat or paraphrase/);
+    return {
+      questions: [
+        {
+          questionEnglish: 'Where will the new library plan take place according to the report?',
+          questionType: 'detail',
+          correctIndex: 0,
+          sourceQuote: quote,
+          choices: [
+            {text: 'In neighborhoods across the city', justification: 'Directly stated in text.', trapType: 'none'},
+            {text: 'Only in rural farming villages', justification: 'Contradicts city neighborhoods.', trapType: 'wrong_detail'},
+            {text: 'Inside university laboratories', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
+            {text: 'In neighboring foreign capitals', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
+          ],
+          targetVocabulary: [{term: 'barrios', english: 'neighborhoods'}],
+        },
+      ],
+    };
+  };
+
+  const payload = await dlpt.buildPassage(svc.getItemById('regen-1')!, 'reading', '2', model);
+  assert.equal(genCalls, 2, 'regenerates once to recover missing questions');
+  assert.equal(payload.questions.length, 2);
+});
+
+test('server logs per-step DLPT timings without logging passage content', async () => {
+  const {setLogSink} = await import('./logger.ts');
+  const lines: string[] = [];
+  const restore = setLogSink((line) => lines.push(line));
+  try {
+    const svc = new BriefService();
+    svc.useFixtureItems([item({id: 'timing-1', title: 'SECRET_TITLE_TOKEN'})]);
+    const dlpt = new DlptService(svc);
+    await dlpt.preparePool({language: 'es', level: '2', skill: 'reading', targetCount: 3});
+    await dlpt.buildPassage(svc.getItemById('timing-1')!, 'reading', '2', questionModel());
+
+    const events = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    const poolLog = events.find((e) => e.event === 'dlpt_pool');
+    const passageLog = events.find((e) => e.event === 'dlpt_passage_timing');
+    assert.ok(poolLog && typeof poolLog.totalMs === 'number');
+    assert.ok(passageLog);
+    assert.equal(passageLog.outcome, 'ok');
+    assert.equal(typeof passageLog.sourceResolveMs, 'number');
+    assert.equal(typeof passageLog.excerptMs, 'number');
+    assert.equal(typeof passageLog.generateMs, 'number');
+    assert.equal(typeof passageLog.deterministicCheckMs, 'number');
+    assert.equal(typeof passageLog.verifyMs, 'number');
+    assert.equal(typeof passageLog.totalMs, 'number');
+
+    const joined = lines.join('\n');
+    assert.ok(!joined.includes('bibliotecas públicas'), 'passage content must never appear in logs');
+    assert.ok(!joined.includes('SECRET_TITLE_TOKEN'), 'passage title must never appear in logs');
+  } finally {
+    restore();
+  }
 });

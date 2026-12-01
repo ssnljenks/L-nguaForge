@@ -2,7 +2,15 @@ import React from 'react';
 import {Briefcase, Headphones, Newspaper, Play, Timer} from 'lucide-react';
 import type {BriefTopic, DlptSetup, MissionConfig} from '../../types';
 import {BRIEF_TOPICS} from '../../utils/briefLevels';
-import {DLPT_LENGTHS, DLPT_MODE_INFO, DLPT_PRACTICE_LEVELS, describeLength, SKILL_LABELS} from '../../utils/dlptSetup';
+import {
+  DLPT_LENGTHS,
+  DLPT_MODE_INFO,
+  DLPT_PRACTICE_LEVELS,
+  describeLength,
+  describeMode,
+  describeSkill,
+  SKILL_LABELS,
+} from '../../utils/dlptSetup';
 import {LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {DlptRulesNote} from './DlptRulesNote';
 
@@ -73,11 +81,12 @@ function ChoiceGroup<T extends string>(props: {
 
 export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, onChange, onStart, starting}) => {
   const language = config.language;
+  const isListening = setup.skill === 'listening';
   return (
     <section aria-labelledby="dlpt-start-title" className="space-y-6" data-testid="dlpt-start">
       <header className="space-y-1.5 pb-4 border-b border-[#23303E]">
         <p className="text-xs font-medium text-[#94A3B8]">
-          {LANGUAGE_LABELS[language]} · Listening and reading comprehension
+          {LANGUAGE_LABELS[language]} · {SKILL_LABELS[setup.skill]} comprehension
         </p>
         <h1
           id="dlpt-start-title"
@@ -86,22 +95,28 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
           DLPT practice
         </h1>
         <p className="text-xs sm:text-sm text-[#94A3B8] max-w-2xl leading-relaxed">
-          Passages are real news text, unedited, with the source linked. Questions and answers are written by AI. No
-          real DLPT items. Scores are practice estimates, not official ratings.
+          {isListening
+            ? 'Passages are read aloud from real news articles, unedited, with the source linked. The text stays hidden while you listen. Questions and answers are written by AI. No real DLPT items. Scores are practice estimates, not official ratings.'
+            : 'Passages are real news text, unedited, with the source linked. Questions and answers are written by AI. No real DLPT items. Scores are practice estimates, not official ratings.'}
         </p>
       </header>
 
-      <ChoiceGroup
-        step={1}
-        legend="Skill"
-        name="dlpt-skill"
-        value={setup.skill}
-        onChange={(skill) => onChange({skill})}
-        options={[
-          {id: 'listening', label: SKILL_LABELS.listening, icon: <Headphones className="w-4 h-4" aria-hidden="true" />},
-          {id: 'reading', label: SKILL_LABELS.reading, icon: <Newspaper className="w-4 h-4" aria-hidden="true" />},
-        ]}
-      />
+      <div className="space-y-2">
+        <ChoiceGroup
+          step={1}
+          legend="Skill"
+          name="dlpt-skill"
+          value={setup.skill}
+          onChange={(skill) => onChange({skill})}
+          options={[
+            {id: 'listening', label: SKILL_LABELS.listening, icon: <Headphones className="w-4 h-4" aria-hidden="true" />},
+            {id: 'reading', label: SKILL_LABELS.reading, icon: <Newspaper className="w-4 h-4" aria-hidden="true" />},
+          ]}
+        />
+        <p data-testid="dlpt-skill-summary" className="text-xs text-[#94A3B8] leading-relaxed pl-1">
+          {describeSkill(setup.skill, language)}
+        </p>
+      </div>
 
       <ChoiceGroup
         step={2}
@@ -137,7 +152,7 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
         options={(['practice', 'test'] as const).map((m) => ({
           id: m,
           label: DLPT_MODE_INFO[m].label,
-          detail: DLPT_MODE_INFO[m].detail,
+          detail: describeMode(m, setup.skill, language),
         }))}
       />
 

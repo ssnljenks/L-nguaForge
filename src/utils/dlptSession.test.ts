@@ -5,12 +5,16 @@ import {
   canAdvance,
   canAnswer,
   canGoBack,
+  classifyPassageFailure,
   createDlptSession,
   type DlptSessionState,
   dlptSessionReducer,
+  loadPassageWithRetry,
   nextAdaptiveLevel,
+  nextBackgroundTarget,
   pickClosestItem,
   plannedPassageCount,
+  predictNextAdaptiveTarget,
   questionsForLevel,
   selectFixedLineup,
   splitIntoSpeechChunks,
@@ -254,4 +258,152 @@ test('an empty pool finishes at once and says why', () => {
   });
   assert.equal(s.stage, 'finished');
   assert.equal(s.endedEarly, 'pool_exhausted');
+});
+
+test('a pool smaller than the chosen set length starts shortened without blocking', () => {
+  const s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL.slice(0, 2),
+  });
+  assert.equal(s.stage, 'running');
+  assert.equal(s.intended, 3);
+  assert.equal(s.planned, 2);
+  assert.equal(s.endedEarly, 'pool_exhausted');
+});
+
+test('dropping a background next passage with no replacement shortens the set without interrupting the current passage', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL.slice(0, 2),
+  });
+  s = dlptSessionReducer(s, {type: 'loaded', id: s.lineup[0].item.id, payload: payload(s.lineup[0].item.id, 2)});
+  // Learner is still on passage 0; passage 1 fails in the background and has no replacement left.
+  s = dlptSessionReducer(s, {type: 'drop', id: s.lineup[1].item.id});
+  assert.equal(s.stage, 'running', 'must not yank learner off passage 1');
+  assert.equal(s.index, 0);
+  assert.equal(s.planned, 1);
+  assert.equal(s.lineup.length, 1);
+  assert.equal(s.endedEarly, 'pool_exhausted');
+});
+
+test('background preparation targets the next lineup passage in fixed sets and predicts the next adaptive passage once answered', () => {
+  // Fixed lineup: waits until current passage loads, then targets index + 1.
+  let fixed = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  assert.equal(nextBackgroundTarget(fixed), null, 'does not compete while current passage is still loading');
+  fixed = dlptSessionReducer(fixed, {
+    type: 'loaded',
+    id: fixed.lineup[0].item.id,
+    payload: payload(fixed.lineup[0].item.id, 2),
+  });
+  const bgFixed = nextBackgroundTarget(fixed);
+  assert.ok(bgFixed && bgFixed.kind === 'lineup' && bgFixed.index === 1);
+  assert.equal(bgFixed.item.id, fixed.lineup[1].item.id);
+
+  // Adaptive lineup (Spanish Test-like): predicts exact next item once all questions on current passage are answered.
+  let adaptive = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  adaptive = dlptSessionReducer(adaptive, {
+    type: 'loaded',
+    id: adaptive.lineup[0].item.id,
+    payload: payload(adaptive.lineup[0].item.id, 2),
+  });
+  assert.equal(predictNextAdaptiveTarget(adaptive), null, 'waits until current passage questions are answered');
+  adaptive = dlptSessionReducer(adaptive, {type: 'answer', questionId: `${adaptive.lineup[0].item.id}-q1`, choice: 0});
+  adaptive = dlptSessionReducer(adaptive, {type: 'answer', questionId: `${adaptive.lineup[0].item.id}-q2`, choice: 0});
+  const bgAdaptive = nextBackgroundTarget(adaptive);
+  assert.ok(bgAdaptive && bgAdaptive.kind === 'adaptive');
+  assert.equal(bgAdaptive.targetLevel, '2+');
+  assert.equal(bgAdaptive.item.id, 'd2p');
+
+  // Discarding a failed background adaptive candidate moves to the next closest unused item cleanly.
+  adaptive = dlptSessionReducer(adaptive, {type: 'discardCandidate', id: 'd2p'});
+  const afterDiscard = nextBackgroundTarget(adaptive);
+  assert.ok(afterDiscard && afterDiscard.kind === 'adaptive');
+  assert.notEqual(afterDiscard.item.id, 'd2p');
+});
+
+test('failure classification and loadPassageWithRetry: retry once on transient errors, replace immediately on 422/slow timeout', async () => {
+  assert.equal(classifyPassageFailure({status: 429}), 'rate_limited');
+  assert.equal(classifyPassageFailure({status: 422, code: 'passage_too_short'}), 'replace_immediately');
+  assert.equal(classifyPassageFailure({status: 404}), 'replace_immediately');
+  assert.equal(classifyPassageFailure({status: 504}, 25_000), 'replace_immediately');
+  assert.equal(classifyPassageFailure({status: 504}, 1_000), 'retry_then_replace');
+  assert.equal(classifyPassageFailure(new Error('network blip'), 200), 'retry_then_replace');
+
+  const noSleep = async () => {};
+
+  // Transient error recovers on the single automatic retry.
+  let calls = 0;
+  const recovered = await loadPassageWithRetry(
+    async () => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error('The AI took too long to respond.'), {status: 504});
+      return payload('p1', 2);
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.attempts, 2);
+
+  // Two transient errors fall back to silent replacement.
+  let failCalls = 0;
+  const exhausted = await loadPassageWithRetry(
+    async () => {
+      failCalls += 1;
+      throw Object.assign(new Error('The AI took too long to respond.'), {status: 504});
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  assert.equal(exhausted.ok, false);
+  if (!exhausted.ok) assert.equal(exhausted.kind, 'replace');
+  assert.equal(exhausted.attempts, 2);
+  assert.equal(failCalls, 2);
+
+  // 422 too short does not waste a retry; it immediately requests replacement.
+  let shortCalls = 0;
+  const shortRes = await loadPassageWithRetry(
+    async () => {
+      shortCalls += 1;
+      throw Object.assign(new Error('Too short'), {status: 422, code: 'passage_too_short'});
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  assert.equal(shortRes.ok, false);
+  if (!shortRes.ok) assert.equal(shortRes.kind, 'replace');
+  assert.equal(shortCalls, 1);
+
+  // 429 rate limit stops immediately without burning through the pool.
+  const limited = await loadPassageWithRetry(
+    async () => {
+      throw Object.assign(new Error('Rate limit'), {status: 429});
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  assert.equal(limited.ok, false);
+  if (!limited.ok) assert.equal(limited.kind, 'rate_limited');
 });

@@ -35,6 +35,8 @@ test.describe('offline', () => {
     await checkScreen(page, testInfo, '25-offline-today');
     await gotoTab(page, 'Vocab');
     await expect(page.getByRole('main')).toContainText('Vocab & Active Recall');
+    await expect(page.getByRole('main')).toContainText('en la medida en que');
+    await page.getByTestId('vocab-tab-all').click();
     await expect(page.getByRole('main')).toContainText('no obstante');
 
     // Talk: a typed turn fails with a clear message, and no "replying…" spinner is left behind.

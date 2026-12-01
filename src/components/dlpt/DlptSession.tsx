@@ -1,15 +1,20 @@
 import React, {useCallback, useEffect, useMemo, useReducer, useRef, useState} from 'react';
 import {ArrowLeft, ArrowRight, Info, Loader2, Timer, X} from 'lucide-react';
-import type {DlptSetup, MissionConfig} from '../../types';
+import type {DlptPassagePayload, DlptPoolItem, DlptPracticeLevel, DlptSetup, MissionConfig} from '../../types';
 import {
   canAdvance,
   canAnswer,
   canGoBack,
   createDlptSession,
   currentEntry,
+  type DlptLineupEntry,
   type DlptSessionState,
   dlptSessionReducer,
   isLastPassage,
+  loadPassageWithRetry,
+  nextBackgroundTarget,
+  type PassageLoadResult,
+  plannedPassageCount,
   questionsForLevel,
   timeBudgetSeconds,
 } from '../../utils/dlptSession';
@@ -51,10 +56,13 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
 
   useEffect(() => {
     let cancelled = false;
+    const count = plannedPassageCount(setup.length, setup.level, setup.skill, config.language);
     source
       .loadPool({
         language: config.language,
         skill: setup.skill,
+        level: setup.level,
+        count,
         topic: setup.topic,
         workFocus: config.workFocusEnabled && setup.workFocus,
         userDomain: config.domain,
@@ -74,6 +82,8 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
     config.workFocusEnabled,
     config.domain,
     setup.skill,
+    setup.level,
+    setup.length,
     setup.topic,
     setup.workFocus,
     attempt,
@@ -185,7 +195,10 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   const entry = currentEntry(session);
   const audio = usePassageAudio();
   const {stop: stopAudio} = audio;
-  const inFlight = useRef(new Set<string>());
+  const mountedRef = useRef(true);
+  const inFlight = useRef(new Map<string, Promise<PassageLoadResult>>());
+  const prefetched = useRef(new Map<string, DlptPassagePayload>());
+  const attachedLoads = useRef(new Set<string>());
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [showRules, setShowRules] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
@@ -193,31 +206,89 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   const [lastQuote, setLastQuote] = useState<{passageId: string; quote?: string} | null>(null);
   const finishedRef = useRef(false);
 
-  // Load the current passage, and the next one ahead of time in a fixed lineup.
-  const load = useCallback(
-    (index: number) => {
-      const target = session.lineup[index];
-      if (!target || target.payload || target.error || inFlight.current.has(target.item.id)) return;
-      inFlight.current.add(target.item.id);
-      source
-        .loadPassage(target.item, target.targetLevel, session.skill)
-        .then((payload) => dispatch({type: 'loaded', id: target.item.id, payload}))
-        .catch((err: unknown) =>
-          dispatch({
-            type: 'loadFailed',
-            id: target.item.id,
-            error: err instanceof Error ? err.message : 'This passage could not be prepared.',
-          })
-        )
-        .finally(() => inFlight.current.delete(target.item.id));
-    },
-    [session.lineup, session.skill, source]
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const cacheKey = useCallback(
+    (id: string, targetLevel: DlptPracticeLevel) => `${id}|${targetLevel}|${session.skill}`,
+    [session.skill]
   );
 
+  // Deduplicated loader with automatic single retry on transient errors.
+  const ensureLoaded = useCallback(
+    (item: DlptPoolItem, targetLevel: DlptPracticeLevel): Promise<PassageLoadResult> => {
+      const key = cacheKey(item.id, targetLevel);
+      const cached = prefetched.current.get(key);
+      if (cached) return Promise.resolve({ok: true, payload: cached, attempts: 0});
+      const existing = inFlight.current.get(key);
+      if (existing) return existing;
+      const promise = loadPassageWithRetry(() => source.loadPassage(item, targetLevel, session.skill))
+        .then((result) => {
+          if (result.ok) prefetched.current.set(key, result.payload);
+          return result;
+        })
+        .finally(() => {
+          inFlight.current.delete(key);
+        });
+      inFlight.current.set(key, promise);
+      return promise;
+    },
+    [cacheKey, session.skill, source]
+  );
+
+  // Load one lineup entry; transient failures retry once and permanent/exhausted failures silently swap passages.
+  const loadEntry = useCallback(
+    (target: DlptLineupEntry | undefined, isCurrent: boolean) => {
+      if (!target || target.payload || target.error) return;
+      const key = cacheKey(target.item.id, target.targetLevel);
+      const cached = prefetched.current.get(key);
+      if (cached) {
+        dispatch({type: 'loaded', id: target.item.id, payload: cached});
+        return;
+      }
+      if (attachedLoads.current.has(key)) return;
+      attachedLoads.current.add(key);
+      void ensureLoaded(target.item, target.targetLevel)
+        .then((result) => {
+          if (!mountedRef.current) return;
+          if (result.ok) {
+            dispatch({type: 'loaded', id: target.item.id, payload: result.payload});
+          } else if (result.kind === 'rate_limited') {
+            if (isCurrent) dispatch({type: 'loadFailed', id: target.item.id, error: result.error});
+          } else {
+            dispatch({type: 'drop', id: target.item.id});
+          }
+        })
+        .finally(() => {
+          attachedLoads.current.delete(key);
+        });
+    },
+    [cacheKey, ensureLoaded]
+  );
+
+  // Prepare the current passage, and prepare the next passage in the background while the learner answers.
   useEffect(() => {
-    load(session.index);
-    if (session.lineup[session.index]?.payload) load(session.index + 1);
-  }, [load, session.index, session.lineup]);
+    if (session.stage !== 'running') return;
+    loadEntry(session.lineup[session.index], true);
+    const bg = nextBackgroundTarget(session);
+    if (!bg) return;
+    if (bg.kind === 'lineup') {
+      loadEntry(session.lineup[bg.index], false);
+    } else {
+      const key = cacheKey(bg.item.id, bg.targetLevel);
+      if (prefetched.current.has(key) || inFlight.current.has(key)) return;
+      void ensureLoaded(bg.item, bg.targetLevel).then((result) => {
+        if (!mountedRef.current) return;
+        if (!result.ok && result.kind === 'replace') {
+          dispatch({type: 'discardCandidate', id: bg.item.id});
+        }
+      });
+    }
+  }, [cacheKey, ensureLoaded, loadEntry, session]);
 
   // New passage: stop audio, move focus and scroll to the top of the passage.
   const entryId = entry?.item.id;
@@ -409,22 +480,47 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
             </p>
           )}
 
+          {session.planned < session.intended && session.planned > 0 && (
+            <p
+              role="status"
+              data-testid="dlpt-shortened-banner"
+              className="rounded-xl border border-[#23303E] bg-[#111922] p-3 text-xs sm:text-sm text-[#CBD5E1]"
+            >
+              Only {session.planned} {session.planned === 1 ? 'passage was' : 'passages were'} available for these
+              choices.
+            </p>
+          )}
+
           {entry?.error ? (
             <div role="alert" className="rounded-xl border border-[#F87171]/40 bg-red-950/30 p-4 space-y-3">
               <p className="text-sm text-red-200">{entry.error}</p>
-              <button
-                type="button"
-                data-testid="dlpt-use-another"
-                onClick={() => dispatch({type: 'drop', id: entry.item.id})}
-                className="px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
-              >
-                Use another passage
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => dispatch({type: 'retry', id: entry.item.id})}
+                  className="px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="px-4 min-h-[48px] rounded-xl border border-[#23303E] text-sm text-[#CBD5E1]"
+                >
+                  Back to setup
+                </button>
+              </div>
             </div>
           ) : !payload ? (
-            <div role="status" className="py-16 flex flex-col items-center gap-3 text-[#94A3B8]">
+            <div
+              role="status"
+              data-testid="dlpt-loading-passage"
+              className="py-16 flex flex-col items-center gap-3 text-[#94A3B8]"
+            >
               <Loader2 className="w-6 h-6 animate-spin text-[#D99B26]" aria-hidden="true" />
-              <p className="text-sm">Writing questions for this passage…</p>
+              <p className="text-sm">
+                Preparing passage {session.index + 1} of {session.planned}…
+              </p>
             </div>
           ) : (
             <>

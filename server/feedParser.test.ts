@@ -100,3 +100,20 @@ test('htmlToText and decodeHtmlEntities leave unknown entities alone', () => {
   assert.equal(decodeHtmlEntities('&unknown; &#0; &#xD800; &eacute;'), '&unknown; &#0; &#xD800; é');
   assert.equal(htmlToText('<p>a</p><!-- c --><br/>b'), 'a b');
 });
+
+test('prefers longer content:encoded over short description and drops figure captions', () => {
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Feed</title>` +
+    `<item><title>Crónica</title><link>https://news.test/full</link>` +
+    `<description>Resumen corto.</description>` +
+    `<content:encoded><![CDATA[<figure><img src="x.jpg"/><figcaption>Foto de archivo.</figcaption></figure>` +
+    `<p>Las autoridades anunciaron un acuerdo regional para modernizar el transporte ferroviario entre tres provincias.</p>]]></content:encoded>` +
+    `</item></channel></rss>`;
+  const [item] = parseFeedXml(xml, 'text');
+  assert.equal(
+    item.description,
+    'Las autoridades anunciaron un acuerdo regional para modernizar el transporte ferroviario entre tres provincias.'
+  );
+  assert.ok(!item.description.includes('Foto de archivo'));
+});
