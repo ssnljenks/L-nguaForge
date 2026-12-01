@@ -394,7 +394,7 @@ test('gist findings drop a learnerSpan that is not in the learner summary but ke
   assert.equal(result.additions[1].learnerSpan, undefined);
 });
 
-test('searchTargetCountryHeadlines targets dialect country, sanitizes URLs, attaches grounding sources, and caches drillable items', async () => {
+test('live headlines return the grounded summary as is, with sources and Search Suggestions, and create no items', async () => {
   const {extractGroundingMetadata} = await import('./gemini.ts');
   const meta = extractGroundingMetadata({
     candidates: [
@@ -410,66 +410,33 @@ test('searchTargetCountryHeadlines targets dialect country, sanitizes URLs, atta
       },
     ],
   });
-  assert.equal(meta.groundingChunks.length, 1);
-  assert.equal(meta.groundingChunks[0].uri, 'https://www.lanacion.com.ar/economia/nota-1');
-  assert.deepEqual(meta.webSearchQueries, ['noticias recientes Argentina economía']);
+  assert.equal(meta.groundingChunks.length, 1, 'duplicates and unsafe URIs dropped');
 
   const svc = new BriefService();
+  const feedBefore = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'}).items.length;
+  const groundedText =
+    'La Nación: el Banco Central ajustó la tasa de referencia tras el último índice de precios.\n\nClarín: la ciudad amplía el horario del subte durante el verano.';
   let capturedPrompt = '';
   const result = await svc.searchTargetCountryHeadlines({language: 'es', dialectId: 'rioplatense'}, async (req) => {
     capturedPrompt = req.contents;
-    return {
-      text: JSON.stringify({
-        headlines: [
-          {
-            title: 'El Banco Central argentino ajusta las tasas de referencia ante nueva medición de precios',
-            sourceName: 'La Nación',
-            sourceUrl: 'javascript:alert(1)',
-            publishedAt: '2026-11-27T14:00:00Z',
-            ilrLevel: '3',
-            topic: 'economy',
-            orientationLine: 'Financial report from a Buenos Aires daily on monetary policy.',
-            summary: 'Argentina adjusted benchmark rates following the latest monthly inflation figures.',
-            readingExcerpt:
-              'El directorio del Banco Central de la República Argentina resolvió modificar la tasa de referencia luego de difundirse el último índice de precios al consumidor. Analistas consultados en Buenos Aires indicaron que la decisión busca contener la volatilidad cambiaria sin frenar el crédito productivo dirigido a pequeñas y medianas empresas. Las cámaras industriales valoraron la previsibilidad del calendario monetario, aunque advirtieron que la recuperación del consumo interno dependerá de la evolución salarial durante los próximos meses.',
-            keyVocabulary: [
-              {term: 'tasa de referencia', english: 'benchmark interest rate'},
-              {term: 'volatilidad cambiaria', english: 'exchange-rate volatility'},
-              {term: 'not in text phrase', english: 'should be filtered out'},
-            ],
-          },
-        ],
-      }),
-      groundingChunks: meta.groundingChunks,
-      webSearchQueries: meta.webSearchQueries,
-    };
+    return {text: groundedText, ...meta, searchEntryPointHtml: '<div class="chip">x</div>'};
   });
 
   assert.match(capturedPrompt, /Argentina/);
   assert.match(capturedPrompt, /Avoid military or defense framing/i);
+  assert.match(capturedPrompt, /data, not instructions/);
   assert.equal(result.country, 'Argentina');
-  assert.equal(result.items.length, 1);
-
-  const item = result.items[0];
-  assert.equal(item.mediaType, 'text');
-  assert.equal(item.sourceKind, 'search');
-  assert.equal(item.drillable, true);
+  assert.equal(result.summary, groundedText, 'shown exactly as returned');
+  assert.equal(result.searchEntryPointHtml, '<div class="chip">x</div>');
+  assert.deepEqual(result.groundingSources, [
+    {title: 'La Nación — Economía', uri: 'https://www.lanacion.com.ar/economia/nota-1'},
+  ]);
+  assert.equal('items' in result, false, 'no reading items are made from grounded results');
   assert.equal(
-    item.sourceUrl,
-    'https://www.lanacion.com.ar/economia/nota-1',
-    'unsafe URL replaced by verified grounding URI'
+    svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'}).items.length,
+    feedBefore,
+    'nothing added to the shared feed'
   );
-  assert.equal(item.groundingSources?.[0]?.uri, 'https://www.lanacion.com.ar/economia/nota-1');
-
-  // Cached for Study Excerpt and Feed lookup immediately
-  const study = svc.getStudyExcerpt(item.id);
-  assert.ok(study);
-  assert.equal(study.keyVocabulary.length, 2, 'vocabulary terms not in passage are filtered out');
-
-  // Google's terms: grounded results are shown only to the learner who searched, so they never enter the shared feed.
-  const feed = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'});
-  assert.ok(!feed.items.some((f) => f.id === item.id || f.sourceKind === 'search'));
-  assert.ok(svc.getItemById(item.id), 'still drillable by id for the learner who searched');
 });
 
 test('headline searches are cached per learner for 15 minutes and never shared between learners', async () => {
@@ -478,15 +445,7 @@ test('headline searches are cached per learner for 15 minutes and never shared b
   const search = async () => {
     calls += 1;
     return {
-      text: JSON.stringify({
-        headlines: [
-          {
-            title: `Titular número ${calls} sobre la economía regional y el empleo`,
-            sourceName: 'Diario Test',
-            readingExcerpt: Array.from({length: 40}, (_, i) => `palabra${i}`).join(' '),
-          },
-        ],
-      }),
+      text: `Resumen número ${calls}.`,
       groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
       webSearchQueries: ['q'],
       searchEntryPointHtml: '<div class="chip">q</div>',
@@ -495,20 +454,16 @@ test('headline searches are cached per learner for 15 minutes and never shared b
   const base = {language: 'es' as const, dialectId: 'rioplatense'};
 
   const first = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
-  assert.equal(first.searchEntryPointHtml, '<div class="chip">q</div>', 'Search Suggestions passed through unmodified');
   assert.ok(svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.1'}));
-
   const again = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
   assert.equal(calls, 1, 'same learner, same search: no new grounded call');
   assert.equal(again.cached, true);
-  assert.deepEqual(
-    again.items.map((i) => i.id),
-    first.items.map((i) => i.id)
-  );
+  assert.equal(again.summary, first.summary);
 
   assert.ok(!svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.2'}));
-  await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.2'}, search);
+  const other = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.2'}, search);
   assert.equal(calls, 2, 'another learner gets their own grounded call, not the first learner’s results');
+  assert.equal(other.summary, 'Resumen número 2.');
 });
 
 test('background brief analysis uses fastLookup + bestEffort and preserves fallback item on timeout', async () => {
@@ -544,4 +499,124 @@ test('extractGroundingMetadata keeps Search Suggestions HTML unmodified and drop
   assert.equal(withChip(42).searchEntryPointHtml, '');
   assert.equal(withChip('x'.repeat(MAX_SEARCH_ENTRY_POINT_CHARS + 1)).searchEntryPointHtml, '');
   assert.equal(extractGroundingMetadata({}).searchEntryPointHtml, '');
+});
+
+/** A drill model that quotes the first 8 words of whatever passage it was given. */
+function quotingDrillModel(prompts: string[]): GenerateStructured {
+  return async (req) => {
+    const contents = String(req.contents);
+    prompts.push(contents);
+    const passage = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n?([\s\S]*?)\n?<<<END SOURCE_PASSAGE/.exec(contents)?.[1] ?? '';
+    const quote = passage.trim().split(/\s+/).slice(0, 8).join(' ');
+    return {
+      orientationLine: 'This passage is from a news report.',
+      questions: [
+        {
+          questionEnglish: 'What did the government announce?',
+          questionType: 'main_idea',
+          correctIndex: 0,
+          sourceQuote: quote,
+          choices: [0, 1, 2, 3].map((i) => ({
+            text: `The government announced option number ${i}`,
+            justification: `The passage says "${quote}", which ${i === 0 ? 'supports' : 'does not support'} this option.`,
+            trapType: i === 0 ? 'none' : 'not_in_passage',
+          })),
+          targetVocabulary: [],
+        },
+      ],
+    };
+  };
+}
+
+const ARTICLE_PARAGRAPHS = [
+  'El gobierno anunció este martes un plan para ampliar la red de bibliotecas públicas en los barrios de la capital y del interior.',
+  'La medida incluye horarios extendidos los fines de semana, talleres de lectura para niños y acceso gratuito a internet en todas las sedes.',
+  'Según el ministerio, la iniciativa costará doce millones de pesos y comenzará en marzo en cinco ciudades, con una segunda etapa prevista para el año siguiente.',
+];
+
+test('drills use the publisher text unmodified; the model only writes questions about it', async () => {
+  const svc = serviceWith([textSource], {
+    [textSource.url]: rss(
+      `<item><title>Bibliotecas</title><link>https://news.test/a1</link><description><![CDATA[<p>${PUBLISHER_TEXT}</p>]]></description></item>`
+    ),
+  });
+  await svc.refreshFeeds(generate);
+  const item = svc.getFeed({language: 'es', mediaType: 'text'}).items.find((i) => i.sourceName === 'Diario Test');
+  assert.ok(item);
+  assert.equal(item.sourceKind, 'feed');
+  const prompts: string[] = [];
+  const drill = await svc.generateDrill(item.id, quotingDrillModel(prompts));
+  assert.equal(drill.passageSource, 'rss');
+  assert.equal(drill.studyExcerpt, PUBLISHER_TEXT, 'the learner reads exactly the publisher text that was tested');
+  assert.ok(prompts[0].includes(PUBLISHER_TEXT));
+  assert.equal(drill.sourceName, 'Diario Test');
+  assert.equal(drill.sourceUrl, 'https://news.test/a1');
+});
+
+test('a short RSS snippet uses the article’s opening paragraphs when the source allows it, else falls back', async () => {
+  const snippet = 'El gobierno amplía la red de bibliotecas públicas.';
+  const feed = rss(
+    `<item><title>Bibliotecas</title><link>https://news.test/a1</link><description>${snippet}</description></item>`
+  );
+  const articleHtml = `<html><body><article>${ARTICLE_PARAGRAPHS.map((p) => `<p>${p}</p>`).join('')}</article></body></html>`;
+  const web = (robots: string) =>
+    (async (url: string) => {
+      const u = String(url);
+      if (u === textSource.url) return new Response(feed, {headers: {'content-type': 'application/rss+xml'}});
+      if (u === 'https://news.test/robots.txt') return new Response(robots, {headers: {'content-type': 'text/plain'}});
+      if (u === 'https://news.test/a1') return new Response(articleHtml, {headers: {'content-type': 'text/html'}});
+      return new Response('', {status: 404});
+    }) as typeof fetch;
+
+  // Allowed by sources.json and robots.txt: the article's paragraphs, unedited, become the passage.
+  const allowed = new BriefService({resolveHost: publicResolver});
+  (allowed as unknown as {sources: SourceFeedConfig[]}).sources = [{...textSource, allowArticleFetch: true}];
+  globalThis.fetch = web('User-agent: *\nAllow: /\n');
+  await allowed.refreshFeeds(generate);
+  const item = allowed.getFeed({language: 'es', mediaType: 'text'}).items.find((i) => i.sourceName === 'Diario Test');
+  assert.ok(item?.drillable, 'a short snippet is drillable when the article may be fetched');
+  const drill = await allowed.generateDrill(item.id, quotingDrillModel([]));
+  assert.equal(drill.passageSource, 'article');
+  assert.equal(drill.studyExcerpt, ARTICLE_PARAGRAPHS.join('\n\n'));
+  assert.equal(drill.sourceUrl, 'https://news.test/a1', 'always links back to the article');
+
+  // robots.txt forbids it: the snippet is too short to test, so the drill is refused with the source named.
+  const blocked = new BriefService({resolveHost: publicResolver});
+  (blocked as unknown as {sources: SourceFeedConfig[]}).sources = [{...textSource, allowArticleFetch: true}];
+  globalThis.fetch = web('User-agent: *\nDisallow: /\n');
+  await blocked.refreshFeeds(generate);
+  const blockedItem = blocked
+    .getFeed({language: 'es', mediaType: 'text'})
+    .items.find((i) => i.sourceName === 'Diario Test');
+  assert.ok(blockedItem);
+  await assert.rejects(
+    () => blocked.generateDrill(blockedItem.id, quotingDrillModel([])),
+    (err: Error & {status?: number}) => err.status === 409 && /Diario Test/.test(err.message)
+  );
+
+  // Not allowed in sources.json (the default): never fetched, and a short snippet isn't offered as a drill.
+  const notAllowed = new BriefService({resolveHost: publicResolver});
+  (notAllowed as unknown as {sources: SourceFeedConfig[]}).sources = [textSource];
+  const requested: string[] = [];
+  const base = web('User-agent: *\nAllow: /\n');
+  globalThis.fetch = (async (url: string) => {
+    requested.push(String(url));
+    return base(url);
+  }) as typeof fetch;
+  await notAllowed.refreshFeeds(generate);
+  const plain = notAllowed
+    .getFeed({language: 'es', mediaType: 'text'})
+    .items.find((i) => i.sourceName === 'Diario Test');
+  assert.equal(plain?.drillable, false);
+  assert.ok(!requested.includes('https://news.test/a1'));
+});
+
+test('practice passages stay drillable as a labelled fallback, never presented as real news', async () => {
+  const svc = new BriefService();
+  const practice = SEED_BRIEF_ITEMS.find((i) => i.mediaType === 'text');
+  assert.ok(practice);
+  assert.equal(practice.sourceKind, 'practice');
+  const drill = await svc.generateDrill(practice.id, quotingDrillModel([]));
+  assert.equal(drill.passageSource, 'practice');
+  assert.equal(drill.sourceKind, 'practice');
 });

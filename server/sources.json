@@ -13,7 +13,8 @@
     "url": "https://feeds.bbci.co.uk/mundo/rss.xml",
     "language": "es",
     "dialectId": "neutral_latam",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   },
   {
     "id": "es-clarin-rio-text",
@@ -21,7 +22,8 @@
     "url": "https://www.clarin.com/rss/lo-ultimo/",
     "language": "es",
     "dialectId": "rioplatense",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   },
   {
     "id": "es-eltiempo-col-text",
@@ -29,7 +31,8 @@
     "url": "https://www.eltiempo.com/rss/mundo.xml",
     "language": "es",
     "dialectId": "colombian_andean",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   },
   {
     "id": "es-elnuevodia-pr-text",
@@ -37,7 +40,8 @@
     "url": "https://www.elnuevodia.com/arc/outboundfeeds/rss/",
     "language": "es",
     "dialectId": "caribbean",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   },
   {
     "id": "pt-bbc-brasil-text",
@@ -45,7 +49,8 @@
     "url": "https://feeds.bbci.co.uk/portuguese/rss.xml",
     "language": "pt",
     "dialectId": "br_standard",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   },
   {
     "id": "pt-rtp-antena1-audio",
@@ -61,6 +66,7 @@
     "url": "https://feeds.feedburner.com/PublicoRSS",
     "language": "pt",
     "dialectId": "eu_portuguese",
-    "mediaType": "text"
+    "mediaType": "text",
+    "allowArticleFetch": false
   }
 ]

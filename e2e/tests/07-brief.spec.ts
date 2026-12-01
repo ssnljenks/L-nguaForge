@@ -55,6 +55,7 @@ test('Spanish DLPT listening: audio plays once, no Back, Next hidden until answe
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('ES · DLPT5-CA rules');
+  await expect(dialog.getByTestId('drill-source').first()).toContainText('LinguaForge test broadcast');
   await dialog.getByRole('button', {name: 'Test', exact: true}).click();
   await expect(dialog.locator('fieldset')).toHaveCount(3);
 
@@ -97,6 +98,8 @@ test('Portuguese DLPT reading: flag a passage and use the end-of-session review'
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('PT · DLPT5 Lower-Range rules');
+  // Every drill names its source; LinguaForge practice passages say they are not real news.
+  await expect(dialog.getByTestId('drill-source').first()).toBeVisible();
   await dialog.getByRole('button', {name: 'Test', exact: true}).click();
   await expect(dialog.locator('fieldset').first()).toBeVisible();
 
@@ -156,24 +159,32 @@ test('Gist: listen once, summarize, the addition is flagged first', async ({page
   await checkScreen(page, testInfo, '21-gist-result');
 });
 
-test('Live headlines: grounded results show with Google Search suggestions, in their own section', async ({
+test('Live headlines: the grounded summary shows as returned, with Google Search suggestions and sources, and nothing to drill', async ({
   page,
 }, testInfo) => {
   await page.goto('/');
   await gotoTab(page, 'Brief');
+  await expect(page.getByRole('main').locator('article').first()).toBeVisible();
+  const feedCards = await page.getByRole('main').locator('article').count();
   await page.getByTestId('brief-search-headlines-btn').click();
 
-  const results = page.getByTestId('brief-search-results');
-  const headline = 'Autoridades municipales amplían la red de energía solar';
-  await expect(results).toContainText(headline);
+  const banner = page.getByTestId('brief-search-grounding-banner');
+  await expect(page.getByTestId('brief-search-summary')).toContainText(
+    'El Universal: las autoridades municipales amplían la red de energía solar'
+  );
   // Google's terms: the Search Suggestions chip is shown with the grounded results, unmodified, sandboxed.
   const chip = page.getByTestId('google-search-suggestions');
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute('sandbox', /allow-popups/);
   await expect(chip.contentFrame().getByRole('link', {name: 'noticias recientes'})).toBeVisible();
+  await expect(page.getByTestId('brief-search-sources').getByRole('link')).toHaveAttribute(
+    'href',
+    /eluniversal\.com\.mx/
+  );
   await checkScreen(page, testInfo, '16b-brief-live-headlines');
 
-  // Grounded results are not mixed into the feed list: the story appears once, in the live-headlines section.
-  await expect(page.getByRole('main').locator('article').filter({hasText: headline})).toHaveCount(1);
-  await expect(results.locator('article').filter({hasText: headline})).toHaveCount(1);
+  // Nothing is made from grounded results: no cards, drills, study or Brief-it-back, and the feed is unchanged.
+  await expect(banner.locator('article')).toHaveCount(0);
+  await expect(banner.getByRole('button', {name: /DLPT drill|Study|Brief it back/})).toHaveCount(0);
+  await expect(page.getByRole('main').locator('article')).toHaveCount(feedCards);
 });

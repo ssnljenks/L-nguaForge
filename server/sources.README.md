@@ -13,9 +13,22 @@ Each entry in `sources.json` has the following format:
   "url": "https://domain.com/feed.rss",
   "language": "es" | "pt",
   "dialectId": "neutral_latam" | "rioplatense" | "caribbean" | "colombian_andean" | "br_standard" | "br_bahian" | "br_southern" | "eu_portuguese",
-  "mediaType": "text" | "audio"
+  "mediaType": "text" | "audio",
+  "allowArticleFetch": false
 }
 ```
+
+`allowArticleFetch` (text feeds only, default `false`): many feeds carry only a one- or two-sentence snippet. When this
+is `true` and a learner opens a DLPT drill on a short item, the server fetches **that one article page** on demand and
+uses its opening paragraphs (about 450 words, unmodified) as the passage. Before turning it on for a source:
+
+- Read the publisher's terms of use and make sure they allow this (personal, educational, non-commercial reading of a
+  short excerpt with a link back). If in doubt, leave it `false`: the drill then uses the RSS text, or says the item is
+  too short and links to the source.
+- The server also obeys `robots.txt` (user agent `LinguaForgeBot`, else `*`) and the page's robots meta / `X-Robots-Tag`
+  (`noarchive`, `nosnippet`, `noai`, `none` all block it), and falls back to the RSS text on any failure.
+- Fetched text is kept in memory for at most an hour (40 articles), never written to disk, and always shown with the
+  source name and a link to the article.
 
 ## How It Works
 
@@ -25,7 +38,8 @@ Each entry in `sources.json` has the following format:
    - For audio longer than ~2.5 minutes, only the first segment is indexed or offered. Text is capped at ~500 words.
 
 2. **Legal & Copyright Compliance**:
-   - The application **never** stores or serves full article text or audio to the client.
+   - The application **never** stores full article text or audio, and never serves a whole article: at most the RSS text
+     or, where `allowArticleFetch` is on, the opening paragraphs of one article for one drill.
    - The client UI displays only the headline, DLPT-style orientation line, short 2-sentence summary, unboxed metadata, and direct link to the publisher's site.
    - Audio is streamed directly from the publisher's public enclosure URL in the browser.
    - Full transcripts and text excerpts remain strictly server-side for question generation and are shown only as a brief excerpt after a drill or during study lookup.
