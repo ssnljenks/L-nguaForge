@@ -16,14 +16,15 @@ export const DLPT_VERIFY_BUDGET: RetryBudget = {
 
 /**
  * Question types that fit each level. Level 1 tests stated facts and simple words; inference from 1+; the author's
- * or speaker's tone or purpose from 2 (the familiarization guides' sample items follow the same progression).
+ * or speaker's tone or purpose from 2; Level 3 drops surface-level fact lookup ('detail') in favor of nuance,
+ * implicit meaning, speaker/author stance, pragmatic intent, and figurative/contextual meaning.
  */
 export const QUESTION_TYPES_BY_LEVEL: Record<DlptPracticeLevel, readonly DlptQuestionType[]> = {
   '1': ['main_idea', 'detail', 'vocabulary_in_context'],
   '1+': ['main_idea', 'detail', 'inference', 'vocabulary_in_context'],
   '2': ['main_idea', 'detail', 'inference', 'vocabulary_in_context', 'speaker_attitude'],
   '2+': ['main_idea', 'detail', 'inference', 'vocabulary_in_context', 'speaker_attitude'],
-  '3': ['main_idea', 'detail', 'inference', 'vocabulary_in_context', 'speaker_attitude'],
+  '3': ['inference', 'speaker_attitude', 'main_idea', 'vocabulary_in_context'],
 };
 
 const CATCH_ALL =

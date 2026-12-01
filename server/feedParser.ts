@@ -169,16 +169,48 @@ export function decodeHtmlEntities(text: string): string {
   );
 }
 
+const NON_PROSE_BLOCKS = /<(script|style|noscript|figure|figcaption|aside)\b[\s\S]*?<\/\1>/gi;
+const NON_PROSE_CLASS_BLOCKS =
+  /<(div|p)\b[^>]*class=["'][^"']*\b(wp-caption(?:-text)?|originally-published)\b[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi;
+
 /** Plain text from an HTML fragment: non-prose blocks and tags removed first, then entities decoded once. */
 export function htmlToText(html: string): string {
   return decodeHtmlEntities(
     html
       .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/<(script|style|noscript|figure|figcaption|aside)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(NON_PROSE_BLOCKS, ' ')
+      .replace(NON_PROSE_CLASS_BLOCKS, ' ')
       .replace(/<[^>]*>/g, ' ')
   )
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const INLINE_HTML_TAGS = /<\/?(a|abbr|b|big|cite|code|em|i|mark|q|s|small|span|strong|sub|sup|time|u)\b[^>]*>/gi;
+
+/**
+ * Plain text from an HTML article body, preserving paragraph breaks (`\n\n`) from block-level HTML tags
+ * without rewriting or rewording the publisher's text.
+ */
+export function htmlToParagraphText(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(NON_PROSE_BLOCKS, ' ')
+      .replace(NON_PROSE_CLASS_BLOCKS, ' ')
+      .replace(/<\/(p|div|blockquote|li|h[1-6]|section|article|tr)>/gi, '\n\n')
+      .replace(/<br\s*\/?>\s*<br\s*\/?>/gi, '\n\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(INLINE_HTML_TAGS, '')
+      .replace(/<[^>]*>/g, ' ')
+  )
+    .replace(/[ \t\r\f\v\u00a0]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .split(/\n\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 const parser = new XMLParser({
@@ -247,10 +279,30 @@ export function parseDurationSeconds(raw: string | undefined): number | undefine
   return undefined;
 }
 
-function capWords(text: string, maxWords: number): string {
-  const words = text.split(/\s+/).filter(Boolean);
-  if (words.length <= maxWords) return text;
-  return `${words.slice(0, maxWords).join(' ')}…`;
+/** Caps text to `maxWords` words while keeping paragraph breaks (`\n\n`) intact. */
+export function capWordsPreservingParagraphs(text: string, maxWords: number): string {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const out: string[] = [];
+  let count = 0;
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (count + words.length <= maxWords) {
+      out.push(words.join(' '));
+      count += words.length;
+    } else {
+      const remaining = maxWords - count;
+      if (remaining > 0) {
+        out.push(`${words.slice(0, remaining).join(' ')}…`);
+      } else if (out.length > 0) {
+        out[out.length - 1] = `${out[out.length - 1]}…`;
+      }
+      return out.join('\n\n');
+    }
+  }
+  return out.join('\n\n');
 }
 
 /** Parses an RSS 2.0, RSS 1.0 (RDF) or Atom document. Invalid XML yields no items. */
@@ -276,14 +328,14 @@ export function parseFeedXml(xml: string, mediaType: BriefMediaType): RawFeedIte
     const audioUrl = audioUrlOf(item);
     if (mediaType === 'audio' && !audioUrl) continue;
     const candidates = [item['content:encoded'], item.content, item.description, item.summary]
-      .map((field) => htmlToText(textOf(field)))
+      .map((field) => htmlToParagraphText(textOf(field)))
       .filter(Boolean);
     const cleanestText = candidates.reduce((best, next) => (next.length > best.length ? next : best), '');
     const pubDate = [item.pubDate, item.published, item.updated, item['dc:date']].map(textOf).find(Boolean);
     results.push({
       title,
       link,
-      description: capWords(cleanestText, 500),
+      description: capWordsPreservingParagraphs(cleanestText, 500),
       pubDate: pubDate || undefined,
       audioUrl: audioUrl || (mediaType === 'audio' ? link : undefined),
       durationSeconds: parseDurationSeconds(textOf(item['itunes:duration'])),

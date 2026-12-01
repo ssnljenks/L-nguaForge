@@ -10,7 +10,7 @@ import type {
   TargetLanguage,
 } from '../src/types.ts';
 import {countWords, excerptForLevel} from '../src/utils/dlptPassage.ts';
-import {questionsForLevel} from '../src/utils/dlptSession.ts';
+import {questionsForPassage} from '../src/utils/dlptSession.ts';
 import {MODELS} from './config.ts';
 import {
   type BriefService,
@@ -81,12 +81,22 @@ export interface DlptQuestionGenerationMetrics {
 }
 
 const TYPE_GUIDE: Record<DlptQuestionType, string> = {
-  main_idea: '"main_idea": the main point or purpose of the whole passage',
-  detail: '"detail": a fact the passage states (who, what, when, where, how many)',
-  inference: '"inference": something the passage clearly implies but does not state',
+  main_idea: '"main_idea": the overarching thesis, central takeaway, or communicative purpose of the whole passage',
+  detail: '"detail": a concrete fact the passage states (who, what, when, where, how many)',
+  inference:
+    '"inference": something the author or speaker clearly implies, suggests indirectly, or expects the reader to conclude by reading between the lines (not merely restating a single sentence)',
   vocabulary_in_context:
-    '"vocabulary_in_context": the meaning of a specific word or phrase as used here; quote the exact target-language word or phrase in the question, e.g. In the passage, "medida" most nearly means',
-  speaker_attitude: '"speaker_attitude": the author\'s or speaker\'s tone, attitude or purpose',
+    '"vocabulary_in_context": the nuanced, idiomatic, or figurative meaning of a specific word or phrase as used here; quote the exact target-language word or phrase in the question, e.g. In the passage, "medida" most nearly means',
+  speaker_attitude:
+    '"speaker_attitude": the author\'s or speaker\'s tone, stance, skepticism, irony, concession, or rhetorical intent (e.g. why the writer mentions a particular example or contrast)',
+};
+
+const LEVEL_GUIDANCE: Record<DlptPracticeLevel, string> = {
+  '1': 'ILR Level 1 focus: concrete, explicitly stated facts in everyday notices or short announcements, plus basic high-frequency words in context.',
+  '1+': 'ILR Level 1+ focus: straightforward factual statements, clear central topic, simple cause-and-effect, and plain everyday expressions.',
+  '2': 'ILR Level 2 focus: factual news reporting—concrete events, who did what and why, clear main idea, and straightforward inference directly anchored in stated facts.',
+  '2+': 'ILR Level 2+ focus: combining stated facts across paragraphs with emerging implicit meaning, contrasting viewpoints, and the writer\'s or speaker\'s purpose.',
+  '3': 'ILR Level 3 focus (DLPT5 / GLOSS style): test NUANCE, IMPLICIT MEANING, AND CONTEXT—what the author or a quoted person actually means between the lines, their tone/attitude/skepticism/irony, rhetorical purpose (why an example, concession, or contrast is included), subtle idiomatic or figurative connotation in context, and synthesis across multiple paragraphs. Do NOT write simple literal fact-lookup questions (such as "According to the passage, what is happening in X?" or basic date/number recall).',
 };
 
 function buildQuestionPrompt(req: DlptQuestionRequest, asked: number, avoidStems: string[] = []): string {
@@ -98,6 +108,8 @@ function buildQuestionPrompt(req: DlptQuestionRequest, asked: number, avoidStems
       ? `\n\nDo NOT repeat or paraphrase any of these already-written questions:\n${avoidStems.map((s) => `- ${s}`).join('\n')}`
       : '';
   return `You write practice items in the style of the Defense Language Proficiency Test (DLPT5) ${skillLabel} Comprehension test, in English, about a ${LANGUAGE_NAMES[req.language]} passage at ILR level ${req.level}. These are practice items, not real DLPT items.
+
+${LEVEL_GUIDANCE[req.level]}
 
 ${fence.notice}
 
@@ -113,7 +125,7 @@ ${types.map((t) => `- ${TYPE_GUIDE[t]}`).join('\n')}${avoidBlock}
 Each question:
 - Is in English, as a complete question or an incomplete statement (e.g. "According to the passage, the new rule is meant to").
 - Has exactly 4 English choices of similar length and style, exactly ONE of them correct.
-- Wrong choices are plausible to a learner who half-understood: they reuse people, places or numbers from the passage but get them wrong, state something true that does not answer the question, or go beyond what the passage supports. Never use "all of the above", "none of the above" or "both".
+- Wrong choices are plausible to a learner who half-understood: they reuse people, places or numbers from the passage but get them wrong, state something true that does not answer the question, take an ironic or figurative remark literally, or go beyond what the passage supports. Never use "all of the above", "none of the above" or "both".
 - The correct answer must be supported by the passage itself, never by outside knowledge.
 - sourceQuote: 5 to 20 words copied exactly from the SOURCE PASSAGE that prove the answer.
 - correctIndex: 0 to 3 (vary its position across questions).
@@ -510,7 +522,7 @@ export class DlptService {
     }
 
     const excerptWords = countWords(text);
-    const count = questionsForLevel(level, skill, item.language);
+    const count = questionsForPassage(level, skill, item.language, text);
 
     let questions: BriefDrillQuestion[];
     let metrics: DlptQuestionGenerationMetrics;

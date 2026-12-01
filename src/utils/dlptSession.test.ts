@@ -16,6 +16,7 @@ import {
   plannedPassageCount,
   predictNextAdaptiveTarget,
   questionsForLevel,
+  questionsForPassage,
   selectFixedLineup,
   splitIntoSpeechChunks,
   timeBudgetSeconds,
@@ -76,13 +77,28 @@ function loadAll(s: DlptSessionState, n = 2): DlptSessionState {
   );
 }
 
-test('questions per passage grow with level and stay within each test’s cap', () => {
+test('questions per passage grow with level, cap Level 3 at 3, and scale with passage length', () => {
   assert.equal(questionsForLevel('1', 'reading', 'es'), 1);
-  assert.equal(questionsForLevel('3', 'reading', 'es'), 4);
-  assert.equal(questionsForLevel('3+', 'reading', 'es'), 5);
-  assert.equal(questionsForLevel('3+', 'reading', 'pt'), 4);
+  assert.equal(questionsForLevel('2', 'reading', 'es'), 2);
+  assert.equal(questionsForLevel('3', 'reading', 'es'), 3);
+  assert.equal(questionsForLevel('3+', 'reading', 'es'), 3);
+  assert.equal(questionsForLevel('3', 'reading', 'pt'), 3);
   assert.equal(questionsForLevel('3', 'listening', 'es'), 3);
   assert.equal(questionsForLevel('3', 'listening', 'pt'), 2);
+
+  // Single-paragraph passages are capped at 2 questions even at Level 2+ / 3.
+  const onePara = 'palabra '.repeat(140).trim() + '.';
+  assert.equal(questionsForPassage('2', 'reading', 'es', onePara), 2);
+  assert.equal(questionsForPassage('2+', 'reading', 'es', onePara), 2);
+  assert.equal(questionsForPassage('3', 'reading', 'es', onePara), 2);
+
+  // Multi-paragraph Level 3 reading passages get at most 3 questions (never 4).
+  const threeParas = ['uno '.repeat(80).trim() + '.', 'dos '.repeat(80).trim() + '.', 'tres '.repeat(80).trim() + '.'].join(
+    '\n\n'
+  );
+  assert.equal(questionsForPassage('3', 'reading', 'es', threeParas), 3);
+  assert.equal(questionsForPassage('3', 'reading', 'pt', threeParas), 3);
+  assert.equal(questionsForPassage('1', 'reading', 'es', 'Aviso corto del mercado municipal hoy.'), 1);
 });
 
 test('set length: short 3, mini 8, full length reaches the real question count', () => {

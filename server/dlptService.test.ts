@@ -363,3 +363,73 @@ test('server logs per-step DLPT timings without logging passage content', async 
     restore();
   }
 });
+
+test('Level 3 reading rejects 1-paragraph snippets, caps multi-paragraph passages at 3 nuance items, and guides prompt on nuance', async () => {
+  const svc = new BriefService();
+  const shortDigest = Array.from({length: 4}, () => SENTENCE).join(' ');
+  const multiParaL3 = [
+    Array.from({length: 6}, (_, i) => SENTENCE.replace('un plan', `la iniciativa ${i + 1}`)).join(' '),
+    Array.from({length: 6}, (_, i) => SENTENCE.replace('un plan', `el debate ${i + 1}`)).join(' '),
+    Array.from({length: 6}, (_, i) => SENTENCE.replace('un plan', `la evaluación ${i + 1}`)).join(' '),
+  ].join('\n\n');
+  svc.useFixtureItems([
+    item({id: 'digest-l3', ilrLevel: '3', rawContent: shortDigest, studyExcerpt: shortDigest}),
+    item({id: 'full-l3', ilrLevel: '3', rawContent: multiParaL3, studyExcerpt: multiParaL3}),
+  ]);
+  const dlpt = new DlptService(svc);
+
+  // Pool preparation filters out the 60-word single-paragraph digest before a Level 3 set starts.
+  const pool = await dlpt.preparePool({language: 'es', level: '3', skill: 'reading', targetCount: 3});
+  assert.deepEqual(
+    pool.items.map((i) => i.id),
+    ['full-l3']
+  );
+
+  // Direct buildPassage also rejects the short single-paragraph digest at Level 3.
+  await assert.rejects(
+    () => dlpt.buildPassage(svc.getItemById('digest-l3')!, 'reading', '3', questionModel()),
+    (err: Error & {status?: number}) => err.status === 422 && err.message === PASSAGE_TOO_SHORT_MESSAGE
+  );
+
+  // Multi-paragraph Level 3 reading passage gets <= 3 non-detail nuance/inference questions and includes nuance guidance.
+  const prompts: StructuredPromptRequest[] = [];
+  const level3Model: GenerateStructured = async (req) => {
+    if (req.emptyMessage === DLPT_VERIFY_EMPTY_MESSAGE) {
+      return {answers: [1, 2, 3, 4, 5].map((question) => ({question, answer: 'A', alsoDefensible: []}))};
+    }
+    prompts.push(req);
+    const block = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n([\s\S]*?)\n<<<END SOURCE_PASSAGE/.exec(req.contents)?.[1] ?? '';
+    const quote = block.split(/\s+/).slice(0, 8).join(' ');
+    const mk = (n: number, questionType: string, stem: string) => ({
+      questionEnglish: stem,
+      questionType,
+      correctIndex: 0,
+      sourceQuote: quote,
+      choices: [
+        {text: `Nuanced interpretation ${n}`, justification: 'Supported by the passage.', trapType: 'none'},
+        {text: `Literal misreading ${n}`, justification: 'Too literal.', trapType: 'wrong_detail'},
+        {text: `Unsupported claim ${n}`, justification: 'Not in text.', trapType: 'not_in_passage'},
+        {text: `Overstated conclusion ${n}`, justification: 'Goes too far.', trapType: 'over_inference'},
+      ],
+      targetVocabulary: [{term: 'bibliotecas', english: 'libraries'}],
+    });
+    return {
+      questions: [
+        mk(1, 'detail', 'According to the passage, what happened?'), // must be rejected at Level 3
+        mk(2, 'inference', 'What does the author imply about the neighborhood program?'),
+        mk(3, 'speaker_attitude', 'What is the writer’s overall tone toward the official announcement?'),
+        mk(4, 'main_idea', 'What is the central point of the passage as a whole?'),
+        mk(5, 'vocabulary_in_context', 'In the passage, "bibliotecas" refers to'),
+      ],
+    };
+  };
+
+  const payload = await dlpt.buildPassage(svc.getItemById('full-l3')!, 'reading', '3', level3Model);
+  assert.ok(payload.passage.text.includes('\n\n'), 'multi-paragraph structure preserved');
+  assert.equal(payload.questions.length, 3, 'Level 3 reading capped at 3 questions (never 4)');
+  assert.ok(
+    payload.questions.every((q) => q.questionType !== 'detail'),
+    'literal detail items are rejected at Level 3'
+  );
+  assert.match(prompts[0].contents, /NUANCE, IMPLICIT MEANING/i);
+});

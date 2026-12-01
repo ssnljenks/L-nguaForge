@@ -9,20 +9,46 @@ import type {
   DlptSkill,
   TargetLanguage,
 } from '../types.ts';
+import {countParagraphs, countWords} from './dlptPassage.ts';
 import {computeNextAdaptiveLevel, ILR_RANK} from './dlptRules.ts';
 import {DLPT_LENGTHS, FULL_TEST_MINUTES, FULL_TEST_QUESTIONS, toPracticeLevel} from './dlptSetup.ts';
 import {type DlptTabRules, getDlptTabRules, getMaxQuestionsPerPassage} from './dlptTabRules.ts';
 
 /**
- * Questions per passage at a level. The guides say the number "is related to the length and complexity of that
- * passage", capped per language and skill (ES reading 5, listening 3; PT reading 4, listening 2).
+ * Target questions per passage at a level. The guides say the number "is related to the length and complexity of that
+ * passage", capped per language and skill (ES reading 5, listening 3; PT reading 4, listening 2). In practice, even
+ * multi-paragraph Level 3 passages typically carry at most 3 questions (and single-paragraph Level 2 passages at most 2).
  */
 export function questionsForLevel(level: BriefIlrLevel, skill: DlptSkill, language: TargetLanguage): number {
   const byLevel: Record<BriefIlrLevel, number> =
     skill === 'reading'
-      ? {'1': 1, '1+': 2, '2': 2, '2+': 3, '3': 4, '3+': 5}
-      : {'1': 1, '1+': 2, '2': 2, '2+': 3, '3': 3, '3+': 3};
+      ? {'1': 1, '1+': 2, '2': 2, '2+': 3, '3': 3, '3+': 3}
+      : {'1': 1, '1+': 2, '2': 2, '2+': 2, '3': 3, '3+': 3};
   return Math.max(1, Math.min(byLevel[level], getMaxQuestionsPerPassage(language, skill)));
+}
+
+/**
+ * Questions to generate for a specific verbatim excerpt, scaling down when a passage is short or single-paragraph:
+ * - Very short passages (< 35 words): 1 question max.
+ * - Single-paragraph or shorter reading passages (< 2 paragraphs or < 165 words): at most 2 questions.
+ * - Multi-paragraph Level 2+/3 reading passages (>= 2 paragraphs and >= 165 words): up to 3 questions (never 4).
+ */
+export function questionsForPassage(
+  level: BriefIlrLevel,
+  skill: DlptSkill,
+  language: TargetLanguage,
+  excerptText: string
+): number {
+  const levelCap = questionsForLevel(level, skill, language);
+  const words = countWords(excerptText);
+  if (words < 35) return 1;
+  if (skill === 'reading') {
+    const paragraphs = countParagraphs(excerptText);
+    const lengthCap = paragraphs >= 2 && words >= 165 ? 3 : 2;
+    return Math.max(1, Math.min(levelCap, lengthCap));
+  }
+  const listeningCap = words >= 120 ? 3 : 2;
+  return Math.max(1, Math.min(levelCap, listeningCap));
 }
 
 /** Passages a set plans for: 3 (short), 8 (mini) or enough to reach the real test's question count (full). */

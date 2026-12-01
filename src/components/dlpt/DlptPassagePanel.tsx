@@ -4,14 +4,33 @@ import type {DlptPassage} from '../../types';
 import {DlptListeningPlayer} from './DlptListeningPlayer';
 import type {PassageAudio} from './usePassageAudio';
 
-/** Splits the passage around the first occurrence of `quote` (case and spacing insensitive) to highlight evidence. */
+/** Splits the passage around the first occurrence of `quote` (case and spacing insensitive) while keeping paragraph breaks. */
 export function splitOnQuote(text: string, quote: string | undefined): [string, string, string] | null {
   const needle = quote?.replace(/\s+/g, ' ').trim();
   if (!needle || needle.length < 6) return null;
-  const flat = text.replace(/\s+/g, ' ');
+  let flat = '';
+  const map: number[] = [];
+  let inSpace = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (/\s/.test(ch)) {
+      if (!inSpace && flat.length > 0) {
+        flat += ' ';
+        map.push(i);
+        inSpace = true;
+      }
+    } else {
+      flat += ch;
+      map.push(i);
+      inSpace = false;
+    }
+  }
   const at = flat.toLowerCase().indexOf(needle.toLowerCase());
   if (at < 0) return null;
-  return [flat.slice(0, at), flat.slice(at, at + needle.length), flat.slice(at + needle.length)];
+  const start = map[at];
+  const lastIdx = at + needle.length - 1;
+  const end = lastIdx < map.length ? map[lastIdx] + 1 : text.length;
+  return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
 
 /** Source name and link, and what the text is. Shown on every passage. */

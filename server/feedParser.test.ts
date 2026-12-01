@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decodeHtmlEntities, htmlToText, parseFeedXml} from './feedParser.ts';
+import {capWordsPreservingParagraphs, decodeHtmlEntities, htmlToParagraphText, htmlToText, parseFeedXml} from './feedParser.ts';
 
 const rss = (items: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Feed</title>${items}</channel></rss>`;
@@ -24,7 +24,7 @@ test('escaped HTML in descriptions and Atom content is stripped to text (REVIEW 
     ),
     'text'
   );
-  assert.equal(rssItem.description, 'Primer párrafo . Segundo párrafo.');
+  assert.equal(rssItem.description, 'Primer párrafo.\n\nSegundo párrafo.');
 
   const [atom] = parseFeedXml(
     `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="html">Not&#237;cia</title>` +
@@ -116,4 +116,21 @@ test('prefers longer content:encoded over short description and drops figure cap
     'Las autoridades anunciaron un acuerdo regional para modernizar el transporte ferroviario entre tres provincias.'
   );
   assert.ok(!item.description.includes('Foto de archivo'));
+});
+
+test('htmlToParagraphText and capWordsPreservingParagraphs keep paragraph breaks intact and drop non-prose captions', () => {
+  const html =
+    '<p class="originally-published"><small>Originalmente publicado en Global Voices</small></p>' +
+    '<div class="wp-caption aligncenter"><img src="x.jpg"/><p class="wp-caption-text">Foto de archivo.</p></div>' +
+    '<p>Primer <em>párrafo</em> con varias palabras clave.</p>' +
+    '<p>Segundo párrafo con más detalles sobre la reforma.</p>' +
+    '<p>Tercer párrafo que analiza el contexto político.</p>';
+  const text = htmlToParagraphText(html);
+  assert.equal(
+    text,
+    'Primer párrafo con varias palabras clave.\n\nSegundo párrafo con más detalles sobre la reforma.\n\nTercer párrafo que analiza el contexto político.'
+  );
+  const capped = capWordsPreservingParagraphs(text, 10);
+  assert.ok(capped.includes('\n\n'), 'keeps paragraph break even when capped');
+  assert.ok(capped.endsWith('…'));
 });

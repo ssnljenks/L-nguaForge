@@ -39,7 +39,7 @@ import {UserFacingError} from './errors.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {ArticleFetcher} from './articleFetch.ts';
 import {fetchFeedXml, type FeedFetchOptions, isSafeFeedUrl} from './feedFetch.ts';
-import {parseFeedXml, type RawFeedItem} from './feedParser.ts';
+import {capWordsPreservingParagraphs, parseFeedXml, type RawFeedItem} from './feedParser.ts';
 import {clampText, createUntrustedFence} from './untrustedContent.ts';
 
 export interface SourceFeedConfig {
@@ -94,7 +94,7 @@ export const USER_REFRESH_MIN_INTERVAL_MS = 10 * 60 * 1000;
 const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {term: string; english: string}[]}> = {
   'es-seed-maritime-01': {
     studyExcerpt:
-      'Unidades de Guardacostas de la Armada Nacional, en coordinación con aeronaves de patrullaje marítimo internacional, lograron la interdicción de un artefacto naval tipo semisumergible en aguas del Pacífico colombiano. La embarcación, tripulada por tres personas y sin bandera visible, transportaba un cargamento ilícito a unas ochenta millas náuticas de la costa. Durante la inspección inicial se constató la presencia de compartimentos estancos sellados y sistemas rudimentarios de navegación satelital. La nave fue remolcada al puerto de Buenaventura para el procedimiento judicial correspondiente y la verificación técnica del cargamento incautado.',
+      'Unidades de Guardacostas de la Armada Nacional, en coordinación con aeronaves de patrullaje marítimo internacional, lograron la interdicción de un artefacto naval tipo semisumergible en aguas del Pacífico colombiano. La embarcación, tripulada por tres personas y sin bandera visible, transportaba un cargamento ilícito a unas ochenta millas náuticas de la costa.\n\nDurante la inspección inicial se constató la presencia de compartimentos estancos sellados y sistemas rudimentarios de navegación satelital diseñados para evadir radares costeros de corto alcance. La nave fue remolcada al puerto de Buenaventura para el procedimiento judicial correspondiente y la verificación técnica del cargamento incautado, mientras el mando naval reiteró que la cooperación regional resulta indispensable frente a rutas marítimas cada vez más dispersas.',
     keyVocabulary: [
       {term: 'semisumergible', english: 'semi-submersible craft'},
       {term: 'interdicción', english: 'interdiction'},
@@ -104,11 +104,11 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
   'es-seed-tech-02': {
     studyExcerpt:
-      'La provincia de Jujuy consolida la expansión de parques solares fotovoltaicos integrados a sistemas de almacenamiento con baterías de iones de litio en la Puna argentina. El proyecto Cauchari, situado a más de cuatro mil metros sobre el nivel del mar, genera energía limpia para el Sistema Interconectado Nacional. No obstante, analistas del sector energético señalan que la saturación de líneas de transporte de alta tensión representa un cuello de botella crítico para la viabilidad económica de nuevos desarrollos privados en el norte del país, exigiendo mayor coordinación regulatoria entre las provincias y la administración federal.',
+      'La provincia de Jujuy consolida la expansión de parques solares fotovoltaicos integrados a sistemas de almacenamiento con baterías de iones de litio en la Puna argentina. El proyecto Cauchari, situado a más de cuatro mil metros sobre el nivel del mar, aprovecha uno de los índices de radiación más altos del hemisferio para inyectar energía limpia al Sistema Interconectado Nacional y reducir el consumo de combustibles importados en el norte del país.\n\nNo obstante, analistas del sector energético advierten que el entusiasmo oficial suele pasar por alto el obstáculo más costoso de la transición: la saturación de las líneas de transporte de alta tensión. Sin nuevas estaciones transformadoras ni reglas claras para repartir el costo de ampliar la red entre la nación y las provincias, los parques recién construidos corren el riesgo de limitar su despacho justo en las horas de mayor generación.\n\nPor eso, varios consultores sostienen que el verdadero examen para la matriz energética del noroeste no será instalar más paneles, sino construir previsibilidad regulatoria a largo plazo. Si las disputas tarifarias y las demoras en las licitaciones persisten, los capitales privados que hoy miran al litio y al sol de la Puna podrían desplazar sus inversiones hacia mercados vecinos con marcos contractuales más estables.',
     keyVocabulary: [
       {term: 'matriz energética', english: 'energy matrix / mix'},
       {term: 'líneas de transporte', english: 'transmission lines'},
-      {term: 'cuello de botella', english: 'bottleneck'},
+      {term: 'previsibilidad regulatoria', english: 'regulatory predictability'},
       {term: 'almacenamiento', english: 'storage'},
     ],
   },
@@ -124,16 +124,17 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
   'es-seed-culture-04': {
     studyExcerpt:
-      'Especialistas del Instituto Nacional de Antropología e Historia presentaron los avances en las obras de recimentación del patrimonio novohispano en el Centro Histórico capitalino. Las técnicas combinan pilotes de control con inyecciones de bentonita para contrarrestar el hundimiento diferencial provocado por la extracción de mantos freáticos en la cuenca del Valle de México.',
+      'Especialistas del Instituto Nacional de Antropología e Historia presentaron los avances en las obras de recimentación del patrimonio novohispano en el Centro Histórico capitalino. Las técnicas actuales combinan pilotes de control regulables con inyecciones selectivas de bentonita para contrarrestar el hundimiento diferencial provocado durante décadas por la extracción intensiva de mantos freáticos en la cuenca del Valle de México.\n\nAunque los informes oficiales destacan la precisión de la ingeniería moderna, varios restauradores entrevistados prefieren hablar de una tregua provisional antes que de una solución definitiva. Cada temporada de lluvias y cada sismo de mediana intensidad alteran nuevamente las cargas sobre muros de tezontle y cantera que nunca fueron concebidos para soportar un suelo en movimiento constante.\n\nEn el fondo, coinciden los conservadores, el debate trasciende las fachadas coloniales y apunta al modelo hidráulico de toda la metrópoli. Mientras la ciudad siga dependiendo del bombeo profundo para abastecer a millones de habitantes, los equipos de patrimonio se verán obligados a corregir una y otra vez inclinaciones estructurales que la propia expansión urbana vuelve a acelerar.',
     keyVocabulary: [
       {term: 'recimentación', english: 'underpinning / foundation repair'},
       {term: 'hundimiento diferencial', english: 'differential settling / subsidence'},
       {term: 'mantos freáticos', english: 'groundwater tables / aquifers'},
+      {term: 'tregua provisional', english: 'temporary truce / reprieve'},
     ],
   },
   'pt-seed-maritime-01': {
     studyExcerpt:
-      'A Marinha do Brasil deflagrou uma nova fase da Operação Amazônia Azul no Atlântico Sul, visando coibir a pesca predatória não autorizada dentro da Zona Econômica Exclusiva. Fragatas e aeronaves de patrulha realizaram abordagens e inspeções documentais em pesqueiros estrangeiros que navegavam em área de preservação. Segundo o comando de operações navais, a ação coordenada com o Ibama visa garantir a soberania marítima e salvaguardar a biomassa pesqueira nacional.',
+      'A Marinha do Brasil deflagrou uma nova fase da Operação Amazônia Azul no Atlântico Sul, visando coibir a pesca predatória não autorizada dentro da Zona Econômica Exclusiva. Fragatas e aeronaves de patrulha realizaram abordagens e inspeções documentais em pesqueiros estrangeiros que navegavam próximos a áreas de preservação marinha.\n\nSegundo o comando de operações navais, a ação coordenada com o Ibama e com centros de monitoramento por satélite busca garantir a soberania marítima e salvaguardar a biomassa pesqueira nacional. Especialistas em direito do mar observaram ainda que a presença contínua de navios de patrulha reduz a subnotificação de embarcações que desligam seus transmissores ao se aproximar do limite das duzentas milhas náuticas.',
     keyVocabulary: [
       {term: 'pesca predatória', english: 'predatory / illegal fishing'},
       {term: 'Zona Econômica Exclusiva', english: 'Exclusive Economic Zone (EEZ)'},
@@ -143,22 +144,22 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
   'pt-seed-economy-02': {
     studyExcerpt:
-      'O polo industrial de Camaçari na Bahia assinou memorandos de entendimento para a implantação de usinas de hidrogênio verde voltadas à exportação de amônia para a Europa. Representantes do setor ressaltam que o acesso portuário no terminal de Aratu e os recursos eólicos do semiárido conferem vantagem competitiva ao estado, embora a definição de marcos regulatórios tributários ainda gere cautela entre investidores internacionais.',
+      'O polo industrial de Camaçari, na Bahia, assinou novos memorandos de entendimento para a implantação de usinas de hidrogênio verde voltadas à exportação de amônia renovável para mercados europeus. Representantes do setor ressaltam que a proximidade do terminal portuário de Aratu e a abundância de parques eólicos e solares no semiárido conferem ao estado uma vantagem competitiva difícil de igualar em outras regiões.\n\nAinda assim, economistas do setor energético encaram os anúncios bilionários com cautela calculada. Memorandos não equivalem a decisões finais de investimento, e muitos projetos seguem dependentes de uma regulamentação tributária estável, bem como de certificados internacionais que comprovem a origem limpa da eletricidade usada na eletrólise ao longo de todo o ano.\n\nPara parte dos analistas, o verdadeiro dilema vai além de exportar combustível verde a baixo custo: trata-se de decidir se o país aproveitará essa cadeia para descarbonizar indústrias locais, como fertilizantes e siderurgia, ou se repetirá o papel histórico de fornecedor de insumos primários sujeito às prioridades comerciais de compradores externos.',
     keyVocabulary: [
       {term: 'hidrogênio verde', english: 'green hydrogen'},
-      {term: 'memorando de entendimento', english: 'memorandum of understanding'},
-      {term: 'marcos regulatórios', english: 'regulatory frameworks'},
+      {term: 'memorandos de entendimento', english: 'memoranda of understanding'},
+      {term: 'regulamentação tributária', english: 'tax regulation'},
       {term: 'vantagem competitiva', english: 'competitive advantage'},
     ],
   },
   'pt-seed-scitech-03': {
     studyExcerpt:
-      'Investigadores do Instituto Superior Técnico de Lisboa desenvolveram novos algoritmos de inteligência artificial aplicados a imagens multiespectrais de satélite para deteção precoce de descargas poluentes e derrames de hidrocarbonetos na costa atlântica. O sistema permite alertar a capitania dos portos em menos de vinte minutos após a passagem orbital do satélite.',
+      'Investigadores do Instituto Superior Técnico de Lisboa desenvolveram novos algoritmos de inteligência artificial aplicados a imagens multiespectrais de satélite para a deteção precoce de descargas poluentes e derrames de hidrocarbonetos na costa atlântica. O sistema cruza variações sutis na refletância da superfície marítima com dados de vento e correntes, permitindo alertar a capitania dos portos em menos de vinte minutos após a passagem orbital.\n\nApesar dos resultados promissores em testes controlados, membros da equipa sublinham que a tecnologia, por si só, não substitui a fiscalização no terreno nem resolve o problema da impunidade em alto-mar. Falsos positivos provocados por algas ou nevoeiro denso ainda exigem validação humana, e muitos navios responsáveis por lavagens ilegais de tanques operam de noite, fora do alcance de sensores puramente óticos.\n\nPor essa razão, os cientistas defendem que o valor prático da plataforma dependerá menos da sofisticação do código e mais da coordenação jurídica entre autoridades costeiras europeias. Sem partilha rápida de provas admissíveis em tribunal, alertam, os relatórios de satélite correm o risco de documentar danos ambientais com precisão cirúrgica sem jamais dissuadir quem os provoca.',
     keyVocabulary: [
       {term: 'imagens multiespectrais', english: 'multispectral imagery'},
       {term: 'derrames de hidrocarbonetos', english: 'hydrocarbon / oil spills'},
       {term: 'deteção precoce', english: 'early detection'},
-      {term: 'passagem orbital', english: 'orbital pass'},
+      {term: 'dissuadir', english: 'to deter'},
     ],
   },
   'pt-seed-society-04': {
@@ -183,17 +184,17 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
   'es-seed-politics-06': {
     studyExcerpt:
-      'El estancamiento de la reforma al código de aguas en el Senado chileno revela menos un desacuerdo técnico sobre caudales ecológicos que una disputa de fondo sobre descentralización fiscal. Aunque el Ejecutivo insiste en que los permisos temporales darán certidumbre tanto a las comunidades agrícolas como a las faenas mineras del norte, varios gobernadores regionales temen que la centralización de los criterios hídricos reste margen de negociación a las provincias productoras. Si el proyecto no logra consensos antes del receso legislativo, es probable que la inversión minera se postergue hasta el próximo ciclo electoral.',
+      'El prolongado estancamiento de la reforma al código de aguas en el Senado chileno revela menos un desacuerdo técnico sobre caudales ecológicos que una disputa de fondo sobre la descentralización fiscal. Aunque el Ejecutivo insiste en que los permisos temporales darán certidumbre jurídica tanto a las comunidades agrícolas como a las faenas mineras del norte, varios gobernadores regionales temen que la concentración de los criterios hídricos en Santiago reste margen de negociación a las provincias productoras.\n\nEn los pasillos legislativos, pocos parlamentarios se oponen abiertamente a proteger las cuencas sobreexplotadas; lo que paraliza las votaciones es quién administrará los fondos de compensación y bajo qué condiciones se renovarán las concesiones existentes. Para los analistas de política pública, invocar la urgencia ambiental se ha convertido en un recurso retórico conveniente para bloques que, en realidad, defienden equilibrios presupuestarios muy distintos.\n\nSi la comisión mixta no logra consensos verificables antes del receso legislativo, es probable que varios proyectos de inversión minera se posterguen hasta el próximo ciclo electoral. Más preocupante aún, advierten economistas consultados, es que la incertidumbre prolongada debilita la confianza de las comunidades locales, que ven pasar años de promesas técnicas sin mejoras visibles en el acceso cotidiano al agua.',
     keyVocabulary: [
       {term: 'estancamiento', english: 'stalemate / gridlock'},
       {term: 'caudales ecológicos', english: 'ecological water flows'},
-      {term: 'faenas mineras', english: 'mining operations'},
       {term: 'margen de negociación', english: 'room to negotiate'},
+      {term: 'recurso retórico', english: 'rhetorical device'},
     ],
   },
   'es-seed-economy-07': {
     studyExcerpt:
-      'La administración del puerto de Veracruz puso en operación cuatro carriles equipados con escáneres de rayos X de alto rendimiento para inspeccionar contenedores sin abrir los sellos aduaneros. De acuerdo con la autoridad portuaria, la medida busca reducir en un treinta por ciento los tiempos de espera del autotransporte de carga que conecta el Golfo con el corredor industrial del Bajío. Al mismo tiempo, las agencias aduanales deberán remitir los manifiestos digitales con seis horas de anticipación para evitar cuellos de botella en las garitas de salida.',
+      'La administración del puerto de Veracruz puso en operación cuatro carriles equipados con escáneres de rayos X de alto rendimiento para inspeccionar contenedores sin abrir los sellos aduaneros. De acuerdo con la autoridad portuaria, la medida busca reducir en un treinta por ciento los tiempos de espera del autotransporte de carga que conecta el Golfo con el corredor industrial del Bajío.\n\nAl mismo tiempo, las agencias aduanales deberán remitir los manifiestos digitales con seis horas de anticipación para evitar cuellos de botella en las garitas de salida. Aunque las cámaras de comercio celebraron la inversión en tecnología no intrusiva, representantes de pequeños transportistas señalaron que la transición exigirá capacitación adicional y plataformas estables para no penalizar a quienes carecen de departamentos propios de logística.',
     keyVocabulary: [
       {term: 'sellos aduaneros', english: 'customs seals'},
       {term: 'autotransporte de carga', english: 'freight trucking'},
@@ -203,7 +204,7 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
   'pt-seed-politics-05': {
     studyExcerpt:
-      'Durante debate em São Paulo, tributaristas e prefeitos divergiram sobre os efeitos da transição para a cobrança do imposto no destino prevista na reforma tributária. Os defensores da mudança sustentam que o novo modelo elimina a guerra fiscal entre municípios e favorece cidades mais populosas com menor base industrial. Por outro lado, gestores de polos de serviços argumentam que o período de compensação pode se mostrar insuficiente caso a arrecadação caia mais rápido do que o previsto nos primeiros cinco anos.',
+      'Durante um debate em São Paulo, tributaristas e prefeitos divergiram abertamente sobre os efeitos práticos da transição para a cobrança do imposto no destino prevista na reforma tributária. Os defensores da mudança sustentam que o novo modelo encerra décadas de guerra fiscal entre municípios e favorece cidades populosas que hoje concentram consumo, mas dispõem de base industrial reduzida.\n\nPor outro lado, gestores de polos de serviços argumentam que o período de compensação pode se revelar insuficiente caso a arrecadação caia mais depressa do que o projetado nos primeiros cinco anos. Sob um discurso de responsabilidade fiscal, muitos desses municípios temem perder autonomia para financiar redes próprias de saúde e transporte justamente quando a demanda local continua crescendo.\n\nNa avaliação de economistas independentes, o impasse mostra que a reforma dificilmente será julgada apenas pela simplificação das alíquotas. O verdadeiro teste político ocorrerá quando os prefeitos precisarem explicar aos eleitores que o fim dos benefícios fiscais isolados exige cooperação federativa de longo prazo — um argumento tecnicamente sólido, mas raramente popular em anos eleitorais.',
     keyVocabulary: [
       {term: 'imposto no destino', english: 'destination-based tax'},
       {term: 'guerra fiscal', english: 'tax competition / fiscal war'},
@@ -1079,7 +1080,11 @@ GRADING RULES (STRICT FIDELITY):
     const pending: Array<{rawItem: RawFeedItem; source: SourceFeedConfig; hashId: string}> = [];
     for (const {source, items} of fetchedBySource) {
       fetchedCount += items.length;
-      const maxPerFeed = source.mediaType === 'text' ? 6 : 3;
+      // Full-article feeds (e.g., Global Voices, Agência Brasil) supply multi-paragraph Level 2+/3 passages,
+      // so ingest up to 12 items from them while keeping short-teaser feeds capped at 6 and audio at 3.
+      const hasFullArticles =
+        source.mediaType === 'text' && items.some((it) => countWords(it.description) >= 150);
+      const maxPerFeed = source.mediaType === 'audio' ? 3 : hasFullArticles ? 12 : 6;
       for (const rawItem of items.slice(0, maxPerFeed)) {
         const hashId = `${source.language}-${source.mediaType}-${this.hashUrl(rawItem.link).slice(0, 16)}`;
         if (this.cache.has(hashId)) {
@@ -1120,9 +1125,7 @@ GRADING RULES (STRICT FIDELITY):
   }
 
   private capWords(text: string, maxWords: number): string {
-    const words = text.split(/\s+/).filter(Boolean);
-    if (words.length <= maxWords) return text;
-    return `${words.slice(0, maxWords).join(' ')}…`;
+    return capWordsPreservingParagraphs(text, maxWords);
   }
 
   private async analyzeItem(

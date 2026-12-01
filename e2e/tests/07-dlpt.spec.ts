@@ -369,3 +369,28 @@ test('DLPT: when fewer usable passages exist, a smaller set finishes gracefully 
   await expect(results).toBeVisible();
   await expect(results.getByTestId('dlpt-shortened-note')).toContainText('Only 2 passages were available');
 });
+
+test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, paragraph breaks preserved after feedback', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '3', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  const qCount = await questions(page).count();
+  expect(qCount).toBeGreaterThanOrEqual(1);
+  expect(qCount).toBeLessThanOrEqual(3);
+
+  const passageEl = page.getByTestId('dlpt-passage-text');
+  const rawText = (await passageEl.textContent()) ?? '';
+  expect(rawText.split(/\n\s*\n/).filter(Boolean).length).toBeGreaterThanOrEqual(2);
+  expect(rawText.split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(190);
+
+  // Answering highlights evidence while keeping the paragraph breaks intact.
+  await questions(page).first().getByRole('radio').first().check();
+  await expect(passageEl.locator('mark')).toBeVisible();
+  const afterHighlight = (await passageEl.textContent()) ?? '';
+  expect(afterHighlight.split(/\n\s*\n/).filter(Boolean).length).toBeGreaterThanOrEqual(2);
+});
