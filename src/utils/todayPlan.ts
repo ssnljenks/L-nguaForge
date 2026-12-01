@@ -324,7 +324,8 @@ export interface TodayPlanBriefItem {
   title: string;
   subtitle: string;
   minutes: number;
-  drillType: 'dlpt' | 'gist';
+  /** Always a DLPT drill. The gist drill is parked until real feed audio has transcripts (FEAT-DLPT-TAB.md). */
+  drillType: 'dlpt';
   targetSkill: 'listening' | 'reading';
   targetLevel: BriefIlrLevel;
   briefItem: BriefItem;
@@ -449,7 +450,7 @@ function isSpeakingFixCategory(topError: RankedErrorPattern | null): boolean {
  * Generates the daily 3-item (~25 min) training plan locally with zero AI calls.
  *
  * (1) Vocab warm-up of FSRS cards due today.
- * (2) Brief drill (DLPT or Gist) for the weaker of Listening/Reading at the right level from all topics.
+ * (2) Brief DLPT drill for the weaker of Listening/Reading at the right level from all topics.
  * (3) Speaking item (amber border): 2-min fix if a grammar/function error tops the list;
  *     otherwise OPI "Brief it back" on Item 2's story when speaking floor >= 2+, or a Role-play at probe level.
  *
@@ -553,22 +554,16 @@ export function generateTodayPlan(params: {
   });
 
   const effectiveSkill: 'listening' | 'reading' = chosenStory.mediaType === 'audio' ? 'listening' : 'reading';
-  const preferGist =
-    chosenStory.mediaType === 'audio' &&
-    !isWorkBrief &&
-    (profile.topError?.entry.category === 'gist' || Math.abs(dayNumber) % 3 === 1);
-  const drillType: 'dlpt' | 'gist' = preferGist ? 'gist' : 'dlpt';
+  const drillType = 'dlpt' as const;
 
   const briefItem: TodayPlanBriefItem = {
     id: 'brief',
     stepNumber: 2,
     title: isWorkBrief
       ? `Work Brief · ${domainInfo.shortLabel}`
-      : drillType === 'gist'
-        ? `Listening Gist · ILR ${chosenStory.ilrLevel}`
-        : `${effectiveSkill === 'listening' ? 'Listening' : 'Reading'} DLPT · ILR ${chosenStory.ilrLevel}`,
+      : `${effectiveSkill === 'listening' ? 'Listening' : 'Reading'} DLPT · ILR ${chosenStory.ilrLevel}`,
     subtitle: chosenStory.title,
-    minutes: drillType === 'gist' ? 6 : 10,
+    minutes: 10,
     drillType,
     targetSkill: effectiveSkill,
     targetLevel: chosenStory.ilrLevel,

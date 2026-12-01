@@ -970,7 +970,6 @@ export default function App() {
                     onSaveVocab={handleSaveVocab}
                     onLogHistory={handleLogHistory}
                     onSaveDlptResult={handleSaveDlptResult}
-                    onRecordErrorLog={handleRecordErrorLog}
                     onAppendErrorEvents={handleAppendErrorEvents}
                     onBriefItBack={handleBriefItBack}
                     onLaunchSpeakingPlanStep={handleLaunchSpeakingPlanStep}

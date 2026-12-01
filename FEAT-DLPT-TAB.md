@@ -229,6 +229,15 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
 - **Cost per new passage:** one `gemini-3.8-flash` call (questions) + one `gemini-3.1-flash-lite` call (answer check),
   plus 1–2 TTS calls for listening; all cached for everyone (questions 6 h, audio 24 h).
 
+## Future features
+
+- **Real broadcast listening** with transcripts (see Phase 5).
+- **Gist drill** (listen, then write a 3-sentence English summary graded for additions, omissions and distortions). It
+  needs a transcript of the audio, which real feed audio never has, so it is out of the UI: Today offers only DLPT
+  drills. The code is parked, not deleted: `src/components/brief/BriefGistModal.tsx` and `brief/gist/*`,
+  `POST /api/brief/grade-gist`, `src/utils/gistLogic.ts`, and the `gist` eval. Bring it back once a transcript source
+  exists (or for the DLPT tab's listening passages, whose text is known).
+
 ## Not verified
 
 - **WebKit / Safari**: Playwright's WebKit can't start in this container (system libraries missing; the Ubuntu mirror
@@ -251,10 +260,9 @@ were reformatted by Prettier (whitespace only): main already failed CI's format 
   They are still rate-limited and harmless; remove them in a follow-up if Today doesn't need them.
 - `todayPlan.ts` orders Brief levels with a fixed `['2','2+','3','3+']` list; items rated 1 or 1+ get index -1 there.
   It only affects which story Today picks; it doesn't crash.
-- The Today plan still offers the Gist drill, which needs a transcript that real feed audio never has; in production
-  it can only run on practice text.
-- **Today's DLPT drill** (`BriefDrillModal`) still plays audio **once**; the Portuguese guide says twice. It also
-  still uses the old drill endpoint and audio items without transcripts. Worth aligning with the tab's rules.
+- **Fixed in the follow-up:** Today's DLPT drill (`BriefDrillModal`) now plays listening audio **twice** with a tone
+  before the second play in test conditions, for both languages (same rule as the tab; the shared rule profiles in
+  `dlptRules.ts` say so), and Today no longer offers the **Gist** drill (see "Future features").
 - e2e: `08-errors-fix-today` now produces its errors with a DLPT set instead of the Gist drill (which lived in the
   Brief tab); `13-failure-states` lost the two feed tests (the tab's outage and offline tests are in `07-dlpt`).
 
@@ -270,8 +278,7 @@ were reformatted by Prettier (whitespace only): main already failed CI's format 
    with a link is allowed. Without it, real passages above level 2 will be scarce. Consider adding Spanish and
    Portuguese feeds that carry full article text under an open licence (check each licence first).
 4. **Phone test** with `TESTING.md` › DLPT (D-1 to D-17) on an iPhone and an Android phone.
-5. Decide whether to remove the now-unused `/api/brief/search-headlines` and `/api/brief/study-excerpt` routes, and
-   whether Today should keep offering the Gist drill.
+5. Decide whether to remove the now-unused `/api/brief/search-headlines` and `/api/brief/study-excerpt` routes.
 6. Optional: rename "Test prep" to "OPI" so the two test tabs read clearly.
 7. Environment note: to read the guides, this cloud session's "L-nguaForge" environment now also allows `dliflc.edu`
    and `www.dliflc.edu`. Remove them in the environment settings if you don't want that.

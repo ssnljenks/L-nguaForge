@@ -104,7 +104,7 @@ export const BriefDrillModal: React.FC<BriefDrillModalProps> = ({
   const [flaggedPassages, setFlaggedPassages] = useState<Record<string, boolean>>({});
 
   // Audio single-play enforcement & Practice replay-with-transcript state
-  const audio = useDrillAudio();
+  const audio = useDrillAudio(profile.audioPlays);
   const {pauseAll: pauseAllAudio} = audio;
 
   // Adaptive step notice in Practice mode

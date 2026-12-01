@@ -71,7 +71,12 @@ export interface DlptRuleProfile {
   allowFlag: boolean;
   allowEndReview: boolean;
   hideNextUntilPageComplete: boolean;
-  singleAudioPlay: boolean;
+  /**
+   * Plays per listening passage in test conditions: 2, with a tone before the second play. The Lower-Range guide says
+   * every passage plays twice; the CA guide says some play once and some twice without saying which, so the app
+   * plays every passage twice (same rule as the DLPT tab).
+   */
+  audioPlays: number;
   allowAnswerWhileAudioPlays: boolean;
   audioReplaysOnReview: boolean;
   noGuessingPenalty: boolean;
@@ -94,7 +99,7 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
     allowFlag: false,
     allowEndReview: false,
     hideNextUntilPageComplete: true,
-    singleAudioPlay: true,
+    audioPlays: 2,
     allowAnswerWhileAudioPlays: true,
     audioReplaysOnReview: false,
     noGuessingPenalty: true,
@@ -115,9 +120,9 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
           'Every question on the current page must be answered before Next appears. There is no back navigation or end-of-test review.',
       },
       {
-        heading: 'Single audio playback',
+        heading: 'Audio plays twice',
         detail:
-          'Listening passages play once in test conditions. You may read questions and select answers while the audio is playing.',
+          'Each listening passage plays twice, with a short tone before the second play, then no more replays. (On the real test some passages play only once; the guide does not say which.) You may answer while the audio plays.',
       },
       {
         heading: 'Passage question caps',
@@ -138,7 +143,7 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
     allowFlag: true,
     allowEndReview: true,
     hideNextUntilPageComplete: false,
-    singleAudioPlay: true,
+    audioPlays: 2,
     allowAnswerWhileAudioPlays: true,
     audioReplaysOnReview: false,
     noGuessingPenalty: true,
@@ -159,9 +164,9 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
           'Use "Flag to return" on any page and revisit pages from the end-of-session review screen to adjust answers before submitting.',
       },
       {
-        heading: 'Audio plays once — never replays on review',
+        heading: 'Audio plays twice — never replays on review',
         detail:
-          'Listening passages play once only, even if you jump back to a flagged page during review. You can mark answers while listening.',
+          'Each listening passage plays twice, with a short tone before the second play, and never again, even if you jump back to a flagged page during review. You can mark answers while listening.',
       },
       {
         heading: 'No guessing penalty',
