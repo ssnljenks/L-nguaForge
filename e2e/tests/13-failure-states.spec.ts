@@ -156,9 +156,7 @@ test('OPI: when the browser refuses to speak, the examiner can be heard with a t
   // (Gemini TTS) clip is refused by the autoplay policy.
   await page.addInitScript(() => {
     (window.speechSynthesis as unknown as {speak: () => void}).speak = () => {};
-    HTMLMediaElement.prototype.play = function () {
-      return Promise.reject(new DOMException('play() can only be initiated by a user gesture.', 'NotAllowedError'));
-    };
+    (window as unknown as {e2eAudio: {refuse: (on: boolean) => void}}).e2eAudio.refuse(true);
   });
   await page.goto('/');
   await gotoTab(page, 'Test prep');
