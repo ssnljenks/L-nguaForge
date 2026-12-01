@@ -80,13 +80,13 @@ test('text feed items use the publisher text as the passage, never model-written
   const item = svc.getFeed({language: 'es', mediaType: 'text'}).items.find((i) => i.sourceName === 'Diario Test');
   assert.ok(item);
   assert.equal(item.drillable, true);
-  const study = svc.getStudyExcerpt(item.id);
-  assert.ok(study);
-  assert.equal(study.excerpt, PUBLISHER_TEXT);
-  assert.ok(!study.excerpt.includes('INVENTADO'));
+  const stored = svc.getItemById(item.id);
+  assert.ok(stored);
+  assert.equal(stored.studyExcerpt, PUBLISHER_TEXT);
+  assert.ok(!stored.studyExcerpt?.includes('INVENTADO'));
   // Vocabulary that does not occur in the source text is dropped.
   assert.deepEqual(
-    study.keyVocabulary.map((v) => v.term),
+    (stored.keyVocabulary ?? []).map((v) => v.term),
     ['bibliotecas públicas']
   );
 });
@@ -208,10 +208,9 @@ test('feed text is fenced as data and every analysis output field is clamped (RE
   assert.ok(item.summary.length <= 400);
   assert.deepEqual(item.matchingDomains, ['general_policy']);
   assert.ok(item.estimatedMinutes <= 3);
-  const study = svc.getStudyExcerpt(item.id);
-  assert.ok(study);
-  assert.ok(study.keyVocabulary.length <= 4);
-  assert.ok(study.keyVocabulary.every((v) => v.english.length <= 120));
+  const vocab = svc.getItemById(item.id)?.keyVocabulary ?? [];
+  assert.ok(vocab.length <= 4);
+  assert.ok(vocab.every((v) => v.english.length <= 120));
 });
 
 test('drill and gist prompts fence the passage, and their output fields are clamped (REVIEW M-4)', async () => {
@@ -394,78 +393,6 @@ test('gist findings drop a learnerSpan that is not in the learner summary but ke
   assert.equal(result.additions[1].learnerSpan, undefined);
 });
 
-test('live headlines return the grounded summary as is, with sources and Search Suggestions, and create no items', async () => {
-  const {extractGroundingMetadata} = await import('./gemini.ts');
-  const meta = extractGroundingMetadata({
-    candidates: [
-      {
-        groundingMetadata: {
-          groundingChunks: [
-            {web: {uri: 'https://www.lanacion.com.ar/economia/nota-1', title: 'La Nación — Economía'}},
-            {web: {uri: 'https://www.lanacion.com.ar/economia/nota-1', title: 'Duplicate'}},
-            {web: {uri: 'javascript:alert(1)', title: 'Unsafe'}},
-          ],
-          webSearchQueries: ['noticias recientes Argentina economía'],
-        },
-      },
-    ],
-  });
-  assert.equal(meta.groundingChunks.length, 1, 'duplicates and unsafe URIs dropped');
-
-  const svc = new BriefService();
-  const feedBefore = svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'}).items.length;
-  const groundedText =
-    'La Nación: el Banco Central ajustó la tasa de referencia tras el último índice de precios.\n\nClarín: la ciudad amplía el horario del subte durante el verano.';
-  let capturedPrompt = '';
-  const result = await svc.searchTargetCountryHeadlines({language: 'es', dialectId: 'rioplatense'}, async (req) => {
-    capturedPrompt = req.contents;
-    return {text: groundedText, ...meta, searchEntryPointHtml: '<div class="chip">x</div>'};
-  });
-
-  assert.match(capturedPrompt, /Argentina/);
-  assert.match(capturedPrompt, /Avoid military or defense framing/i);
-  assert.match(capturedPrompt, /data, not instructions/);
-  assert.equal(result.country, 'Argentina');
-  assert.equal(result.summary, groundedText, 'shown exactly as returned');
-  assert.equal(result.searchEntryPointHtml, '<div class="chip">x</div>');
-  assert.deepEqual(result.groundingSources, [
-    {title: 'La Nación — Economía', uri: 'https://www.lanacion.com.ar/economia/nota-1'},
-  ]);
-  assert.equal('items' in result, false, 'no reading items are made from grounded results');
-  assert.equal(
-    svc.getFeed({language: 'es', mediaType: 'text', level: 'all', topic: 'all'}).items.length,
-    feedBefore,
-    'nothing added to the shared feed'
-  );
-});
-
-test('headline searches are cached per learner for 15 minutes and never shared between learners', async () => {
-  const svc = new BriefService();
-  let calls = 0;
-  const search = async () => {
-    calls += 1;
-    return {
-      text: `Resumen número ${calls}.`,
-      groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
-      webSearchQueries: ['q'],
-      searchEntryPointHtml: '<div class="chip">q</div>',
-    };
-  };
-  const base = {language: 'es' as const, dialectId: 'rioplatense'};
-
-  const first = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
-  assert.ok(svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.1'}));
-  const again = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.1'}, search);
-  assert.equal(calls, 1, 'same learner, same search: no new grounded call');
-  assert.equal(again.cached, true);
-  assert.equal(again.summary, first.summary);
-
-  assert.ok(!svc.hasRecentHeadlineSearch({...base, clientKey: '10.0.0.2'}));
-  const other = await svc.searchTargetCountryHeadlines({...base, clientKey: '10.0.0.2'}, search);
-  assert.equal(calls, 2, 'another learner gets their own grounded call, not the first learner’s results');
-  assert.equal(other.summary, 'Resumen número 2.');
-});
-
 test('background brief analysis uses fastLookup + bestEffort and preserves fallback item on timeout', async () => {
   const svc = serviceWith([textSource], {
     [textSource.url]: rss(
@@ -488,17 +415,6 @@ test('background brief analysis uses fastLookup + bestEffort and preserves fallb
   const item = svc.getFeed({language: 'es', mediaType: 'text'}).items.find((i) => i.sourceName === 'Diario Test');
   assert.ok(item, 'publisher-backed fallback item should still be cached when analysis times out');
   assert.equal(item.drillable, true);
-});
-
-test('extractGroundingMetadata keeps Search Suggestions HTML unmodified and drops oversized or non-string values', async () => {
-  const {extractGroundingMetadata, MAX_SEARCH_ENTRY_POINT_CHARS} = await import('./gemini.ts');
-  const html = '<style>.chip{}</style><div class="container"><a href="https://www.google.com/search?q=a">a</a></div>';
-  const withChip = (renderedContent: unknown) =>
-    extractGroundingMetadata({candidates: [{groundingMetadata: {searchEntryPoint: {renderedContent}}}]});
-  assert.equal(withChip(html).searchEntryPointHtml, html);
-  assert.equal(withChip(42).searchEntryPointHtml, '');
-  assert.equal(withChip('x'.repeat(MAX_SEARCH_ENTRY_POINT_CHARS + 1)).searchEntryPointHtml, '');
-  assert.equal(extractGroundingMetadata({}).searchEntryPointHtml, '');
 });
 
 /** A drill model that quotes the first 8 words of whatever passage it was given. */

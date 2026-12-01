@@ -256,8 +256,14 @@ estimate prefers Test-like sets and skips sample data (Today's profile uses it t
 `App.tsx` passes `dlptResults` to the tab and renames the tab label. `PermissionsModal.tsx` and `devicePermissions.ts`
 were reformatted by Prettier (whitespace only): main already failed CI's format check on them.
 
-- `POST /api/brief/search-headlines` and `GET /api/brief/study-excerpt` have no caller once the tab stops using them.
-  They are still rate-limited and harmless; remove them in a follow-up if Today doesn't need them.
+- **Removed in the follow-up:** `POST /api/brief/search-headlines` (live headlines, Google Search grounding) and
+  `GET /api/brief/study-excerpt`, with their tests and everything only they used: the service methods and headline
+  cache, the Gemini grounded-search client and its fake, `GROUNDED_SEARCH_DAILY_PER_IP` / `GROUNDED_SEARCH_DAILY_CAP`
+  (config and README), the response types and `briefNewsCountry.ts`. Kept because other code uses them: `quota.ts`
+  (Gemini daily cap, Live sessions), the stored items' `studyExcerpt` and vocabulary (drills), `/brief/feed`,
+  `/brief/drill`, `/brief/grade-gist` (parked Gist) and `/brief/refresh`.
+- `POST /api/brief/refresh` has no caller either since the Refresh button went (the feeds still refresh every 3 hours
+  on the server). Not removed, since it wasn't on the list; remove it if you don't want a manual refresh endpoint.
 - `todayPlan.ts` orders Brief levels with a fixed `['2','2+','3','3+']` list; items rated 1 or 1+ get index -1 there.
   It only affects which story Today picks; it doesn't crash.
 - **Fixed in the follow-up:** Today's DLPT drill (`BriefDrillModal`) now plays listening audio **twice** with a tone
@@ -278,7 +284,8 @@ were reformatted by Prettier (whitespace only): main already failed CI's format 
    with a link is allowed. Without it, real passages above level 2 will be scarce. Consider adding Spanish and
    Portuguese feeds that carry full article text under an open licence (check each licence first).
 4. **Phone test** with `TESTING.md` › DLPT (D-1 to D-17) on an iPhone and an Android phone.
-5. Decide whether to remove the now-unused `/api/brief/search-headlines` and `/api/brief/study-excerpt` routes.
+5. Decide whether to keep `POST /api/brief/refresh` (no caller since the Refresh button went). If Cloud Run sets
+   `GROUNDED_SEARCH_DAILY_PER_IP` or `GROUNDED_SEARCH_DAILY_CAP`, remove them: nothing reads them any more.
 6. Optional: rename "Test prep" to "OPI" so the two test tabs read clearly.
 7. Environment note: to read the guides, this cloud session's "L-nguaForge" environment now also allows `dliflc.edu`
    and `www.dliflc.edu`. Remove them in the environment settings if you don't want that.

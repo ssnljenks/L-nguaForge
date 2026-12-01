@@ -3,7 +3,6 @@ import type {
   BriefDrill,
   BriefItem,
   BriefMediaType,
-  BriefTopic,
   ChatStruggleSuggestion,
   DebriefReport,
   DlptPassagePayload,

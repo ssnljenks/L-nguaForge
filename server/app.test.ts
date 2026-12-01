@@ -6,12 +6,7 @@ import {createApp, jsonErrorHandler} from './app.ts';
 import {globalBriefService, type StoredBriefItem, validateDlptQuestions} from './briefService.ts';
 import {loadConfig, type ServerConfig} from './config.ts';
 import {UserFacingError} from './errors.ts';
-import type {
-  GenerateGroundedSearch,
-  GenerateStructured,
-  GroundedSearchRequest,
-  StructuredPromptRequest,
-} from './gemini.ts';
+import type {GenerateStructured, StructuredPromptRequest} from './gemini.ts';
 import {createRoleplayTokenSealer} from './roleplayToken.ts';
 
 const roleplayTokens = createRoleplayTokenSealer(['app-test-secret']);
@@ -21,9 +16,7 @@ console.error = () => {};
 interface Harness {
   url: string;
   calls: StructuredPromptRequest[];
-  searchCalls: GroundedSearchRequest[];
   setResponse: (fn: GenerateStructured) => void;
-  setSearchResponse: (fn: GenerateGroundedSearch) => void;
 }
 
 const servers: http.Server[] = [];
@@ -31,23 +24,13 @@ after(() => servers.forEach((s) => s.close()));
 
 async function startApp(overrides: Partial<ServerConfig> = {}): Promise<Harness> {
   const calls: StructuredPromptRequest[] = [];
-  const searchCalls: GroundedSearchRequest[] = [];
   let respond: GenerateStructured = async () => ({});
-  let respondSearch: GenerateGroundedSearch = async () => ({
-    text: '{"headlines":[]}',
-    groundingChunks: [],
-    webSearchQueries: [],
-  });
   const generate: GenerateStructured = (request) => {
     calls.push(request);
     return respond(request);
   };
-  const searchGrounded: GenerateGroundedSearch = (request) => {
-    searchCalls.push(request);
-    return respondSearch(request);
-  };
   const config = {...loadConfig({TRUST_PROXY: '0'}), ...overrides};
-  const app = createApp({config, generate, searchGrounded, roleplayTokens});
+  const app = createApp({config, generate, roleplayTokens});
   app.use(jsonErrorHandler);
   const server = http.createServer(app);
   servers.push(server);
@@ -56,9 +39,7 @@ async function startApp(overrides: Partial<ServerConfig> = {}): Promise<Harness>
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
-    searchCalls,
     setResponse: (fn) => (respond = fn),
-    setSearchResponse: (fn) => (respondSearch = fn),
   };
 }
 
@@ -807,18 +788,7 @@ test('/api/brief routes return filtered feeds, DLPT drill questions, and study e
   assert.ok(workBody.items.length >= 1);
   assert.ok(workBody.items[0].matchingDomains.includes('maritime_surveillance'));
 
-  // 2. GET /api/brief/study-excerpt
-  const studyRes = await fetch(`${h.url}/api/brief/study-excerpt?briefId=${sample.id}`);
-  assert.equal(studyRes.status, 200);
-  const studyBody = await studyRes.json();
-  assert.equal(studyBody.briefId, sample.id);
-  assert.ok(studyBody.excerpt.length > 50);
-  assert.ok(Array.isArray(studyBody.keyVocabulary));
-
-  const missingStudy = await fetch(`${h.url}/api/brief/study-excerpt?briefId=nonexistent`);
-  assert.equal(missingStudy.status, 404);
-
-  // 3. POST /api/brief/drill (Phase 6 strict DLPT format with choices, justifications, trap types & source quotes)
+  // 2. POST /api/brief/drill (Phase 6 strict DLPT format with choices, justifications, trap types & source quotes)
   h.setResponse(async () => ({
     orientationLine:
       'This passage is from a Colombian broadcast reporting on a naval interdiction operation in the Pacific.',
@@ -1541,86 +1511,4 @@ test('the Gemini daily budget stops calls with a 429 the app can show', async ()
   } finally {
     geminiBudget.configure(0);
   }
-});
-
-test('POST /api/brief/search-headlines fetches grounded headlines by language/dialect and enforces guards', async () => {
-  const h = await startApp();
-  h.setSearchResponse(async () => ({
-    text: 'Público: a Câmara de Lisboa aprovou o alargamento da rede de transporte elétrico até 2027.',
-    groundingChunks: [
-      {
-        title: 'Público — Lisboa amplia transporte elétrico',
-        uri: 'https://www.publico.pt/2026/11/27/local/noticia/lisboa-transporte-eletrico',
-      },
-    ],
-    webSearchQueries: ['notícias recentes Portugal Lisboa transporte'],
-  }));
-
-  const res = await post(`${h.url}/api/brief/search-headlines`, {
-    language: 'pt',
-    dialect: 'eu_portuguese',
-  });
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.equal(body.country, 'Portugal');
-  assert.equal(body.language, 'pt');
-  assert.match(body.summary, /Lisboa/);
-  assert.equal(body.items, undefined, 'no drillable items are made from grounded results');
-  assert.equal(body.groundingSources.length, 1);
-  assert.equal(h.searchCalls.length, 1);
-  assert.match(h.searchCalls[0].contents, /Portugal/);
-
-  // Classification guard blocks classified terms in optional query without calling searchGrounded
-  const guarded = await post(`${h.url}/api/brief/search-headlines`, {
-    language: 'pt',
-    dialect: 'eu_portuguese',
-    query: 'TOP SECRET//NOFORN maritime routes',
-  });
-  assert.equal(guarded.status, 422);
-  assert.equal(h.searchCalls.length, 1);
-
-  // Invalid language returns 400
-  const invalid = await post(`${h.url}/api/brief/search-headlines`, {language: 'fr'});
-  assert.equal(invalid.status, 400);
-});
-
-function groundedHeadline(title: string) {
-  return {
-    text: title,
-    groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
-    webSearchQueries: ['noticias recientes'],
-    searchEntryPointHtml:
-      '<style>.chip{color:#000}</style><a class="chip" href="https://www.google.com/search?q=x">x</a>',
-  };
-}
-
-test('POST /api/brief/search-headlines: Search Suggestions returned, repeats cached, results kept out of the feed, daily cap per IP', async () => {
-  const h = await startApp({groundedSearchDailyPerIp: 2});
-  let n = 0;
-  h.setSearchResponse(async () => groundedHeadline(`Titular de prueba número ${++n} sobre la economía regional`));
-  const search = (query: string) =>
-    post(`${h.url}/api/brief/search-headlines`, {language: 'es', dialect: 'mexican', query});
-
-  const first = await search('energía cap-test');
-  assert.equal(first.status, 200);
-  const body = await first.json();
-  assert.match(body.searchEntryPointHtml, /class="chip"/);
-
-  // Same learner, same search: answered from the 15-minute cache, no billed call, not counted.
-  const repeat = await search('energía cap-test');
-  assert.equal(repeat.status, 200);
-  assert.equal((await repeat.json()).cached, true);
-  assert.equal(h.searchCalls.length, 1);
-
-  // Grounded results are for the learner who asked: never listed in the shared feed.
-  const feed = await (await fetch(`${h.url}/api/brief/feed?language=es&mediaType=text`)).json();
-  assert.ok(!feed.items.some((i: {sourceKind?: string}) => i.sourceKind === 'search'));
-
-  assert.equal((await search('agua cap-test')).status, 200);
-  assert.equal(h.searchCalls.length, 2);
-  const capped = await search('turismo cap-test');
-  assert.equal(capped.status, 429);
-  assert.match((await capped.json()).error, /limit for live headline searches/);
-  assert.equal(h.searchCalls.length, 2, 'over the cap: no grounded call');
-  assert.equal((await search('energía cap-test')).status, 200, 'cached answers still work over the cap');
 });

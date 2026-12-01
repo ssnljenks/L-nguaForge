@@ -78,7 +78,6 @@ async function withTtsServer(
     router,
     {
       generate: async () => ({}),
-      searchGrounded: async () => ({text: '', groundingChunks: [], webSearchQueries: []}),
       synthesizeSpeech,
       roleplayTokens: createRoleplayTokenSealer(['test-secret']),
     },

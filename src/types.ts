@@ -368,11 +368,6 @@ export type BriefIlrLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 /** Where a Brief item comes from: a publisher's RSS feed, or a LinguaForge practice passage (not real news). */
 export type BriefSourceKind = 'feed' | 'practice';
 
-export interface BriefGroundingSource {
-  title: string;
-  uri: string;
-}
-
 export interface BriefItem {
   id: string;
   title: string;
@@ -397,25 +392,6 @@ export interface BriefItem {
   drillable?: boolean;
   /** Origin of the item: a publisher's RSS feed, or a labelled LinguaForge practice passage. */
   sourceKind?: BriefSourceKind;
-}
-
-export interface BriefHeadlineSearchResponse {
-  country: string;
-  regionLabel: string;
-  language: TargetLanguage;
-  dialectId: string;
-  searchedAt: string;
-  /** The grounded answer as returned (a few short paragraphs in the target language). Shown as is, never reused. */
-  summary: string;
-  groundingSources: BriefGroundingSource[];
-  searchQueries: string[];
-  /**
-   * Google's Search Suggestions (groundingMetadata.searchEntryPoint.renderedContent, HTML + CSS). Google's terms
-   * require showing it, unmodified, wherever these grounded results are shown. Empty when none was returned.
-   */
-  searchEntryPointHtml: string;
-  /** True when the server answered from its 15-minute per-learner cache (no new grounded call). */
-  cached?: boolean;
 }
 
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';

@@ -216,42 +216,6 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
   return () => client as unknown as GoogleGenAI;
 }
 
-/** Stand-in for Google's Search Suggestions chip (the real one is HTML + CSS from groundingMetadata). */
-export const FAKE_SEARCH_ENTRY_POINT_HTML =
-  '<style>.chip{display:inline-block;padding:6px 12px;border-radius:16px;border:1px solid #ccc;font:14px sans-serif;color:#1f1f1f;background:#fff;text-decoration:none}</style>' +
-  '<div class="container"><a class="chip" href="https://www.google.com/search?q=noticias+recientes">noticias recientes</a></div>';
-
-/** Deterministic Google Search stand-in for GEMINI_FAKE=1 e2e runs. */
-export function createFakeSearchGenerator() {
-  return async (request: {contents: string}) => {
-    const isPortuguese = /\bPortuguese\b/i.test(request.contents);
-    if (isPortuguese) {
-      return {
-        text: 'Agência Brasil: o governo anunciou um novo pacote de investimentos em transporte ferroviário para ligar corredores agrícolas aos portos.\n\nFolha de S.Paulo: a prefeitura de São Paulo ampliou o horário das bibliotecas públicas nos fins de semana.',
-        groundingChunks: [
-          {
-            title: 'agenciabrasil.ebc.com.br',
-            uri: 'https://agenciabrasil.ebc.com.br/economia/noticia/transporte-ferroviario',
-          },
-        ],
-        webSearchQueries: ['notícias recentes Brasil'],
-        searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
-      };
-    }
-    return {
-      text: 'El Universal: las autoridades municipales amplían la red de energía solar en edificios públicos, escuelas y clínicas.\n\nMilenio: el metro de la Ciudad de México extiende su horario durante las fiestas de fin de año.',
-      groundingChunks: [
-        {
-          title: 'eluniversal.com.mx',
-          uri: 'https://www.eluniversal.com.mx/nacion/red-energia-solar-edificios-publicos',
-        },
-      ],
-      webSearchQueries: ['noticias recientes México'],
-      searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
-    };
-  };
-}
-
 /** Builds a valid 24 kHz mono 16-bit WAV buffer containing a short soft tone for fake/test TTS runs. */
 export function buildFakeWavBuffer(seconds = 0.08): Buffer {
   const sampleRate = 24_000;
