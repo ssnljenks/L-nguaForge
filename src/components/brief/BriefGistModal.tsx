@@ -56,9 +56,9 @@ export const BriefGistModal: React.FC<BriefGistModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="brief-gist-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/85 backdrop-blur-sm"
+      className="fixed inset-0 h-dvh z-50 flex items-center justify-center px-2 sm:px-5 pt-[max(0.5rem,var(--safe-top))] pb-[max(0.5rem,var(--safe-bottom))] bg-black/85 backdrop-blur-sm"
     >
-      <div className="relative flex flex-col w-full max-w-2xl max-h-[94vh] rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden">
+      <div className="relative flex flex-col w-full max-w-2xl max-h-full sm:max-h-[92dvh] rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-5 py-4 border-b border-[#23303E] bg-[#0B1117] space-y-2">
           <div className="flex items-start justify-between gap-3">

@@ -328,7 +328,7 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
       </div>
 
       {/* Mobile Sticky Thumb-Zone CTA */}
-      <div className="md:hidden fixed bottom-[60px] left-0 right-0 z-30 px-4 py-2.5 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E]">
+      <div className="md:hidden fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-2.5 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E]">
         <button
           type="button"
           onClick={onStartTalking}

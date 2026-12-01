@@ -113,10 +113,10 @@ export const WalkthroughModal: React.FC<WalkthroughModalProps> = ({open, onClose
       labelledBy="walkthrough-title"
       onClose={onClose}
       closeOnBackdrop
-      className="w-full max-w-xl rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden"
+      className="w-full max-w-xl max-h-full flex flex-col rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden"
     >
       {/* Top Progress Header */}
-      <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3">
+      <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/10 flex items-center justify-center shrink-0">
             <Icon className="w-4 h-4 text-[#D99B26]" />
@@ -140,7 +140,7 @@ export const WalkthroughModal: React.FC<WalkthroughModalProps> = ({open, onClose
       </div>
 
       {/* Step Progress Strip */}
-      <div className="grid grid-cols-4 gap-1 px-5 sm:px-6 pt-4" aria-hidden="true">
+      <div className="grid grid-cols-5 gap-1 px-5 sm:px-6 pt-4 shrink-0" aria-hidden="true">
         {TOUR_STEPS.map((s, idx) => (
           <div
             key={s.id}
@@ -150,7 +150,7 @@ export const WalkthroughModal: React.FC<WalkthroughModalProps> = ({open, onClose
       </div>
 
       {/* Main Content */}
-      <div className="p-5 sm:p-6 space-y-4">
+      <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
         <div className="space-y-2">
           <h2 id="walkthrough-title" className="text-xl font-semibold tracking-tight text-[#F8FAFC]">
             {step.title}
@@ -192,7 +192,7 @@ export const WalkthroughModal: React.FC<WalkthroughModalProps> = ({open, onClose
       </div>
 
       {/* Footer Navigation */}
-      <div className="px-5 sm:px-6 py-4 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3">
+      <div className="px-5 sm:px-6 py-4 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
           {!isFirst ? (
             <button

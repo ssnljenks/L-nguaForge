@@ -98,9 +98,9 @@ export const TabIntroModal: React.FC<TabIntroModalProps> = ({tab, onDismiss, onO
       onClose={() => onDismiss(tab)}
       closeOnBackdrop
       overlayClassName="bg-black/70"
-      className="w-full max-w-md rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden"
+      className="w-full max-w-md max-h-full flex flex-col rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden"
     >
-      <div className="px-5 pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3">
+      <div className="px-5 pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-lg border border-[#D99B26]/40 bg-[#D99B26]/10 flex items-center justify-center shrink-0">
             <Icon className="w-4 h-4 text-[#D99B26]" />
@@ -118,7 +118,7 @@ export const TabIntroModal: React.FC<TabIntroModalProps> = ({tab, onDismiss, onO
         </button>
       </div>
 
-      <div className="p-5 space-y-4">
+      <div className="flex-1 overflow-y-auto p-5 space-y-4">
         <div className="space-y-1.5">
           <h2 id="tab-intro-title" className="text-lg font-semibold tracking-tight text-[#F8FAFC]">
             {spec.title}
@@ -136,7 +136,7 @@ export const TabIntroModal: React.FC<TabIntroModalProps> = ({tab, onDismiss, onO
         </ul>
       </div>
 
-      <div className="px-5 py-3.5 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3">
+      <div className="px-5 py-3.5 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3 shrink-0">
         <button
           type="button"
           onClick={() => {

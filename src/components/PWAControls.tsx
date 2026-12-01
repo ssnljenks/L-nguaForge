@@ -51,15 +51,15 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
       onClose={onClose}
       closeOnBackdrop
       overlayClassName="bg-black/75"
-      className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden pb-safe"
+      className="w-full sm:max-w-md max-h-full sm:max-h-[88dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden"
     >
       {/* Mobile sheet grab handle */}
-      <div className="sm:hidden flex justify-center pt-2.5 pb-1" aria-hidden="true">
+      <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
         <div className="w-10 h-1 rounded-full bg-[#35495E]" />
       </div>
 
       {/* Header with App Icon */}
-      <div className="px-5 pt-3 sm:pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3">
+      <div className="px-5 pt-3 sm:pt-5 pb-4 border-b border-[#23303E] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3.5 min-w-0">
           <img
             src="/pwa-192x192.png"
@@ -91,7 +91,7 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
       </div>
 
       {/* Body */}
-      <div data-testid="pwa-install-dialog" className="p-5 space-y-4">
+      <div data-testid="pwa-install-dialog" className="flex-1 overflow-y-auto p-5 space-y-4">
         <p className="text-sm text-[#CBD5E1] leading-relaxed">
           Install LinguaForge ILR on your home screen for full-screen practice, one-tap launch, and offline vocabulary
           review.
@@ -193,7 +193,7 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-5 py-4 border-t border-[#23303E] bg-[#0D141C] flex flex-col sm:flex-row gap-2.5">
+      <div className="px-5 pt-4 pb-safe-4 sm:py-4 border-t border-[#23303E] bg-[#0D141C] flex flex-col sm:flex-row gap-2.5 shrink-0">
         {isNative ? (
           <>
             <button
@@ -302,7 +302,7 @@ export const OfflineIndicator: React.FC = () => {
     // Under the mobile header (not over the sticky bottom CTAs) and click-through, so it never blocks a tap.
     <div
       role="status"
-      className="pointer-events-none fixed top-[60px] md:top-auto md:bottom-5 left-4 z-50 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-[#1B1710] px-3.5 py-2 text-xs font-medium text-amber-300 shadow-lg"
+      className="pointer-events-none fixed top-[calc(64px+var(--safe-top)+var(--header-extra-top))] md:top-auto md:bottom-5 left-4 z-50 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-[#1B1710] px-3.5 py-2 text-xs font-medium text-amber-300 shadow-lg"
     >
       <WifiOff className="w-4 h-4 shrink-0" />
       <span>Offline Mode — Local Vocab &amp; cached drills active</span>

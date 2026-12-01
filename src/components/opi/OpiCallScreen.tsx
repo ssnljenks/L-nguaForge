@@ -169,10 +169,10 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
     <div
       data-testid="opi-call-screen"
       data-call-mode={mode}
-      className="fixed inset-0 z-50 bg-[#0B1117] text-[#E6EDF3] flex flex-col overflow-hidden"
+      className="fixed inset-0 h-dvh z-50 bg-[#0B1117] text-[#E6EDF3] flex flex-col overflow-hidden"
     >
       {/* Top Call Bar: Exam keeps phase/level hidden; Practice surfaces current phase & hint button cleanly without truncation */}
-      <header className="px-4 sm:px-6 py-2.5 min-h-[60px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[#1D2835] bg-[#0B1117]/95 shrink-0">
+      <header className="px-safe-4 sm:px-6 pt-safe-3 pb-2.5 min-h-[60px] flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[#1D2835] bg-[#0B1117]/95 shrink-0">
         <p className="min-w-0 text-xs sm:text-sm font-medium text-[#CBD5E1] truncate">
           {callTitle ?? (mode === 'exam' ? 'OPI Exam Call' : 'OPI Practice Call')} · {LANGUAGE_LABELS[config.language]}{' '}
           ({dialectInfo.short})
@@ -470,7 +470,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
       </div>
 
       {/* Bottom Call Control Dock: 3 Round Buttons (Mute, End call, Repeat) + Optional Keyboard Fallback */}
-      <footer className="px-4 sm:px-6 pt-4 pb-6 pb-safe border-t border-[#1D2835] bg-[#0D141C]/95 shrink-0">
+      <footer className="px-safe-4 sm:px-6 pt-4 pb-safe-4 border-t border-[#1D2835] bg-[#0D141C]/95 shrink-0">
         <div className="max-w-md mx-auto flex items-center justify-around gap-4">
           {/* 1. Mute */}
           <div className="flex flex-col items-center gap-1.5">

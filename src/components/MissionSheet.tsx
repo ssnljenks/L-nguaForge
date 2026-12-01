@@ -52,7 +52,7 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
       labelledBy="mission-sheet-title"
       onClose={onClose}
       closeOnBackdrop
-      className="w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl pb-safe"
+      className="w-full sm:max-w-lg max-h-full sm:max-h-[85dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl pb-safe-4 sm:pb-0"
     >
       {/* Mobile Sheet Handle */}
       <div className="sm:hidden flex justify-center pt-2.5 pb-1" aria-hidden="true">

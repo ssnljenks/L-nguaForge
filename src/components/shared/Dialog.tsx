@@ -92,10 +92,12 @@ export const Dialog: React.FC<DialogProps> = ({
   }, []);
 
   const layoutClass =
-    variant === 'sheet' ? 'items-end sm:items-center justify-center p-0 sm:p-4' : 'items-center justify-center p-4';
+    variant === 'sheet'
+      ? 'items-end sm:items-center justify-center p-0 sm:p-4 pt-[max(1rem,var(--safe-top))]'
+      : 'items-center justify-center px-4 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))]';
 
   return (
-    <div className={`fixed inset-0 z-50 flex backdrop-blur-sm ${layoutClass} ${overlayClassName}`}>
+    <div className={`fixed inset-0 h-dvh z-50 flex backdrop-blur-sm ${layoutClass} ${overlayClassName}`}>
       {closeOnBackdrop && <div aria-hidden="true" className="absolute inset-0" onClick={onClose} />}
       <div
         ref={dialogRef}

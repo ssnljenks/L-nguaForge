@@ -301,7 +301,7 @@ export const PermissionsModal: React.FC<PermissionsModalProps> = ({
         onClose();
       }}
       closeOnBackdrop
-      className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl pb-safe"
+      className="w-full sm:max-w-2xl max-h-full sm:max-h-[88dvh] flex flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl"
     >
       {/* Mobile sheet handle */}
       <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
@@ -737,7 +737,7 @@ export const PermissionsModal: React.FC<PermissionsModalProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="px-5 py-4 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3 shrink-0">
+      <div className="px-5 pt-3.5 pb-safe-4 sm:py-4 border-t border-[#23303E] bg-[#0D141C] flex items-center justify-between gap-3 shrink-0">
         <p className="text-xs text-[#94A3B8]">Typing is always available if a device blocks voice input.</p>
         <button
           type="button"

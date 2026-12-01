@@ -738,7 +738,7 @@ export default function App() {
   const activeLanguageSessionCount = filterItemsByLanguage(sessions, config.language).length;
 
   return (
-    <div className="min-h-screen bg-[#0B1117] text-[#E6EDF3] flex flex-col md:flex-row">
+    <div className="min-h-dvh bg-[#0B1117] text-[#E6EDF3] flex flex-col md:flex-row">
       {/* Desktop Left Sidebar Navigation (256px) */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-[#23303E] bg-[#0E151D] z-30">
         <div className="h-16 px-5 flex items-center border-b border-[#23303E]">
@@ -805,37 +805,39 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        {/* Compact Mobile Top Bar (52px) */}
-        <header className="md:hidden sticky top-0 z-30 h-[52px] px-4 flex items-center justify-between gap-3 border-b border-[#23303E] bg-[#0E151D]/95 backdrop-blur-md">
-          <span className="font-display text-base font-bold tracking-tight text-[#F8FAFC] whitespace-nowrap">
-            LinguaForge ILR
-          </span>
+        {/* Compact Mobile Top Bar (below Dynamic Island / status bar safe area + Pro Max top corner clearance) */}
+        <header className="md:hidden sticky top-0 z-30 pt-header-safe border-b border-[#23303E] bg-[#0E151D]/95 backdrop-blur-md">
+          <div className="min-h-[54px] py-1.5 px-safe-4 flex items-center justify-between gap-2.5">
+            <span className="min-w-0 truncate font-display text-base font-bold tracking-tight text-[#F8FAFC]">
+              LinguaForge ILR
+            </span>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <PWAInstallButton compact />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton compact />
 
-            <button
-              type="button"
-              onClick={() => setTabIntroOpen(activeTab)}
-              aria-label="About this tab"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#D99B26]"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setTabIntroOpen(activeTab)}
+                aria-label="About this tab"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#D99B26]"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Open mission settings"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1]"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Open mission settings"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1]"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </header>
 
         {/* Single Mission Chip Row below header */}
-        <div className="border-b border-[#23303E] bg-[#0D141C] px-4 sm:px-6 lg:px-8 py-2">
+        <div className="border-b border-[#23303E] bg-[#0D141C] px-safe-4 sm:px-6 lg:px-8 py-2">
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
             <button
               type="button"
@@ -889,7 +891,7 @@ export default function App() {
         </div>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-28 md:pb-10">
+        <main className="flex-1 px-safe-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-mobile-shell md:pb-10">
           <div className="max-w-6xl mx-auto">
             {storageStatusNotice && (
               <div
@@ -1061,7 +1063,7 @@ export default function App() {
       {!opiCallActive && (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#23303E] bg-[#0E151D]/95 backdrop-blur-md pb-safe"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[#23303E] bg-[#0E151D]/95 backdrop-blur-md pb-safe pl-[var(--safe-left)] pr-[var(--safe-right)]"
         >
           <div className="grid grid-cols-5 h-[60px] items-center">
             {NAV_ITEMS.map((item) => {

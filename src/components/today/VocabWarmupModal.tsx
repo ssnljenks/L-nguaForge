@@ -68,7 +68,7 @@ export const VocabWarmupModal: React.FC<VocabWarmupModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 h-dvh z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[max(1rem,var(--safe-top))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="vocab-warmup-title"
@@ -80,7 +80,7 @@ export const VocabWarmupModal: React.FC<VocabWarmupModalProps> = ({
         className="fixed inset-0 bg-black/75 backdrop-blur-sm cursor-default"
       />
 
-      <div className="relative z-10 w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] p-5 sm:p-6 space-y-5 shadow-2xl">
+      <div className="relative z-10 w-full sm:max-w-xl max-h-full sm:max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] p-5 pb-safe-4 sm:p-6 space-y-5 shadow-2xl">
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#23303E]">
           <div className="flex items-center gap-2.5 min-w-0">
             <Brain className="w-5 h-5 text-[#D99B26] shrink-0" />

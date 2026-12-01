@@ -6,12 +6,38 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --header-extra-top: 0px;
+  --mobile-nav-height: 60px;
+}
+
+/* Give iOS Safari & standalone PWAs comfortable top clearance below the status bar and Pro Max rounded corners. */
+html[data-ios='true'] {
+  --header-extra-top: 14px;
+}
+
+/* Existing edge-to-edge (black-translucent) iPhone Pro Max Home Screen apps can report 0px or under-report
+   safe-area-inset-top for the Dynamic Island; enforce a 64px top floor so top buttons never clip. */
+html[data-ios-top-cover='true'] {
+  --safe-top: max(env(safe-area-inset-top, 0px), 64px);
+  --header-extra-top: 14px;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
     background-color: #0b1117;
     color: #e6edf3;
     letter-spacing: 0.01em;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   h1,
@@ -57,8 +83,37 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+@utility pt-safe {
+  padding-top: var(--safe-top);
+}
+
+@utility pt-header-safe {
+  padding-top: calc(var(--safe-top) + var(--header-extra-top));
+}
+
+@utility pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+
+@utility pt-safe-3 {
+  padding-top: calc(0.75rem + var(--safe-top));
+}
+
+@utility pb-safe-4 {
+  padding-bottom: calc(1rem + var(--safe-bottom));
+}
+
+@utility px-safe-4 {
+  padding-left: max(1rem, var(--safe-left));
+  padding-right: max(1rem, var(--safe-right));
+}
+
+@utility bottom-above-nav {
+  bottom: calc(var(--mobile-nav-height) + var(--safe-bottom));
+}
+
+@utility pb-mobile-shell {
+  padding-bottom: calc(10.5rem + var(--safe-bottom));
 }
 
 /* Custom subtle scrollbars for dark tactical workspace */

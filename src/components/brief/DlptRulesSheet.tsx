@@ -21,7 +21,7 @@ export const DlptRulesSheet: React.FC<DlptRulesSheetProps> = ({profile, onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="dlpt-rules-sheet-title"
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 h-dvh z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[max(1rem,var(--safe-top))]"
     >
       <button
         type="button"
@@ -29,7 +29,7 @@ export const DlptRulesSheet: React.FC<DlptRulesSheetProps> = ({profile, onClose}
         onClick={onClose}
         className="fixed inset-0 bg-black/80 backdrop-blur-sm cursor-default"
       />
-      <div className="relative z-10 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div className="relative z-10 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl overflow-hidden max-h-full sm:max-h-[85dvh] flex flex-col">
         <div className="sm:hidden flex justify-center pt-3 pb-1">
           <span className="w-10 h-1.5 rounded-full bg-[#23303E]" aria-hidden="true" />
         </div>
@@ -75,7 +75,7 @@ export const DlptRulesSheet: React.FC<DlptRulesSheetProps> = ({profile, onClose}
           </p>
         </div>
 
-        <div className="p-4 border-t border-[#23303E] bg-[#0B1117]">
+        <div className="px-4 pt-4 pb-safe-4 sm:p-4 border-t border-[#23303E] bg-[#0B1117]">
           <button
             type="button"
             onClick={onClose}

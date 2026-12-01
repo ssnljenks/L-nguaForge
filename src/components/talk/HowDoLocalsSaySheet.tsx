@@ -187,7 +187,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
       onClose={onClose}
       closeOnBackdrop
       variant="sheet"
-      className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] p-5 max-h-[88vh] overflow-y-auto space-y-4"
+      className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border border-[#23303E] bg-[#111922] p-5 pb-safe-4 sm:pb-5 max-h-full sm:max-h-[85dvh] overflow-y-auto space-y-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-0.5">

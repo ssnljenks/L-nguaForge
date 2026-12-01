@@ -243,7 +243,7 @@ export const FixDrillModal: React.FC<FixDrillModalProps> = ({errorKey, config, o
       aria-modal="true"
       aria-labelledby="fix-drill-title"
       data-testid="fix-drill-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 h-dvh z-50 flex items-center justify-center px-3 sm:px-5 pt-[max(0.75rem,var(--safe-top))] pb-[max(0.75rem,var(--safe-bottom))]"
     >
       <button
         type="button"
@@ -252,7 +252,7 @@ export const FixDrillModal: React.FC<FixDrillModalProps> = ({errorKey, config, o
         className="fixed inset-0 bg-[#05090E]/80 backdrop-blur-sm cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl">
+      <div className="relative z-10 w-full max-w-xl max-h-full sm:max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#23303E] bg-[#111922] shadow-2xl">
         {/* Top Bar */}
         <div className="sticky top-0 z-10 border-b border-[#23303E] bg-[#0E151D]/95 backdrop-blur-md px-5 py-4 space-y-3">
           <div className="flex items-start justify-between gap-3">

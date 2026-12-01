@@ -581,7 +581,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
       </section>
 
       {/* Sticky "Start today's plan" CTA */}
-      <div className="fixed bottom-[60px] left-0 right-0 z-30 px-4 py-3 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E] md:sticky md:bottom-4 md:p-0 md:bg-transparent md:border-0">
+      <div className="fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-3 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E] md:sticky md:bottom-4 md:p-0 md:bg-transparent md:border-0">
         <button
           type="button"
           data-testid="start-todays-plan-btn"
