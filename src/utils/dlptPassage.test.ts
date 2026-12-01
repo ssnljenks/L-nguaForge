@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {countWords, excerptForLevel, excerptWordTarget, minPassageWords} from './dlptPassage.ts';
+import {countWords, excerptForLevel, excerptWordTarget, minPassageWords, speechLangFor} from './dlptPassage.ts';
 
 const SENTENCE = 'El gobierno anunció hoy un nuevo plan para ampliar las bibliotecas públicas en los barrios.'; // 15 words
 const ARTICLE = Array.from({length: 40}, (_, i) => SENTENCE.replace('hoy', `el día ${i + 1}`)).join(' ');
@@ -31,4 +31,11 @@ test('paragraph breaks are kept; too-short text is refused for the level', () =>
   assert.ok(excerpt?.includes('\n\n'));
   assert.equal(excerptForLevel(SENTENCE, '2', 'reading', 'es'), null);
   assert.equal(excerptForLevel(SENTENCE, '1', 'reading', 'es'), SENTENCE);
+});
+
+test('the passage is read aloud in the dialect’s language tag', () => {
+  assert.equal(speechLangFor('pt', 'eu_portuguese'), 'pt-PT');
+  assert.equal(speechLangFor('pt', 'br_standard'), 'pt-BR');
+  assert.equal(speechLangFor('es', 'rioplatense'), 'es-AR');
+  assert.equal(speechLangFor('es', 'unknown'), 'es-ES');
 });

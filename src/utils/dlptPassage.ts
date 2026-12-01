@@ -78,3 +78,13 @@ export function excerptForLevel(
   const excerpt = out.join('\n\n');
   return countWords(excerpt) >= MIN_WORDS[level] ? excerpt : null;
 }
+
+/** BCP 47 tag for reading a passage aloud in the learner's dialect (device voice selection and TTS hint). */
+export function speechLangFor(language: TargetLanguage, dialect: string): string {
+  if (language === 'pt') return dialect === 'eu_portuguese' ? 'pt-PT' : 'pt-BR';
+  if (dialect === 'colombian_andean') return 'es-CO';
+  if (dialect === 'rioplatense') return 'es-AR';
+  if (dialect === 'caribbean') return 'es-PR';
+  if (dialect === 'neutral_latam') return 'es-MX';
+  return 'es-ES';
+}

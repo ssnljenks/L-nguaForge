@@ -8,6 +8,7 @@ import {
   primeNaturalAudioElement,
   stopNaturalAudio,
 } from '../../services/ttsService';
+import {speechLangFor} from '../../utils/dlptPassage';
 import {splitIntoSpeechChunks} from '../../utils/dlptSession';
 
 export type PassageAudioStatus = 'idle' | 'loading' | 'playing' | 'tone' | 'blocked' | 'error';
@@ -36,15 +37,6 @@ interface PlayRequest {
   /** Use Gemini's natural voice when it is available (else the device voice). */
   natural: boolean;
   onFinished?: () => void;
-}
-
-const LANG_TAGS: Record<TargetLanguage, string> = {es: 'es-ES', pt: 'pt-BR'};
-
-function speechLang(language: TargetLanguage, dialect: string): string {
-  if (language === 'pt') return dialect === 'eu_portuguese' ? 'pt-PT' : 'pt-BR';
-  if (dialect === 'neutral_latam' || dialect === 'rioplatense' || dialect === 'caribbean') return 'es-419';
-  if (dialect === 'colombian_andean') return 'es-CO';
-  return LANG_TAGS[language];
 }
 
 /** The short tone the DLPT plays before a passage's second play. Silent pause where Web Audio is missing. */
@@ -118,8 +110,9 @@ export function usePassageAudio() {
     const run = ++runRef.current;
     const alive = () => runRef.current === run;
     primeNaturalAudioElement(); // inside the tap, so phones allow the clip that follows
-    const chunks = splitIntoSpeechChunks(req.text);
-    const lang = speechLang(req.language, req.dialect);
+    // Each chunk stays under the server's 1,200-character natural-voice limit.
+    const chunks = splitIntoSpeechChunks(req.text, 1100);
+    const lang = speechLangFor(req.language, req.dialect);
     const hasDeviceVoice = typeof window !== 'undefined' && 'speechSynthesis' in window;
     setState((prev) => ({...prev, passageId: req.passageId, status: 'loading', playNumber: 1, error: null}));
 

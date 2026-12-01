@@ -56,7 +56,7 @@ export const DlptModule: React.FC<DlptModuleProps> = ({config}) => {
         config={config}
         setup={view.setup}
         source={serverPassageSource}
-        naturalVoice={false}
+        naturalVoice
         onFinished={handleFinished}
         onExit={() => setView({kind: 'setup'})}
         onChangeSetup={(patch) => {
