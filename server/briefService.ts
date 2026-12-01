@@ -17,7 +17,6 @@ import {isGistMainPointRating} from '../src/utils/gistLogic.ts';
 import type {
   BriefDrill,
   BriefDrillQuestion,
-  BriefGroundingSource,
   BriefHeadlineSearchResponse,
   BriefIlrLevel,
   BriefItem,
