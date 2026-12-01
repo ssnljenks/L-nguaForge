@@ -2,6 +2,7 @@ import type {
   BriefIlrLevel,
   BriefItem,
   BriefMediaType,
+  DlptDrillMode,
   DlptDrillResult,
   DlptEstimatedIlr,
   DlptQuestionType,
@@ -70,7 +71,12 @@ export interface DlptRuleProfile {
   allowFlag: boolean;
   allowEndReview: boolean;
   hideNextUntilPageComplete: boolean;
-  singleAudioPlay: boolean;
+  /**
+   * Plays per listening passage in test conditions: 2, with a tone before the second play. The Lower-Range guide says
+   * every passage plays twice; the CA guide says some play once and some twice without saying which, so the app
+   * plays every passage twice (same rule as the DLPT tab).
+   */
+  audioPlays: number;
   allowAnswerWhileAudioPlays: boolean;
   audioReplaysOnReview: boolean;
   noGuessingPenalty: boolean;
@@ -93,7 +99,7 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
     allowFlag: false,
     allowEndReview: false,
     hideNextUntilPageComplete: true,
-    singleAudioPlay: true,
+    audioPlays: 2,
     allowAnswerWhileAudioPlays: true,
     audioReplaysOnReview: false,
     noGuessingPenalty: true,
@@ -114,9 +120,9 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
           'Every question on the current page must be answered before Next appears. There is no back navigation or end-of-test review.',
       },
       {
-        heading: 'Single audio playback',
+        heading: 'Audio plays twice',
         detail:
-          'Listening passages play once in test conditions. You may read questions and select answers while the audio is playing.',
+          'Each listening passage plays twice, with a short tone before the second play, then no more replays. (On the real test some passages play only once; the guide does not say which.) You may answer while the audio plays.',
       },
       {
         heading: 'Passage question caps',
@@ -137,13 +143,14 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
     allowFlag: true,
     allowEndReview: true,
     hideNextUntilPageComplete: false,
-    singleAudioPlay: true,
+    audioPlays: 2,
     allowAnswerWhileAudioPlays: true,
     audioReplaysOnReview: false,
     noGuessingPenalty: true,
     warnUnansweredBeforeSubmit: true,
+    // Lower-Range guide (Nov 2024): a listening passage can have up to 2 questions, a reading passage up to 4.
     maxQuestions: {
-      audio: 3,
+      audio: 2,
       text: 4,
     },
     rules: [
@@ -157,14 +164,14 @@ export const DLPT_RULE_PROFILES: Record<TargetLanguage, DlptRuleProfile> = {
           'Use "Flag to return" on any page and revisit pages from the end-of-session review screen to adjust answers before submitting.',
       },
       {
-        heading: 'Audio plays once — never replays on review',
+        heading: 'Audio plays twice — never replays on review',
         detail:
-          'Listening passages play once only, even if you jump back to a flagged page during review. You can mark answers while listening.',
+          'Each listening passage plays twice, with a short tone before the second play, and never again, even if you jump back to a flagged page during review. You can mark answers while listening.',
       },
       {
         heading: 'No guessing penalty',
         detail:
-          'Blank answers score zero, so you will be warned about any unanswered questions before final submission. Up to 3 questions for listening and 4 for Portuguese reading.',
+          'Blank answers score zero, so you will be warned about any unanswered questions before final submission. Up to 2 questions for listening and 4 for Portuguese reading.',
       },
     ],
   },
@@ -182,14 +189,16 @@ export function mediaTypeToDlptSkill(mediaType: BriefMediaType): DlptSkill {
   return mediaType === 'audio' ? 'listening' : 'reading';
 }
 
-const ILR_RANK: Record<BriefIlrLevel, number> = {
-  '2': 0,
-  '2+': 1,
-  '3': 2,
-  '3+': 3,
+export const ILR_RANK: Record<BriefIlrLevel, number> = {
+  '1': 0,
+  '1+': 1,
+  '2': 2,
+  '2+': 3,
+  '3': 4,
+  '3+': 5,
 };
 
-const RANK_TO_ILR: readonly BriefIlrLevel[] = ['2', '2+', '3', '3+'];
+export const RANK_TO_ILR: readonly BriefIlrLevel[] = ['1', '1+', '2', '2+', '3', '3+'];
 
 /**
  * Computes the next target ILR level for DLPT5-CA adaptive routing.
@@ -342,6 +351,11 @@ export interface DlptSkillEstimate {
   recentAccuracy: number | null;
   topTraps: Array<{trapType: DlptTrapType; count: number}>;
   disclaimer: string;
+  /**
+   * Which sets the estimate rests on: Test-like sets when there are any (Practice shows feedback after every
+   * question, so it reads high), otherwise Practice sets. Null when there is nothing to estimate from.
+   */
+  basis: DlptDrillMode | null;
 }
 
 export interface DlptProfileEstimates {
@@ -350,16 +364,20 @@ export interface DlptProfileEstimates {
   reading: DlptSkillEstimate;
 }
 
-const ESTIMATE_LEVEL_ORDER: readonly BriefIlrLevel[] = ['2', '2+', '3', '3+'];
+const ESTIMATE_LEVEL_ORDER: readonly BriefIlrLevel[] = RANK_TO_ILR;
 
 function estimateSingleSkill(
   results: readonly DlptDrillResult[],
   language: TargetLanguage,
   skill: DlptSkill
 ): DlptSkillEstimate {
+  // Sample data never counts. Test-like sets are the basis when there are any; otherwise Practice sets.
+  const own = results.filter((r) => r.language === language && r.skill === skill && !r.id.startsWith('sample-'));
+  const basis: DlptDrillMode | null =
+    own.length === 0 ? null : own.some((r) => r.mode === 'test') ? 'test' : 'practice';
   // Sort newest first and inspect up to the 12 most recent drills for this language & skill
-  const matching = results
-    .filter((r) => r.language === language && r.skill === skill)
+  const matching = own
+    .filter((r) => r.mode === basis)
     .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime())
     .slice(0, 12);
 
@@ -372,16 +390,14 @@ function estimateSingleSkill(
       recentAccuracy: null,
       topTraps: [],
       disclaimer: 'Practice estimate, not an official rating.',
+      basis,
     };
   }
 
   // Weight newer drills slightly higher (exponential decay 0.88^idx)
-  const levelStats: Record<BriefIlrLevel, {weightedCorrect: number; weightedTotal: number; rawTotal: number}> = {
-    '2': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '2+': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '3': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '3+': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-  };
+  const levelStats = Object.fromEntries(
+    ESTIMATE_LEVEL_ORDER.map((lvl) => [lvl, {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0}])
+  ) as Record<BriefIlrLevel, {weightedCorrect: number; weightedTotal: number; rawTotal: number}>;
 
   let rawAnswered = 0;
   let rawCorrect = 0;
@@ -433,6 +449,7 @@ function estimateSingleSkill(
       recentAccuracy,
       topTraps,
       disclaimer: 'Practice estimate, not an official rating.',
+      basis,
     };
   }
 
@@ -455,12 +472,11 @@ function estimateSingleSkill(
   let estimatedIlr: DlptEstimatedIlr;
   if (highestSustained) {
     estimatedIlr = highestSustained;
-  } else if (highestPartial) {
-    // One notch below partial higher level, floored at '1+'
-    const partialRank = ILR_RANK[highestPartial];
-    estimatedIlr = partialRank === 0 ? '1+' : RANK_TO_ILR[partialRank - 1];
   } else {
-    estimatedIlr = '1+';
+    // One notch below the highest partly-held level, else below the lowest level tested; never below 1.
+    const tested = ESTIMATE_LEVEL_ORDER.filter((lvl) => levelStats[lvl].rawTotal > 0);
+    const anchor = highestPartial ?? tested[0] ?? '2';
+    estimatedIlr = RANK_TO_ILR[Math.max(0, ILR_RANK[anchor] - 1)];
   }
 
   return {
@@ -471,6 +487,7 @@ function estimateSingleSkill(
     recentAccuracy,
     topTraps,
     disclaimer: 'Practice estimate, not an official rating.',
+    basis,
   };
 }
 

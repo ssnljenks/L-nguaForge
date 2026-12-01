@@ -46,13 +46,6 @@ export interface ServerConfig {
   apiDailyLimitPerIp: number;
   /** Upstream Gemini attempts, all users together, per UTC day (0 = unlimited). Retries count. */
   geminiDailyCallCap: number;
-  /**
-   * Google Search grounded headline searches (Brief > Live headlines) one IP may run per UTC day, and all users
-   * together. Grounded calls are billed per search query on top of tokens; answers from the 15-minute cache
-   * don't count. 0 = unlimited.
-   */
-  groundedSearchDailyPerIp: number;
-  groundedSearchDailyCap: number;
   /** POST /api/client-error reports one IP may send per minute. */
   clientErrorLimitPerMinute: number;
   /** Extra hosts (besides the server's own) whose pages may open /ws/live. */
@@ -105,8 +98,6 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     liveDailySessionsPerIp: readNonNegativeInt(env, 'LIVE_DAILY_SESSIONS_PER_IP', 10),
     apiDailyLimitPerIp: readNonNegativeInt(env, 'API_DAILY_LIMIT_PER_IP', 800),
     geminiDailyCallCap: readNonNegativeInt(env, 'GEMINI_DAILY_CALL_CAP', 3000),
-    groundedSearchDailyPerIp: readNonNegativeInt(env, 'GROUNDED_SEARCH_DAILY_PER_IP', 20),
-    groundedSearchDailyCap: readNonNegativeInt(env, 'GROUNDED_SEARCH_DAILY_CAP', 200),
     clientErrorLimitPerMinute: readNonNegativeInt(env, 'CLIENT_ERROR_LIMIT_PER_MINUTE', 10),
     extraAllowedHosts: parseHostList(`${env.APP_URL ?? ''},${env.ALLOWED_ORIGINS ?? ''}`),
     frameAncestors: (env.FRAME_ANCESTORS ?? "'self' https://aistudio.google.com").split(/[,\s]+/).filter(Boolean),

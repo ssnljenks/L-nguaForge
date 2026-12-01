@@ -120,9 +120,7 @@ export const PermissionsModal: React.FC<PermissionsModalProps> = ({
   if (!open) return null;
 
   const readiness = snapshot ? summarizePermissionReadiness(snapshot) : null;
-  const iosSteps = getIosTroubleshootingSteps(
-    snapshot?.env ?? {platform: 'ios', standalone: false}
-  );
+  const iosSteps = getIosTroubleshootingSteps(snapshot?.env ?? {platform: 'ios', standalone: false});
 
   const handleAllowMic = async () => {
     stopMicTest();

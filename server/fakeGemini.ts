@@ -13,7 +13,7 @@ import type {GenerateStructured, StructuredPromptRequest, SynthesizeSpeech} from
  *   `emptyMessage` (unique per call site). An unknown call site throws, so new routes must add a fixture.
  * - A fixture holds `responses`, used in turn (the last one repeats). Strings may contain
  *   `{{quote:LABEL}}`, replaced by the first words of the prompt's fenced LABEL block (so DLPT and gist
- *   quotes are grounded in the real passage).
+ *   quotes are grounded in the real passage), and `{{word:LABEL}}`, replaced by the first long word of that block.
  * - Every response is checked against the request's responseSchema before it is returned.
  * - /ws/live gets a fake Live client that plays the canned exchange in server/fixtures/live.json.
  */
@@ -44,6 +44,8 @@ export const FIXTURE_BY_CALL: Readonly<Record<string, string>> = {
   'Could not generate DLPT questions for this passage.': 'brief-drill.json',
   'Could not grade the gist summary right now.': 'brief-gist.json',
   'Brief analysis failed.': 'brief-analysis.json',
+  'Could not write DLPT practice questions for this passage.': 'dlpt-questions.json',
+  'Could not check the DLPT practice questions.': 'dlpt-verify.json',
 };
 
 interface Fixture {
@@ -65,9 +67,17 @@ function quoteFromPrompt(contents: string, label: string, words = 10): string {
   return block[1].split(/\s+/).filter(Boolean).slice(0, words).join(' ');
 }
 
+/** First word of 6+ letters in the prompt's fenced LABEL block (a vocabulary term that really occurs there). */
+function wordFromPrompt(contents: string, label: string): string {
+  const words = quoteFromPrompt(contents, label, 200).split(/\s+/);
+  return (words.find((w) => /^\p{L}{6,}$/u.test(w)) ?? words[0] ?? '').replace(/[^\p{L}]/gu, '');
+}
+
 function fillTemplates(value: unknown, request: StructuredPromptRequest): unknown {
   if (typeof value === 'string') {
-    return value.replace(/\{\{quote:([A-Z_]+)\}\}/g, (_m, label: string) => quoteFromPrompt(request.contents, label));
+    return value
+      .replace(/\{\{quote:([A-Z_]+)\}\}/g, (_m, label: string) => quoteFromPrompt(request.contents, label))
+      .replace(/\{\{word:([A-Z_]+)\}\}/g, (_m, label: string) => wordFromPrompt(request.contents, label));
   }
   if (Array.isArray(value)) return value.map((v) => fillTemplates(v, request));
   if (value && typeof value === 'object') {
@@ -204,42 +214,6 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
     },
   };
   return () => client as unknown as GoogleGenAI;
-}
-
-/** Stand-in for Google's Search Suggestions chip (the real one is HTML + CSS from groundingMetadata). */
-export const FAKE_SEARCH_ENTRY_POINT_HTML =
-  '<style>.chip{display:inline-block;padding:6px 12px;border-radius:16px;border:1px solid #ccc;font:14px sans-serif;color:#1f1f1f;background:#fff;text-decoration:none}</style>' +
-  '<div class="container"><a class="chip" href="https://www.google.com/search?q=noticias+recientes">noticias recientes</a></div>';
-
-/** Deterministic Google Search stand-in for GEMINI_FAKE=1 e2e runs. */
-export function createFakeSearchGenerator() {
-  return async (request: {contents: string}) => {
-    const isPortuguese = /\bPortuguese\b/i.test(request.contents);
-    if (isPortuguese) {
-      return {
-        text: 'Agência Brasil: o governo anunciou um novo pacote de investimentos em transporte ferroviário para ligar corredores agrícolas aos portos.\n\nFolha de S.Paulo: a prefeitura de São Paulo ampliou o horário das bibliotecas públicas nos fins de semana.',
-        groundingChunks: [
-          {
-            title: 'agenciabrasil.ebc.com.br',
-            uri: 'https://agenciabrasil.ebc.com.br/economia/noticia/transporte-ferroviario',
-          },
-        ],
-        webSearchQueries: ['notícias recentes Brasil'],
-        searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
-      };
-    }
-    return {
-      text: 'El Universal: las autoridades municipales amplían la red de energía solar en edificios públicos, escuelas y clínicas.\n\nMilenio: el metro de la Ciudad de México extiende su horario durante las fiestas de fin de año.',
-      groundingChunks: [
-        {
-          title: 'eluniversal.com.mx',
-          uri: 'https://www.eluniversal.com.mx/nacion/red-energia-solar-edificios-publicos',
-        },
-      ],
-      webSearchQueries: ['noticias recientes México'],
-      searchEntryPointHtml: FAKE_SEARCH_ENTRY_POINT_HTML,
-    };
-  };
 }
 
 /** Builds a valid 24 kHz mono 16-bit WAV buffer containing a short soft tone for fake/test TTS runs. */

@@ -19,20 +19,10 @@ import {primeNaturalAudioElement} from '../services/ttsService';
  */
 
 export type PermissionStatusState =
-  | 'granted'
-  | 'prompt'
-  | 'denied'
-  | 'unsupported'
-  | 'ios_install_required'
-  | 'insecure_context';
+  'granted' | 'prompt' | 'denied' | 'unsupported' | 'ios_install_required' | 'insecure_context';
 
 export type DevicePermissionId =
-  | 'microphone'
-  | 'audioPlayback'
-  | 'speechRecognition'
-  | 'notifications'
-  | 'persistentStorage'
-  | 'wakeLock';
+  'microphone' | 'audioPlayback' | 'speechRecognition' | 'notifications' | 'persistentStorage' | 'wakeLock';
 
 export interface PermissionEntrySnapshot {
   id: DevicePermissionId;
@@ -140,10 +130,7 @@ export function resolveStorageState(input: {
   return input.isPersisted === true ? 'granted' : 'prompt';
 }
 
-export function resolveWakeLockState(input: {
-  hasWakeLock: boolean;
-  testedGranted?: boolean;
-}): PermissionStatusState {
+export function resolveWakeLockState(input: {hasWakeLock: boolean; testedGranted?: boolean}): PermissionStatusState {
   if (!input.hasWakeLock) return 'unsupported';
   return input.testedGranted ? 'granted' : 'prompt';
 }
@@ -206,7 +193,9 @@ export function summarizePermissionReadiness(snapshot: DevicePermissionsSnapshot
   };
 }
 
-export function getIosTroubleshootingSteps(env: Pick<BrowserEnv, 'platform' | 'standalone'>): IosTroubleshootingSection[] {
+export function getIosTroubleshootingSteps(
+  env: Pick<BrowserEnv, 'platform' | 'standalone'>
+): IosTroubleshootingSection[] {
   const isStandalone = env.standalone;
   return [
     {
@@ -604,12 +593,11 @@ export async function testScreenWakeLock(): Promise<{
   state: PermissionStatusState;
   message: string;
 }> {
-  const wakeLock = (
+  const wakeLock =
     typeof navigator !== 'undefined'
       ? (navigator as unknown as {wakeLock?: {request: (type: 'screen') => Promise<{release: () => Promise<void>}>}})
           .wakeLock
-      : undefined
-  );
+      : undefined;
   if (!wakeLock?.request) {
     return {
       ok: false,

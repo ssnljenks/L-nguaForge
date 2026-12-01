@@ -1,12 +1,14 @@
 import type {IlrFunctionKey} from '../data/ilrSpeakingLevels';
 import type {
   BriefDrill,
-  BriefHeadlineSearchResponse,
   BriefItem,
   BriefMediaType,
-  BriefTopic,
   ChatStruggleSuggestion,
   DebriefReport,
+  DlptPassagePayload,
+  DlptPoolResponse,
+  DlptPracticeLevel,
+  DlptSkill,
   ErrorTaxonomyKey,
   FixDrillPayload,
   FixGradeResult,
@@ -273,38 +275,36 @@ export async function fetchBriefFeed(params: {
   return getJson(`/api/brief/feed?${query.toString()}`, 20_000);
 }
 
+export async function fetchDlptPool(params: {
+  language: TargetLanguage;
+  topic: string;
+  workFocus: boolean;
+  userDomain?: MilitaryDomain;
+}): Promise<DlptPoolResponse> {
+  const query = new URLSearchParams({language: params.language});
+  if (params.topic !== 'all') query.set('topic', params.topic);
+  if (params.workFocus) {
+    query.set('workFocus', 'true');
+    if (params.userDomain) query.set('userDomain', params.userDomain);
+  }
+  return getJson(`/api/dlpt/pool?${query.toString()}`, 20_000);
+}
+
+/** One passage with its questions. Question writing can take a while on a slow connection. */
+export async function fetchDlptPassage(params: {
+  id: string;
+  skill: DlptSkill;
+  level: DlptPracticeLevel;
+}): Promise<DlptPassagePayload> {
+  return postJson('/api/dlpt/passage', params, 60_000);
+}
+
 export async function fetchBriefDrill(briefId: string): Promise<BriefDrill> {
   return postJson('/api/brief/drill', {briefId});
 }
 
 export async function gradeBriefGist(params: {briefId: string; summary: string}): Promise<GistGradeResult> {
   return postJson('/api/brief/grade-gist', params);
-}
-
-export async function fetchBriefStudyExcerpt(briefId: string): Promise<{
-  briefId: string;
-  title: string;
-  orientationLine: string;
-  sourceUrl: string;
-  excerpt: string;
-  keyVocabulary: {term: string; english: string}[];
-}> {
-  return getJson(`/api/brief/study-excerpt?briefId=${encodeURIComponent(briefId)}`, 20_000);
-}
-
-export async function triggerBriefRefresh(): Promise<{ok: boolean; lastRefreshedAt: string; newItemsCount?: number}> {
-  return postJson('/api/brief/refresh', {});
-}
-
-export async function searchBriefHeadlines(params: {
-  language: TargetLanguage;
-  dialect: string;
-  topic?: BriefTopic;
-  workFocus?: boolean;
-  userDomain?: MilitaryDomain;
-  query?: string;
-}): Promise<BriefHeadlineSearchResponse> {
-  return postJson('/api/brief/search-headlines', params, 45_000);
 }
 
 export async function generateFixDrill(params: {

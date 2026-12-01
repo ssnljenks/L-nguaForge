@@ -46,13 +46,13 @@ test('ES uses DLPT5-CA adaptive profile with strict no-back/no-skip rules and 3/
   assert.equal(es.allowFlag, false);
   assert.equal(es.allowEndReview, false);
   assert.equal(es.hideNextUntilPageComplete, true);
-  assert.equal(es.singleAudioPlay, true);
+  assert.equal(es.audioPlays, 2);
   assert.equal(es.allowAnswerWhileAudioPlays, true);
   assert.equal(getMaxQuestionsForPassage('es', 'audio'), 3);
   assert.equal(getMaxQuestionsForPassage('es', 'text'), 5);
 });
 
-test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, no replay, and 3/4 question caps', () => {
+test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, no replay, and 2/4 question caps', () => {
   const pt = getDlptProfileForLanguage('pt');
   assert.equal(pt.id, 'dlpt5_lower_range');
   assert.equal(pt.pillLabel, 'PT · DLPT5 Lower-Range rules');
@@ -62,10 +62,10 @@ test('PT uses DLPT5 Lower-Range fixed profile with flag-to-return, end review, n
   assert.equal(pt.allowFlag, true);
   assert.equal(pt.allowEndReview, true);
   assert.equal(pt.hideNextUntilPageComplete, false);
-  assert.equal(pt.singleAudioPlay, true);
+  assert.equal(pt.audioPlays, 2);
   assert.equal(pt.audioReplaysOnReview, false);
   assert.equal(pt.warnUnansweredBeforeSubmit, true);
-  assert.equal(getMaxQuestionsForPassage('pt', 'audio'), 3);
+  assert.equal(getMaxQuestionsForPassage('pt', 'audio'), 2);
   assert.equal(getMaxQuestionsForPassage('pt', 'text'), 4);
 });
 
@@ -86,7 +86,8 @@ test('computeNextAdaptiveLevel steps up on strong performance, down on misses, a
   assert.equal(computeNextAdaptiveLevel('2+', 2, 3), '3');
   assert.equal(computeNextAdaptiveLevel('3+', 3, 3), '3+'); // ceiling
   assert.equal(computeNextAdaptiveLevel('2+', 1, 3), '2');
-  assert.equal(computeNextAdaptiveLevel('2', 0, 3), '2'); // floor
+  assert.equal(computeNextAdaptiveLevel('2', 0, 3), '1+');
+  assert.equal(computeNextAdaptiveLevel('1', 0, 3), '1'); // floor
   assert.equal(computeNextAdaptiveLevel('2+', 2, 4), '2+'); // 50% holds steady
 });
 

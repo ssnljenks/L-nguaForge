@@ -41,6 +41,7 @@ import {normalizeErrorTaxonomyKey} from '../data/errorTaxonomy.ts';
 import {getFunctionLevel, getFunctionSpec, type IlrBaseLevel, isIlrFunctionKey} from '../data/ilrSpeakingLevels.ts';
 import {getTutorById} from '../data/tutors.ts';
 import {isBriefIlrLevel} from './briefLevels.ts';
+import {isDlptPracticeLevel} from './dlptSetup.ts';
 import {isDlptQuestionType, isDlptTrapType} from './dlptTypes.ts';
 import {pruneErrorEvents} from './errorEventStore.ts';
 import {CHAT_REGISTER_MODES, DIALECTS_BY_LANGUAGE, isVocabCategory, MILITARY_DOMAINS} from './ilrLogic.ts';
@@ -693,6 +694,12 @@ function dlptDrillResult(raw: unknown): DlptDrillResult | undefined {
     correctCount: num(raw.correctCount, outcomes.filter((o) => o.correct).length, 0, 100),
     outcomes,
     trapsMissed,
+    ...(raw.origin === 'dlpt_tab' || raw.origin === 'today' ? {origin: raw.origin} : {}),
+    ...(isDlptPracticeLevel(raw.targetLevel) ? {targetLevel: raw.targetLevel} : {}),
+    ...(raw.setLength === 'short' || raw.setLength === 'mini' || raw.setLength === 'full'
+      ? {setLength: raw.setLength}
+      : {}),
+    ...(raw.timedOut === true ? {timedOut: true} : {}),
   };
 }
 

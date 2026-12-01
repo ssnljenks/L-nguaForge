@@ -25,7 +25,6 @@ import type {
   MissionConfig,
   ModuleTab,
   OpiSession,
-  RecordErrorLogFn,
   TodayPlanDayCompletion,
   TodayPlanStepId,
   VocabFsrsRating,
@@ -44,7 +43,6 @@ const RecurringErrorsView = lazy(() =>
 const VocabWarmupModal = lazy(() => import('./VocabWarmupModal').then((m) => ({default: m.VocabWarmupModal})));
 
 const BriefDrillModal = lazy(() => import('../brief/BriefDrillModal').then((m) => ({default: m.BriefDrillModal})));
-const BriefGistModal = lazy(() => import('../brief/BriefGistModal').then((m) => ({default: m.BriefGistModal})));
 
 export interface TodayModuleProps {
   config: MissionConfig;
@@ -58,7 +56,6 @@ export interface TodayModuleProps {
   onSaveVocab: SaveVocabFn;
   onLogHistory: (entry: DrillHistoryEntry) => void;
   onSaveDlptResult: (result: DlptDrillResult) => void;
-  onRecordErrorLog: RecordErrorLogFn;
   onAppendErrorEvents: AppendErrorEventsFn;
   onBriefItBack: (story: BriefItem) => void;
   onLaunchSpeakingPlanStep: (item: TodayPlanSpeakingItem, dateKey: string) => void;
@@ -78,7 +75,6 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
   onSaveVocab,
   onLogHistory,
   onSaveDlptResult,
-  onRecordErrorLog,
   onAppendErrorEvents,
   onBriefItBack,
   onLaunchSpeakingPlanStep,
@@ -89,7 +85,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
   const [activeFixKey, setActiveFixKey] = useState<ErrorTaxonomyKey | null>(null);
   const [activeFixIsPlanStep, setActiveFixIsPlanStep] = useState(false);
   const [showVocabWarmup, setShowVocabWarmup] = useState(false);
-  const [activeBriefModal, setActiveBriefModal] = useState<'dlpt' | 'gist' | null>(null);
+  const [activeBriefModal, setActiveBriefModal] = useState<'dlpt' | null>(null);
   const [liveBriefPool, setLiveBriefPool] = useState<BriefItem[]>([]);
 
   const dateKey = useMemo(() => getLocalDateKey(), []);
@@ -208,11 +204,6 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
   const handleStartPlan = () => {
     launchStep(nextIncompleteStep ?? 'vocab');
   };
-
-  const audioPool = useMemo(
-    () => briefPool.filter((item) => item.language === config.language && item.mediaType === 'audio'),
-    [briefPool, config.language]
-  );
 
   if (showRecurringErrors) {
     return (
@@ -430,7 +421,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
             <ChevronRight className="w-5 h-5 text-[#7D8FA3] shrink-0 self-center" />
           </button>
 
-          {/* Item 2: Brief drill (DLPT or Gist) */}
+          {/* Item 2: Brief DLPT drill */}
           <button
             type="button"
             data-testid="plan-item-brief"
@@ -459,7 +450,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
                     ) : (
                       <Newspaper className="w-3.5 h-3.5" />
                     )}
-                    {briefItem.drillType === 'gist' ? 'Brief · Gist' : 'Brief · DLPT'}
+                    Brief · DLPT
                   </span>
                   <span aria-hidden="true" className="text-[#556980]">
                     ·
@@ -634,7 +625,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
         </Suspense>
       )}
 
-      {/* Step 2 Modal: Brief DLPT or Gist Drill */}
+      {/* Step 2 Modal: Brief DLPT Drill */}
       {activeBriefModal === 'dlpt' && (
         <Suspense fallback={null}>
           <BriefDrillModal
@@ -654,25 +645,6 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
               setActiveBriefModal(null);
               onBriefItBack(story);
             }}
-          />
-        </Suspense>
-      )}
-
-      {activeBriefModal === 'gist' && (
-        <Suspense fallback={null}>
-          <BriefGistModal
-            item={briefItem.briefItem}
-            audioPool={audioPool.length > 0 ? audioPool : [briefItem.briefItem]}
-            config={config}
-            vocabItems={vocabItems}
-            onClose={() => setActiveBriefModal(null)}
-            onLogHistory={(entry) => {
-              onLogHistory(entry);
-              onMarkPlanStepDone('brief', dateKey);
-            }}
-            onRecordErrorLog={onRecordErrorLog}
-            onAppendErrorEvents={onAppendErrorEvents}
-            onSaveVocab={onSaveVocab}
           />
         </Suspense>
       )}

@@ -2,16 +2,11 @@ import express, {type ErrorRequestHandler, type Express} from 'express';
 import type {ServerConfig} from './config.ts';
 import {clientErrorHandler} from './clientErrors.ts';
 import {toPublicError} from './errors.ts';
-import {
-  createGeminiSearchGenerator,
-  createGeminiSpeechSynthesizer,
-  type GenerateGroundedSearch,
-  type GenerateStructured,
-  type SynthesizeSpeech,
-} from './gemini.ts';
+import {createGeminiSpeechSynthesizer, type GenerateStructured, type SynthesizeSpeech} from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
 import {registerDebriefRoutes} from './routes/debrief.ts';
+import {registerDlptRoutes} from './routes/dlpt.ts';
 import {registerFixRoutes} from './routes/fix.ts';
 import {registerLabRoutes} from './routes/lab.ts';
 import {registerOpiRoutes} from './routes/opi.ts';
@@ -31,8 +26,6 @@ import {
 export interface AppOptions {
   config: ServerConfig;
   generate: GenerateStructured;
-  /** Google Search grounded generator; defaults to live Gemini Search. Tests pass a stub. */
-  searchGrounded?: GenerateGroundedSearch;
   /** Neural TTS synthesizer; defaults to Gemini TTS. Tests pass a stub. */
   synthesizeSpeech?: SynthesizeSpeech;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
@@ -40,7 +33,7 @@ export interface AppOptions {
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({config, generate, searchGrounded, synthesizeSpeech, roleplayTokens}: AppOptions): Express {
+export function createApp({config, generate, synthesizeSpeech, roleplayTokens}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');
@@ -54,19 +47,15 @@ export function createApp({config, generate, searchGrounded, synthesizeSpeech, r
   api.use(express.json({limit: '1mb'}));
   const deps = {
     generate,
-    searchGrounded: searchGrounded ?? createGeminiSearchGenerator(),
     synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
-    limits: {
-      groundedSearchDailyPerIp: config.groundedSearchDailyPerIp,
-      groundedSearchDailyCap: config.groundedSearchDailyCap,
-    },
   };
   registerOpiRoutes(api, deps);
   registerRoleplayRoutes(api, deps);
   registerTalkRoutes(api, deps);
   registerVocabRoutes(api, deps);
   registerBriefRoutes(api, deps);
+  registerDlptRoutes(api, deps);
   registerDebriefRoutes(api, deps);
   registerLabRoutes(api, deps);
   registerChatRoutes(api, deps);

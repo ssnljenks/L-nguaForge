@@ -1,0 +1,212 @@
+{
+  "responses": [
+    {
+      "questions": [
+        {
+          "questionEnglish": "What is the main idea of the passage?",
+          "questionType": "main_idea",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 1",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 1",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 1",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 1",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        },
+        {
+          "questionEnglish": "According to the passage, what will change?",
+          "questionType": "detail",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 2",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 2",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 2",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 2",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        },
+        {
+          "questionEnglish": "What can be inferred from the passage?",
+          "questionType": "inference",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 3",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 3",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 3",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 3",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        },
+        {
+          "questionEnglish": "In the passage, \"{{word:SOURCE_PASSAGE}}\" most nearly means",
+          "questionType": "vocabulary_in_context",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 4",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 4",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 4",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 4",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        },
+        {
+          "questionEnglish": "The author’s main purpose is to",
+          "questionType": "speaker_attitude",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 5",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 5",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 5",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 5",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        },
+        {
+          "questionEnglish": "According to the passage, when does the change begin?",
+          "questionType": "detail",
+          "correctIndex": 0,
+          "sourceQuote": "{{quote:SOURCE_PASSAGE}}",
+          "choices": [
+            {
+              "text": "Alpha 6",
+              "justification": "The passage states this directly.",
+              "trapType": "none"
+            },
+            {
+              "text": "Bravo 6",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "wrong_detail"
+            },
+            {
+              "text": "Charlie 6",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "not_in_passage"
+            },
+            {
+              "text": "Delta 6",
+              "justification": "This is a trap: the passage says otherwise.",
+              "trapType": "over_inference"
+            }
+          ],
+          "targetVocabulary": [
+            {
+              "term": "{{word:SOURCE_PASSAGE}}",
+              "english": "key word"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

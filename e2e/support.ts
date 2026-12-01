@@ -230,7 +230,7 @@ export async function settle(page: Page) {
   await page.waitForLoadState('networkidle');
 }
 
-export async function gotoTab(page: Page, tab: 'Today' | 'Talk' | 'Test prep' | 'Brief' | 'Vocab') {
+export async function gotoTab(page: Page, tab: 'Today' | 'Talk' | 'Test prep' | 'DLPT' | 'Vocab') {
   await page
     .getByRole('button', {name: new RegExp(`^${tab}(\\s*\\d+)?$`)})
     .filter({visible: true})

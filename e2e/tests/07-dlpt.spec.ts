@@ -1,0 +1,273 @@
+import type {Page} from '@playwright/test';
+import {checkScreen, expect, gotoTab, setLanguage, test} from '../support';
+
+/**
+ * DLPT tab, in GEMINI_FAKE=1 mode: passages are the test-feed items in server/fixtures/brief-items.json (levels 1 to
+ * 3, Spanish and Portuguese), questions come from server/fixtures/dlpt-questions.json, where "Alpha N" is always the
+ * correct choice, and the answer check from dlpt-verify.json.
+ */
+
+interface Choices {
+  skill: 'Listening' | 'Reading';
+  level: '1' | '1+' | '2' | '2+' | '3';
+  length?: 'Short' | 'Mini test' | 'Full length';
+  mode: 'Practice' | 'Test-like';
+}
+
+async function setUp(page: Page, c: Choices) {
+  const start = page.getByTestId('dlpt-start');
+  await start.locator('label', {has: page.getByRole('radio', {name: c.skill, exact: true})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: c.level, exact: true})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: new RegExp(`^${c.length ?? 'Short'}`)})}).click();
+  await start.locator('label', {has: page.getByRole('radio', {name: new RegExp(`^${c.mode}`)})}).click();
+}
+
+const questions = (page: Page) => page.getByTestId('dlpt-question');
+
+/** Picks choice `letter` (0 = A, the key in the fixtures) for every question on the passage. */
+async function answerAll(page: Page, letter = 0) {
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  const n = await questions(page).count();
+  for (let i = 0; i < n; i++) await questions(page).nth(i).getByRole('radio').nth(letter).check();
+  return n;
+}
+
+async function playTwice(page: Page) {
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toContainText('plays twice');
+  await play.click();
+  await expect(play).toHaveText(/Played twice · no more replays/, {timeout: 20_000});
+  await expect(play).toBeDisabled();
+}
+
+test('start screen: choices are remembered, Work focus stays off, and the rules note names the test', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  const start = page.getByTestId('dlpt-start');
+  await expect(start.getByRole('heading', {name: 'DLPT practice'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Work focus'})).toHaveCount(0);
+  await setUp(page, {skill: 'Listening', level: '2+', length: 'Mini test', mode: 'Test-like'});
+  const note = page.getByTestId('dlpt-rules-note');
+  await expect(note).toContainText('Spanish DLPT5-CA rules');
+  await expect(note).toContainText('Each passage plays twice');
+  await expect(note).toContainText('some passages play only once');
+  await checkScreen(page, testInfo, '15-dlpt-start');
+
+  await page.reload();
+  await gotoTab(page, 'DLPT');
+  await expect(start.getByRole('radio', {name: 'Listening', exact: true})).toBeChecked();
+  await expect(start.getByRole('radio', {name: '2+', exact: true})).toBeChecked();
+  await expect(start.getByRole('radio', {name: /^Mini test/})).toBeChecked();
+  await expect(start.getByRole('radio', {name: /^Test-like/})).toBeChecked();
+  await expect(page.getByTestId('dlpt-start-btn')).toHaveText(/Start listening · Level 2\+/);
+});
+
+test('Spanish Practice reading: feedback and evidence after each question, then results, estimate and Vocab', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3');
+  const source = page.getByTestId('dlpt-source');
+  await expect(source.getByRole('link', {name: /Source: LinguaForge test feed/})).toHaveAttribute(
+    'href',
+    /example\.invalid/
+  );
+  await expect(source).toContainText('feed text, unedited');
+  // A wrong first answer: the verdict, the key's explanation and the trap named, and the evidence highlighted.
+  await questions(page).first().getByRole('radio').nth(1).check();
+  const explanation = page.getByTestId('dlpt-explanation').first();
+  await expect(explanation).toContainText('(A) is correct.');
+  await expect(explanation).toContainText('Your pick (B)');
+  await expect(questions(page).first().getByTestId('dlpt-feedback-verdict')).toHaveText('Not quite');
+  await expect(page.getByTestId('dlpt-passage-text').locator('mark')).toBeVisible();
+  await expect(questions(page).first().getByRole('radio').first()).toBeDisabled();
+  await checkScreen(page, testInfo, '16-dlpt-practice-feedback');
+
+  for (let p = 0; p < 3; p++) {
+    if (p > 0) await answerAll(page);
+    else
+      for (let i = 1; i < (await questions(page).count()); i++)
+        await questions(page).nth(i).getByRole('radio').first().check();
+    if (p === 1) await expect(page.getByTestId('dlpt-back')).toBeVisible();
+    await page.getByTestId('dlpt-next').click();
+  }
+
+  const results = page.getByTestId('dlpt-results');
+  await expect(results.getByTestId('dlpt-score')).toHaveText(/\d+ of \d+ correct \(\d+%\)/);
+  await expect(results.getByTestId('dlpt-by-type')).toContainText('Main idea');
+  await expect(results.getByTestId('dlpt-estimate-reading')).toContainText(/ILR (1\+?|2\+?|3)/);
+  await expect(results.getByTestId('dlpt-estimate-reading')).toContainText('from Practice mode only');
+  await expect(results.getByTestId('dlpt-errors-logged')).toContainText('1 miss was added to your error log');
+  await results.getByTestId('dlpt-save-missed').click();
+  await expect(results.getByTestId('dlpt-save-missed')).toHaveText(/Added to Vocab/);
+  await checkScreen(page, testInfo, '17-dlpt-results');
+
+  // Back on the start screen, the progress panel shows the set.
+  await results.getByRole('button', {name: 'Change setup'}).click();
+  await expect(page.getByTestId('dlpt-estimate-reading')).toContainText('1 set');
+});
+
+test('Spanish Test-like listening: two plays with Next only after the audio and every answer, no Back, adaptive', async ({
+  page,
+  api,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Test-like'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  for (let p = 0; p < 3; p++) {
+    await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+    await expect(page.getByTestId('dlpt-audio-label')).toContainText('Audio generated from a real article');
+    await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
+    await expect(page.getByTestId('dlpt-next')).toHaveCount(0);
+    await expect(page.getByTestId('dlpt-next-hint')).toContainText('Next appears when the audio has played');
+    await playTwice(page);
+    // CA: Next stays hidden until every question is answered.
+    await questions(page).first().getByRole('radio').first().check();
+    if ((await questions(page).count()) > 1) await expect(page.getByTestId('dlpt-next')).toHaveCount(0);
+    await answerAll(page);
+    await expect(page.getByTestId('dlpt-back')).toHaveCount(0);
+    if (p === 0) await checkScreen(page, testInfo, '18-dlpt-es-listening-test');
+    await page.getByTestId('dlpt-next').click();
+  }
+  const results = page.getByTestId('dlpt-results');
+  await expect(results).toContainText('Listening · Level 2 · Test-like');
+  await expect(results.getByTestId('dlpt-score')).toHaveText(/(\d+) of \1 correct \(100%\)/);
+  // All correct: the passages stepped up (2 → 2+ → 3).
+  await expect(results.getByText('Passage 3 · Level 3')).toBeVisible();
+  await expect(results.getByTestId('dlpt-estimate-listening')).toContainText('from Test-like sets');
+  expect(api.filter((c) => c.path === '/api/tts/speak').length).toBeGreaterThan(0);
+  expect(api.some((c) => c.path.includes('search-headlines'))).toBe(false);
+});
+
+test('Portuguese Test-like reading: mark, Back, review with blanks warning, jump back, submit anyway', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await setLanguage(page, 'pt');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Test-like'});
+  await expect(page.getByTestId('dlpt-rules-note')).toContainText('Portuguese DLPT5 Lower-Range rules');
+  await expect(page.getByTestId('dlpt-rules-note')).toContainText('no penalty for guessing');
+  await page.getByTestId('dlpt-start-btn').click();
+
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await questions(page).first().getByRole('radio').first().check();
+  await page.getByTestId('dlpt-flag').check();
+  // Lower-Range: Next with blanks is allowed.
+  await page.getByTestId('dlpt-next').click();
+  await expect(page.getByTestId('dlpt-back')).toBeVisible();
+  await page.getByTestId('dlpt-back').click();
+  await expect(page.getByTestId('dlpt-flag')).toBeChecked();
+  await page.getByTestId('dlpt-next').click();
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  await answerAll(page);
+  await expect(page.getByTestId('dlpt-next')).toHaveText(/Review answers/);
+  await page.getByTestId('dlpt-next').click();
+
+  const review = page.getByTestId('dlpt-review');
+  await expect(review.getByTestId('dlpt-blank-warning')).toContainText('no penalty for guessing');
+  const first = review.getByRole('button', {name: /^Passage 1/});
+  await expect(first).toContainText('Marked');
+  await expect(first).toContainText('blank');
+  await checkScreen(page, testInfo, '19-dlpt-pt-review');
+
+  await first.click();
+  await expect(page.getByTestId('dlpt-next')).toHaveText(/Back to review/);
+  await page.getByTestId('dlpt-next').click();
+  await review.getByTestId('dlpt-submit').click();
+  await review.getByTestId('dlpt-submit-anyway').click();
+  await expect(page.getByTestId('dlpt-results')).toContainText('Reading · Level 2 · Test-like');
+});
+
+test('Portuguese Test-like listening: no Back during the set; the review does not replay the audio', async ({page}) => {
+  await page.goto('/');
+  await setLanguage(page, 'pt');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '1+', mode: 'Test-like'});
+  await page.getByTestId('dlpt-start-btn').click();
+  for (let p = 0; p < 3; p++) {
+    await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+    await expect(page.getByTestId('dlpt-back')).toHaveCount(0);
+    // Lower-Range listening: up to 2 questions per passage.
+    if (p === 0) await expect(questions(page)).toHaveCount(2);
+    await playTwice(page);
+    await page.getByTestId('dlpt-next').click();
+  }
+  const review = page.getByTestId('dlpt-review');
+  await expect(review).toContainText('The audio does not play again');
+  await review.getByRole('button', {name: /^Passage 1/}).click();
+  await expect(page.getByTestId('dlpt-play-btn')).toBeDisabled();
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  await review.getByTestId('dlpt-submit').click();
+  await review.getByTestId('dlpt-submit-anyway').click();
+  await expect(page.getByTestId('dlpt-results')).toContainText('Listening · Level 1+ · Test-like');
+});
+
+test('Portuguese Practice listening: replay as often as you like, text after answering, quitting saves nothing', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await setLanguage(page, 'pt');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+  await expect(play).toBeEnabled();
+  await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
+  await answerAll(page);
+  await expect(page.getByTestId('dlpt-passage-text')).toBeVisible();
+
+  await page.getByRole('button', {name: 'Quit this set'}).click();
+  await page.getByTestId('dlpt-quit-confirm').click();
+  await expect(page.getByTestId('dlpt-start')).toBeVisible();
+  await expect(page.getByTestId('dlpt-estimate-listening')).toContainText('0 sets');
+});
+
+test('DLPT: a server outage says so with Try again; offline, saved passages still make a set', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '1', mode: 'Practice'});
+  // One passage online, so it is saved on the device.
+  await page.getByTestId('dlpt-start-btn').click();
+  await answerAll(page);
+  await page.getByRole('button', {name: 'Quit this set'}).click();
+  await page.getByTestId('dlpt-quit-confirm').click();
+
+  await page.route('**/api/dlpt/pool*', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({error: 'Something went wrong on the server. Please try again.'}),
+    })
+  );
+  await page.getByTestId('dlpt-start-btn').click();
+  // The saved passage is used instead of failing.
+  await expect(page.getByTestId('dlpt-offline-note')).toContainText('passages saved on this device');
+  await expect(questions(page).first()).toBeVisible();
+  await page.getByRole('button', {name: 'Quit this set'}).click();
+  await page.getByTestId('dlpt-quit-confirm').click();
+
+  // Nothing saved for listening: the outage is reported, and Try again recovers once the server is back.
+  await setUp(page, {skill: 'Listening', level: '1', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+  const error = page.getByTestId('dlpt-pool-error');
+  await expect(error).toContainText('Something went wrong on the server');
+  await page.unroute('**/api/dlpt/pool*');
+  await error.getByRole('button', {name: 'Try again'}).click();
+  await expect(page.getByTestId('dlpt-play-btn')).toBeVisible({timeout: 15_000});
+});

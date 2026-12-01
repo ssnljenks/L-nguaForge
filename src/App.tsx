@@ -106,7 +106,7 @@ import {setApiWorkFocus} from './services/requestContext';
 const TodayModule = lazy(() => import('./components/today/TodayModule').then((m) => ({default: m.TodayModule})));
 const FreeChatModule = lazy(() => import('./components/FreeChatModule').then((m) => ({default: m.FreeChatModule})));
 const TestPrepModule = lazy(() => import('./components/TestPrepModule').then((m) => ({default: m.TestPrepModule})));
-const BriefModule = lazy(() => import('./components/brief/BriefModule').then((m) => ({default: m.BriefModule})));
+const DlptModule = lazy(() => import('./components/dlpt/DlptModule').then((m) => ({default: m.DlptModule})));
 const VocabModule = lazy(() => import('./components/VocabModule').then((m) => ({default: m.VocabModule})));
 const MissionSheet = lazy(() => import('./components/MissionSheet').then((m) => ({default: m.MissionSheet})));
 const DataSafetyModal = lazy(() => import('./components/DataSafetyModal').then((m) => ({default: m.DataSafetyModal})));
@@ -135,7 +135,8 @@ const NAV_ITEMS: {
   {id: 'today', label: 'Today', shortLabel: 'Today', icon: Sun},
   {id: 'talk', label: 'Talk', shortLabel: 'Talk', icon: MessageSquare},
   {id: 'test_prep', label: 'Test prep', shortLabel: 'Test prep', icon: Mic},
-  {id: 'brief', label: 'Brief', shortLabel: 'Brief', icon: FileText},
+  // The DLPT tab keeps the internal id 'brief' so stored tab state carries over.
+  {id: 'brief', label: 'DLPT', shortLabel: 'DLPT', icon: FileText},
   {id: 'vocab', label: 'Vocab', shortLabel: 'Vocab', icon: Layers},
 ];
 
@@ -969,7 +970,6 @@ export default function App() {
                     onSaveVocab={handleSaveVocab}
                     onLogHistory={handleLogHistory}
                     onSaveDlptResult={handleSaveDlptResult}
-                    onRecordErrorLog={handleRecordErrorLog}
                     onAppendErrorEvents={handleAppendErrorEvents}
                     onBriefItBack={handleBriefItBack}
                     onLaunchSpeakingPlanStep={handleLaunchSpeakingPlanStep}
@@ -1026,9 +1026,10 @@ export default function App() {
                 )}
 
                 {activeTab === 'brief' && (
-                  <BriefModule
+                  <DlptModule
                     config={config}
                     vocabItems={vocabItems}
+                    dlptResults={dlptResults}
                     onSaveVocab={handleSaveVocab}
                     onLogHistory={handleLogHistory}
                     onSaveDlptResult={handleSaveDlptResult}

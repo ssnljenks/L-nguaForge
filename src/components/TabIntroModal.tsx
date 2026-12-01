@@ -59,16 +59,16 @@ const TAB_INTROS: Record<ModuleTab, TabIntroSpec> = {
     icon: Mic,
   },
   brief: {
-    eyebrow: 'Brief Tab · Authentic News & DLPT Drills',
-    title: 'Authentic Open-Source Feed by ILR Level',
+    eyebrow: 'DLPT Tab · Listening & Reading Practice',
+    title: 'DLPT-Style Practice on Real News Text',
     summary:
-      'Explore authentic radio broadcasts and news in Spanish and Portuguese rated from ILR Level 2 to 3+, matched to the DLPT range.',
+      'Pick Listening or Reading, an ILR level from 1 to 3, a set length and a mode, then answer DLPT-style multiple-choice questions on real, unedited news passages.',
     bullets: [
-      'Filter by Listening or Reading, ILR level (2, 2+, 3, 3+), topic, and optional Work focus.',
-      'Test your comprehension with 3-question DLPT drills, instant rationale, and practice estimates.',
-      'Tap "Brief it back" to take any story directly into an Oral Proficiency Interview as Level 3 probe material.',
+      'Practice mode explains each answer with evidence from the passage; Test-like mode follows the DLPT rules for your language.',
+      'Listening audio is generated from the real article by a computer voice; every passage names and links its source.',
+      'Results give accuracy by question type and a practice-estimate ILR level for each skill, not an official rating.',
     ],
-    cta: 'Explore Briefs',
+    cta: 'Start practicing',
     icon: FileText,
   },
   vocab: {

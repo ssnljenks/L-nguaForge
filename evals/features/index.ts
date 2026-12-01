@@ -1,5 +1,5 @@
 import type {Feature} from '../lib/types.ts';
-import {dlpt} from './dlpt.ts';
+import {dlpt, dlptTab} from './dlpt.ts';
 import {errorTaxonomy} from './errorTaxonomy.ts';
 import {gist} from './gist.ts';
 import {opiExaminer} from './opiExaminer.ts';
@@ -15,6 +15,7 @@ export const FEATURES: readonly Feature[] = [
   errorTaxonomy,
   gist,
   dlpt,
+  dlptTab,
   roleplay,
   opiExaminer,
   talkDialect,

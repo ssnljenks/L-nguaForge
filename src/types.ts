@@ -362,15 +362,11 @@ export type BriefMediaType = 'text' | 'audio';
 
 export type BriefTopic = 'society' | 'politics' | 'economy' | 'culture' | 'scitech' | 'security';
 
-export type BriefIlrLevel = '2' | '2+' | '3' | '3+';
+/** ILR level of a passage. 1 and 1+ exist for the DLPT tab's lower-range practice; feed analysis rates 1 to 3+. */
+export type BriefIlrLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 
 /** Where a Brief item comes from: a publisher's RSS feed, or a LinguaForge practice passage (not real news). */
 export type BriefSourceKind = 'feed' | 'practice';
-
-export interface BriefGroundingSource {
-  title: string;
-  uri: string;
-}
 
 export interface BriefItem {
   id: string;
@@ -398,25 +394,6 @@ export interface BriefItem {
   sourceKind?: BriefSourceKind;
 }
 
-export interface BriefHeadlineSearchResponse {
-  country: string;
-  regionLabel: string;
-  language: TargetLanguage;
-  dialectId: string;
-  searchedAt: string;
-  /** The grounded answer as returned (a few short paragraphs in the target language). Shown as is, never reused. */
-  summary: string;
-  groundingSources: BriefGroundingSource[];
-  searchQueries: string[];
-  /**
-   * Google's Search Suggestions (groundingMetadata.searchEntryPoint.renderedContent, HTML + CSS). Google's terms
-   * require showing it, unmodified, wherever these grounded results are shown. Empty when none was returned.
-   */
-  searchEntryPointHtml: string;
-  /** True when the server answered from its 15-minute per-learner cache (no new grounded call). */
-  cached?: boolean;
-}
-
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';
 
 export type DlptTrapType =
@@ -428,7 +405,76 @@ export type DlptDrillMode = 'practice' | 'test';
 
 export type DlptSkill = 'listening' | 'reading';
 
-export type DlptEstimatedIlr = '1+' | '2' | '2+' | '3' | '3+';
+export type DlptEstimatedIlr = '1' | '1+' | '2' | '2+' | '3' | '3+';
+
+/** Levels a learner can pick on the DLPT tab (the Lower-Range ceiling is 3). */
+export type DlptPracticeLevel = '1' | '1+' | '2' | '2+' | '3';
+
+/** Set length on the DLPT tab: a few passages, a mini test, or the real test's question count. */
+export type DlptSetLength = 'short' | 'mini' | 'full';
+
+/** The DLPT tab's start-screen choices, remembered between visits. */
+export interface DlptSetup {
+  skill: DlptSkill;
+  level: DlptPracticeLevel;
+  length: DlptSetLength;
+  mode: DlptDrillMode;
+  topic: 'all' | BriefTopic;
+  /** Work-related passages only. Honoured only while Work focus is on in Settings; never on by default. */
+  workFocus: boolean;
+  /** Count down the set's share of the real 3-hour time limit. */
+  timer: boolean;
+}
+
+/** A candidate passage for the DLPT tab (metadata only; the text comes with its questions). */
+export interface DlptPoolItem {
+  id: string;
+  title: string;
+  sourceName: string;
+  sourceUrl: string;
+  sourceKind: BriefSourceKind;
+  language: TargetLanguage;
+  dialectId: string;
+  ilrLevel: BriefIlrLevel;
+  topic: BriefTopic;
+  publishedAt: string;
+  orientationLine: string;
+  /** Short English summary (used to retell the story in an OPI). */
+  summary?: string;
+}
+
+export interface DlptPoolResponse {
+  items: DlptPoolItem[];
+  lastRefreshedAt: string;
+  /** True when no real RSS passage was available and the labelled practice passages are served instead. */
+  practiceFallback: boolean;
+}
+
+/** One passage of a DLPT set: the real text the questions test, unmodified, with its source. */
+export interface DlptPassage {
+  id: string;
+  title: string;
+  sourceName: string;
+  sourceUrl: string;
+  sourceKind: BriefSourceKind;
+  /** rss = the publisher's feed text; article = opening of the linked article (fetched on demand); practice = not real news. */
+  passageSource: 'rss' | 'article' | 'practice' | 'transcript';
+  language: TargetLanguage;
+  dialectId: string;
+  /** The item's rated level. */
+  ilrLevel: BriefIlrLevel;
+  /** The level this passage was cut and questioned for. */
+  targetLevel: BriefIlrLevel;
+  topic: BriefTopic;
+  orientationLine: string;
+  text: string;
+  words: number;
+}
+
+export interface DlptPassagePayload {
+  passage: DlptPassage;
+  questions: BriefDrillQuestion[];
+}
 
 export interface DlptChoiceDetail {
   label: 'A' | 'B' | 'C' | 'D';
@@ -500,6 +546,13 @@ export interface DlptDrillResult {
   correctCount: number;
   outcomes: DlptQuestionOutcome[];
   trapsMissed: Partial<Record<DlptTrapType, number>>;
+  /** Where the set was run: the DLPT tab or Today's plan (absent on older results). */
+  origin?: 'dlpt_tab' | 'today';
+  /** DLPT tab: the level and length the learner picked. */
+  targetLevel?: DlptPracticeLevel;
+  setLength?: DlptSetLength;
+  /** Test-like set ended by the timer. */
+  timedOut?: boolean;
 }
 
 export type GistMainPointRating = 'captured' | 'partial' | 'missed';

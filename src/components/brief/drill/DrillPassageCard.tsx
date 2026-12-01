@@ -28,7 +28,7 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
   showFeedback,
   wordLookup,
 }) => {
-  const hasPlayedAudioOnce = Boolean(audio.playedOnce[passage.id]);
+  const audioFinished = audio.finished(passage.id);
   const isPlayingCurrentAudio = audio.playingId === passage.id;
   const hasAudioError = Boolean(audio.errorById[passage.id]);
 
@@ -79,10 +79,10 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
             <button
               type="button"
               data-testid="dlpt-play-audio-btn"
-              disabled={hasPlayedAudioOnce || isPlayingCurrentAudio}
-              onClick={() => audio.playOnce(passage.id)}
+              disabled={audioFinished || isPlayingCurrentAudio}
+              onClick={() => audio.playAll(passage.id)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[52px] rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
-                hasPlayedAudioOnce
+                audioFinished
                   ? 'bg-[#16202B] text-[#94A3B8] border border-[#23303E] cursor-not-allowed'
                   : isPlayingCurrentAudio
                     ? 'bg-[#7DD3FC]/20 text-[#7DD3FC] border border-[#7DD3FC]/40 cursor-wait'
@@ -91,21 +91,21 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
             >
               {isPlayingCurrentAudio ? (
                 <Volume2 className="w-4 h-4 animate-pulse" />
-              ) : hasPlayedAudioOnce ? (
+              ) : audioFinished ? (
                 <Headphones className="w-4 h-4" />
               ) : (
                 <Play className="w-4 h-4 ml-0.5" />
               )}
               <span>
-                {hasPlayedAudioOnce
-                  ? 'Played once · no replay in test conditions'
+                {audioFinished
+                  ? 'Played twice · no more replays'
                   : isPlayingCurrentAudio
-                    ? 'Playing broadcast (1 play only)…'
-                    : 'Play audio'}
+                    ? `Playing (${audio.playNumber} of ${audio.plays})…`
+                    : 'Play audio (plays twice)'}
               </span>
             </button>
 
-            {!hasPlayedAudioOnce && (
+            {!audioFinished && (
               <span className="text-xs text-[#94A3B8]">
                 You may read questions and select answers while the audio plays.
               </span>
