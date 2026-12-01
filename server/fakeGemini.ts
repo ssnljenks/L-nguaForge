@@ -13,7 +13,7 @@ import type {GenerateStructured, StructuredPromptRequest, SynthesizeSpeech} from
  *   `emptyMessage` (unique per call site). An unknown call site throws, so new routes must add a fixture.
  * - A fixture holds `responses`, used in turn (the last one repeats). Strings may contain
  *   `{{quote:LABEL}}`, replaced by the first words of the prompt's fenced LABEL block (so DLPT and gist
- *   quotes are grounded in the real passage).
+ *   quotes are grounded in the real passage), and `{{word:LABEL}}`, replaced by the first long word of that block.
  * - Every response is checked against the request's responseSchema before it is returned.
  * - /ws/live gets a fake Live client that plays the canned exchange in server/fixtures/live.json.
  */
@@ -44,6 +44,7 @@ export const FIXTURE_BY_CALL: Readonly<Record<string, string>> = {
   'Could not generate DLPT questions for this passage.': 'brief-drill.json',
   'Could not grade the gist summary right now.': 'brief-gist.json',
   'Brief analysis failed.': 'brief-analysis.json',
+  'Could not write DLPT practice questions for this passage.': 'dlpt-questions.json',
 };
 
 interface Fixture {
@@ -65,9 +66,17 @@ function quoteFromPrompt(contents: string, label: string, words = 10): string {
   return block[1].split(/\s+/).filter(Boolean).slice(0, words).join(' ');
 }
 
+/** First word of 6+ letters in the prompt's fenced LABEL block (a vocabulary term that really occurs there). */
+function wordFromPrompt(contents: string, label: string): string {
+  const words = quoteFromPrompt(contents, label, 200).split(/\s+/);
+  return (words.find((w) => /^\p{L}{6,}$/u.test(w)) ?? words[0] ?? '').replace(/[^\p{L}]/gu, '');
+}
+
 function fillTemplates(value: unknown, request: StructuredPromptRequest): unknown {
   if (typeof value === 'string') {
-    return value.replace(/\{\{quote:([A-Z_]+)\}\}/g, (_m, label: string) => quoteFromPrompt(request.contents, label));
+    return value
+      .replace(/\{\{quote:([A-Z_]+)\}\}/g, (_m, label: string) => quoteFromPrompt(request.contents, label))
+      .replace(/\{\{word:([A-Z_]+)\}\}/g, (_m, label: string) => wordFromPrompt(request.contents, label));
   }
   if (Array.isArray(value)) return value.map((v) => fillTemplates(v, request));
   if (value && typeof value === 'object') {

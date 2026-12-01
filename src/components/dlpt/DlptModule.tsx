@@ -16,7 +16,7 @@ import type {DlptSessionState} from '../../utils/dlptSession';
 import {DlptResults} from './DlptResults';
 import {DlptSession} from './DlptSession';
 import {DlptStartScreen} from './DlptStartScreen';
-import {feedPassageSource} from './passageSource';
+import {serverPassageSource} from './passageSource';
 
 export interface DlptModuleProps {
   config: MissionConfig;
@@ -55,7 +55,7 @@ export const DlptModule: React.FC<DlptModuleProps> = ({config}) => {
         key={view.run}
         config={config}
         setup={view.setup}
-        source={feedPassageSource}
+        source={serverPassageSource}
         naturalVoice={false}
         onFinished={handleFinished}
         onExit={() => setView({kind: 'setup'})}

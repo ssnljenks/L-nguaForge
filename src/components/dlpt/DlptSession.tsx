@@ -390,6 +390,15 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
             Passage {session.index + 1} of {session.planned}
           </h2>
 
+          {session.index === 0 && pool.offline && (
+            <p
+              data-testid="dlpt-offline-note"
+              className="rounded-xl border border-[#7DD3FC]/35 bg-[#7DD3FC]/5 p-3 text-xs sm:text-sm text-[#CBD5E1]"
+            >
+              Offline: this set uses passages saved on this device ({pool.items.length} available).
+            </p>
+          )}
+
           {session.index === 0 && pool.practiceFallback && (
             <p
               data-testid="dlpt-practice-fallback"

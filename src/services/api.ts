@@ -6,6 +6,10 @@ import type {
   BriefTopic,
   ChatStruggleSuggestion,
   DebriefReport,
+  DlptPassagePayload,
+  DlptPoolResponse,
+  DlptPracticeLevel,
+  DlptSkill,
   ErrorTaxonomyKey,
   FixDrillPayload,
   FixGradeResult,
@@ -270,6 +274,30 @@ export async function fetchBriefFeed(params: {
   if (params.searchQuery) query.set('q', params.searchQuery);
 
   return getJson(`/api/brief/feed?${query.toString()}`, 20_000);
+}
+
+export async function fetchDlptPool(params: {
+  language: TargetLanguage;
+  topic: string;
+  workFocus: boolean;
+  userDomain?: MilitaryDomain;
+}): Promise<DlptPoolResponse> {
+  const query = new URLSearchParams({language: params.language});
+  if (params.topic !== 'all') query.set('topic', params.topic);
+  if (params.workFocus) {
+    query.set('workFocus', 'true');
+    if (params.userDomain) query.set('userDomain', params.userDomain);
+  }
+  return getJson(`/api/dlpt/pool?${query.toString()}`, 20_000);
+}
+
+/** One passage with its questions. Question writing can take a while on a slow connection. */
+export async function fetchDlptPassage(params: {
+  id: string;
+  skill: DlptSkill;
+  level: DlptPracticeLevel;
+}): Promise<DlptPassagePayload> {
+  return postJson('/api/dlpt/passage', params, 60_000);
 }
 
 export async function fetchBriefDrill(briefId: string): Promise<BriefDrill> {

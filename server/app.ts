@@ -12,6 +12,7 @@ import {
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
 import {registerDebriefRoutes} from './routes/debrief.ts';
+import {registerDlptRoutes} from './routes/dlpt.ts';
 import {registerFixRoutes} from './routes/fix.ts';
 import {registerLabRoutes} from './routes/lab.ts';
 import {registerOpiRoutes} from './routes/opi.ts';
@@ -67,6 +68,7 @@ export function createApp({config, generate, searchGrounded, synthesizeSpeech, r
   registerTalkRoutes(api, deps);
   registerVocabRoutes(api, deps);
   registerBriefRoutes(api, deps);
+  registerDlptRoutes(api, deps);
   registerDebriefRoutes(api, deps);
   registerLabRoutes(api, deps);
   registerChatRoutes(api, deps);

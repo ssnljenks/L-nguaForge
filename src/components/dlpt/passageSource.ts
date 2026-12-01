@@ -7,7 +7,8 @@ import type {
   MilitaryDomain,
   TargetLanguage,
 } from '../../types';
-import {fetchBriefDrill, fetchBriefFeed} from '../../services/api';
+import {fetchDlptPassage, fetchDlptPool} from '../../services/api';
+import {cachedPool, findCachedPassage, savePassage} from '../../utils/dlptPassageCache';
 
 export interface DlptPoolRequest {
   language: TargetLanguage;
@@ -20,6 +21,8 @@ export interface DlptPoolRequest {
 export interface DlptPoolResult {
   items: DlptPoolItem[];
   practiceFallback: boolean;
+  /** The server could not be reached: the pool is the passages saved on this device. */
+  offline?: boolean;
 }
 
 /** Where a DLPT set gets its passages and questions. */
@@ -28,57 +31,38 @@ export interface DlptPassageSource {
   loadPassage(item: DlptPoolItem, targetLevel: DlptPracticeLevel, skill: DlptSkill): Promise<DlptPassagePayload>;
 }
 
-/** Passages from the Brief feed's text items, questions from the Brief drill endpoint. */
-export const feedPassageSource: DlptPassageSource = {
+/**
+ * The DLPT tab's source: real RSS passages cut to the level and validated questions from /api/dlpt, saved on the
+ * device as they are used so a set can run offline from saved passages.
+ */
+export const serverPassageSource: DlptPassageSource = {
   async loadPool(req) {
-    const {items} = await fetchBriefFeed({
-      language: req.language,
-      mediaType: 'text',
-      topic: req.topic,
-      workFilter: req.workFocus,
-      userDomain: req.workFocus ? req.userDomain : undefined,
-    });
-    const usable = items.filter((i) => i.drillable !== false);
-    const real = usable.filter((i) => i.sourceKind !== 'practice');
-    const chosen = real.length > 0 ? real : usable;
-    return {
-      practiceFallback: real.length === 0 && chosen.length > 0,
-      items: chosen.map((i) => ({
-        id: i.id,
-        title: i.title,
-        sourceName: i.sourceName,
-        sourceUrl: i.sourceUrl,
-        sourceKind: i.sourceKind ?? 'feed',
-        language: i.language,
-        dialectId: i.dialectId,
-        ilrLevel: i.ilrLevel,
-        topic: i.topic,
-        publishedAt: i.publishedAt,
-        orientationLine: i.orientationLine,
-      })),
-    };
+    try {
+      const res = await fetchDlptPool({
+        language: req.language,
+        topic: req.topic,
+        workFocus: req.workFocus,
+        userDomain: req.userDomain,
+      });
+      return {items: res.items, practiceFallback: res.practiceFallback};
+    } catch (err) {
+      const saved = cachedPool(req.language, req.skill).filter((i) => req.topic === 'all' || i.topic === req.topic);
+      if (saved.length > 0) return {items: saved, practiceFallback: false, offline: true};
+      throw err instanceof Error && typeof navigator !== 'undefined' && navigator.onLine === false
+        ? new Error('You are offline and no passages are saved on this device yet. Connect once to save some.')
+        : err;
+    }
   },
-  async loadPassage(item, targetLevel) {
-    const drill = await fetchBriefDrill(item.id);
-    const text = drill.studyExcerpt ?? '';
-    return {
-      passage: {
-        id: item.id,
-        title: item.title,
-        sourceName: item.sourceName,
-        sourceUrl: item.sourceUrl,
-        sourceKind: item.sourceKind,
-        passageSource: drill.passageSource ?? (item.sourceKind === 'practice' ? 'practice' : 'rss'),
-        language: item.language,
-        dialectId: item.dialectId,
-        ilrLevel: item.ilrLevel,
-        targetLevel,
-        topic: item.topic,
-        orientationLine: drill.orientationLine || item.orientationLine,
-        text,
-        words: text.split(/\s+/).filter(Boolean).length,
-      },
-      questions: drill.questions,
-    };
+  async loadPassage(item, targetLevel, skill) {
+    const saved = findCachedPassage(item.id, skill, targetLevel);
+    if (saved && saved.passage.targetLevel === targetLevel) return saved;
+    try {
+      const payload = await fetchDlptPassage({id: item.id, skill, level: targetLevel});
+      savePassage(payload, skill, targetLevel);
+      return payload;
+    } catch (err) {
+      if (saved) return saved;
+      throw err;
+    }
   },
 };
