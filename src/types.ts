@@ -463,6 +463,8 @@ export interface DlptPoolItem {
   topic: BriefTopic;
   publishedAt: string;
   orientationLine: string;
+  /** Short English summary (used to retell the story in an OPI). */
+  summary?: string;
 }
 
 export interface DlptPoolResponse {
@@ -568,6 +570,13 @@ export interface DlptDrillResult {
   correctCount: number;
   outcomes: DlptQuestionOutcome[];
   trapsMissed: Partial<Record<DlptTrapType, number>>;
+  /** Where the set was run: the DLPT tab or Today's plan (absent on older results). */
+  origin?: 'dlpt_tab' | 'today';
+  /** DLPT tab: the level and length the learner picked. */
+  targetLevel?: DlptPracticeLevel;
+  setLength?: DlptSetLength;
+  /** Test-like set ended by the timer. */
+  timedOut?: boolean;
 }
 
 export type GistMainPointRating = 'captured' | 'partial' | 'missed';

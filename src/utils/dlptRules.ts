@@ -2,6 +2,7 @@ import type {
   BriefIlrLevel,
   BriefItem,
   BriefMediaType,
+  DlptDrillMode,
   DlptDrillResult,
   DlptEstimatedIlr,
   DlptQuestionType,
@@ -345,6 +346,11 @@ export interface DlptSkillEstimate {
   recentAccuracy: number | null;
   topTraps: Array<{trapType: DlptTrapType; count: number}>;
   disclaimer: string;
+  /**
+   * Which sets the estimate rests on: Test-like sets when there are any (Practice shows feedback after every
+   * question, so it reads high), otherwise Practice sets. Null when there is nothing to estimate from.
+   */
+  basis: DlptDrillMode | null;
 }
 
 export interface DlptProfileEstimates {
@@ -360,9 +366,13 @@ function estimateSingleSkill(
   language: TargetLanguage,
   skill: DlptSkill
 ): DlptSkillEstimate {
+  // Sample data never counts. Test-like sets are the basis when there are any; otherwise Practice sets.
+  const own = results.filter((r) => r.language === language && r.skill === skill && !r.id.startsWith('sample-'));
+  const basis: DlptDrillMode | null =
+    own.length === 0 ? null : own.some((r) => r.mode === 'test') ? 'test' : 'practice';
   // Sort newest first and inspect up to the 12 most recent drills for this language & skill
-  const matching = results
-    .filter((r) => r.language === language && r.skill === skill)
+  const matching = own
+    .filter((r) => r.mode === basis)
     .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime())
     .slice(0, 12);
 
@@ -375,6 +385,7 @@ function estimateSingleSkill(
       recentAccuracy: null,
       topTraps: [],
       disclaimer: 'Practice estimate, not an official rating.',
+      basis,
     };
   }
 
@@ -433,6 +444,7 @@ function estimateSingleSkill(
       recentAccuracy,
       topTraps,
       disclaimer: 'Practice estimate, not an official rating.',
+      basis,
     };
   }
 
@@ -470,6 +482,7 @@ function estimateSingleSkill(
     recentAccuracy,
     topTraps,
     disclaimer: 'Practice estimate, not an official rating.',
+    basis,
   };
 }
 
