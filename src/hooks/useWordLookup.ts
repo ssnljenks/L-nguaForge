@@ -51,6 +51,9 @@ export function useWordLookup({
     []
   );
 
+  // Military glosses only with Work focus ON, and never where domain content is omitted (OPI, role-play).
+  const includeMilitary = config.workFocusEnabled === true && !omitDomain;
+
   const lookUpWord = useCallback(
     async (messageId: string, word: string, contextSentence: string, forceAi = false) => {
       if (!word) return;
@@ -58,7 +61,7 @@ export function useWordLookup({
       const base = {messageId, word, contextSentence};
 
       if (!forceAi) {
-        const localHit = lookupLocalWord(config.language, word, vocabItems);
+        const localHit = lookupLocalWord(config.language, word, vocabItems, {includeMilitary});
         if (localHit) {
           incrementApiSavedCount();
           setLookup({...base, loading: false, result: localHit, saved: localHit.source === 'vault'});
@@ -75,6 +78,7 @@ export function useWordLookup({
           contextSentence,
           vocabItems,
           forceAi,
+          includeMilitary,
         });
         if (seq !== requestSeqRef.current) return;
         if (!result.contextualMeaning?.trim()) {
@@ -86,7 +90,7 @@ export function useWordLookup({
         setLookup({...base, loading: false, error: err instanceof Error ? err.message : 'Lookup failed.'});
       }
     },
-    [config.language, config.dialect, vocabItems]
+    [config.language, config.dialect, vocabItems, includeMilitary]
   );
 
   const close = useCallback(() => {

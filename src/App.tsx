@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState, useCallback, lazy, Suspense} from 'react';
+import {useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense} from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -35,6 +35,14 @@ import type {
 import {DEFAULT_MISSION_CONFIG} from './data/seedData';
 import {createAppBackup, formatBackupFilename, mergeAppBackupData, type AppBackupData} from './utils/appBackup';
 import {wipeAllAppMemory} from './utils/appWipe';
+import {
+  addSampleData,
+  buildSampleData,
+  hasSampleData,
+  isSampleId,
+  removeSampleData,
+  withoutSampleErrorEvents,
+} from './utils/sampleData';
 import {appendErrorEventsToStore} from './utils/errorEventStore';
 import {filterItemsByLanguage, getDialectInfo, getDomainInfo, LANGUAGE_LABELS} from './utils/ilrLogic';
 import {API_SAVED_EVENT, getApiSavedCount} from './utils/lookupCacheStore';
@@ -59,6 +67,10 @@ import {
 import {
   dispatchBrowserNotification,
   getBrowserNotificationPermission,
+  getNotificationSupport,
+  listenForNotificationClicks,
+  NOTIFICATION_OPEN_PARAM,
+  NOTIFICATION_OPEN_VOCAB_RECALL,
   requestBrowserNotificationPermission,
 } from './utils/browserNotifications';
 import type {VocabMode} from './utils/vocabFilters';
@@ -403,7 +415,9 @@ export default function App() {
   );
 
   const handleAppendErrorEvents: AppendErrorEventsFn = useCallback(
-    (incoming) => {
+    (incomingAll) => {
+      // Practice on a sample session never reaches the error log or recurring patterns.
+      const incoming = withoutSampleErrorEvents(incomingAll);
       if (incoming.length === 0) return;
       const nowIso = new Date().toISOString();
       const stamped: ErrorEvent[] = incoming.map((ev) => ({
@@ -481,6 +495,27 @@ export default function App() {
     setActiveTab('today');
     setSettingsOpen(false);
     setStorageStatusNotice('All app memory wiped — starting fresh with 0 saved words and sessions.');
+  };
+
+  const handleLoadSampleData = async () => {
+    const sample = await buildSampleData();
+    const next = addSampleData({vocabItems, sessions, errorEvents}, sample);
+    setVocabItems(next.vocabItems);
+    setSessions(next.sessions);
+    setSettingsOpen(false);
+    setStorageStatusNotice(
+      'Sample data loaded: example words and an example OPI session, marked as samples. They never count toward your ILR profile or error log.'
+    );
+  };
+
+  const handleRemoveSampleData = () => {
+    const next = removeSampleData({vocabItems, sessions, errorEvents});
+    setVocabItems(next.vocabItems);
+    setSessions(next.sessions);
+    setErrorEvents(next.errorEvents);
+    setSelectedSessionId((prev) => (isSampleId(prev) ? (next.sessions[0]?.id ?? '') : prev));
+    setSettingsOpen(false);
+    setStorageStatusNotice('Sample data removed. Your own words and sessions were not changed.');
   };
 
   const handleExportBackup = () => {
@@ -574,6 +609,31 @@ export default function App() {
     [vocabItems, config.language, reminderNowMs]
   );
 
+  const notificationInFlightRef = useRef(false);
+  const openVocabRecallFromReminder = useCallback(() => {
+    setDismissedToastByLang((prev) => ({...prev, [config.language]: true}));
+    setVocabInitialMode('recall');
+    setActiveTab('vocab');
+  }, [config.language, setActiveTab, setDismissedToastByLang, setVocabInitialMode]);
+
+  // A tap on a reminder is handled by the service worker: it messages an open window, or opens /?open=vocab-recall.
+  useEffect(() => listenForNotificationClicks(openVocabRecallFromReminder), [openVocabRecallFromReminder]);
+  const launchOpenHandledRef = useRef(false);
+  useEffect(() => {
+    if (launchOpenHandledRef.current) return;
+    launchOpenHandledRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(NOTIFICATION_OPEN_PARAM) !== NOTIFICATION_OPEN_VOCAB_RECALL) return;
+    params.delete(NOTIFICATION_OPEN_PARAM);
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+    openVocabRecallFromReminder();
+  }, [openVocabRecallFromReminder]);
+
   // Dispatch optional native Browser Notification when enabled, granted, and overdue items exist.
   useEffect(() => {
     if (
@@ -583,18 +643,19 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => {
+      // One reminder in flight at a time: the effect can re-run before the service worker answers.
+      if (notificationInFlightRef.current) return;
+      notificationInFlightRef.current = true;
       const payload = buildBrowserNotificationPayload(overdueVocabSummary, LANGUAGE_LABELS[config.language]);
-      const sent = dispatchBrowserNotification({
-        ...payload,
-        onClick: () => {
-          setDismissedToastByLang((prev) => ({...prev, [config.language]: true}));
-          setVocabInitialMode('recall');
-          setActiveTab('vocab');
-        },
-      });
-      if (sent) {
-        setVocabReminderPrefs((prev) => recordBrowserVocabNotification(prev, overdueVocabSummary, reminderNowMs));
-      }
+      void dispatchBrowserNotification({...payload, onClick: openVocabRecallFromReminder})
+        .then((sent) => {
+          if (sent) {
+            setVocabReminderPrefs((prev) => recordBrowserVocabNotification(prev, overdueVocabSummary, reminderNowMs));
+          }
+        })
+        .finally(() => {
+          notificationInFlightRef.current = false;
+        });
     }, 800);
     return () => window.clearTimeout(timer);
   }, [
@@ -604,8 +665,7 @@ export default function App() {
     reminderNowMs,
     config.language,
     setVocabReminderPrefs,
-    setVocabInitialMode,
-    setActiveTab,
+    openVocabRecallFromReminder,
   ]);
 
   const handleToggleInAppReminder = () => {
@@ -623,13 +683,7 @@ export default function App() {
       setVocabReminderPrefs((prev) => ({...prev, browserNotificationsEnabled: true}));
       if (overdueVocabSummary.overdueCount > 0) {
         const payload = buildBrowserNotificationPayload(overdueVocabSummary, LANGUAGE_LABELS[config.language]);
-        const sent = dispatchBrowserNotification({
-          ...payload,
-          onClick: () => {
-            setVocabInitialMode('recall');
-            setActiveTab('vocab');
-          },
-        });
+        const sent = await dispatchBrowserNotification({...payload, onClick: openVocabRecallFromReminder});
         if (sent) {
           setVocabReminderPrefs((prev) => recordBrowserVocabNotification(prev, overdueVocabSummary, Date.now()));
         }
@@ -1030,12 +1084,16 @@ export default function App() {
             reminderPrefs={vocabReminderPrefs}
             overdueSummary={overdueVocabSummary}
             browserNotificationPermission={browserPermission}
+            notificationSupport={getNotificationSupport()}
             isReminderSnoozed={isReminderSnoozed}
             onToggleInAppReminder={handleToggleInAppReminder}
             onToggleBrowserNotifications={() => void handleToggleBrowserNotifications()}
             onClearReminderSnooze={handleClearReminderSnooze}
             onOpenWalkthrough={() => setWalkthroughOpen(true)}
             onResetTabIntros={handleResetTabIntros}
+            hasSampleData={hasSampleData({vocabItems, sessions})}
+            onLoadSampleData={() => void handleLoadSampleData()}
+            onRemoveSampleData={handleRemoveSampleData}
             onExportBackup={handleExportBackup}
             onRestoreBackup={handleRestoreBackup}
             onResetAllData={handleResetAllData}

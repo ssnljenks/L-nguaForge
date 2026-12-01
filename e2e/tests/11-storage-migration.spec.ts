@@ -11,7 +11,7 @@ const vocab = snapshot.linguaforge_vocab_v1 as Vocab[];
 test.describe('storage migration', () => {
   test.use({freshInstall: true});
 
-  test('a pre-883e95d user loads with config, vocab, sessions and threads intact', async ({page}) => {
+  test('a pre-883e95d user loads with config, vocab, sessions and threads intact', async ({page}, testInfo) => {
     await page.addInitScript((data) => {
       if (localStorage.getItem('__e2e_seeded')) return;
       localStorage.setItem('__e2e_seeded', '1');
@@ -21,6 +21,8 @@ test.describe('storage migration', () => {
 
     // The data-safety notice is new since that version, so it is shown once.
     await page.getByRole('button', {name: 'I Understand — Continue'}).click();
+    // Phones then get the one-time install prompt (01-first-launch covers it).
+    if (testInfo.project.name.includes('mobile')) await page.getByTestId('pwa-install-dismiss-btn').click();
 
     // Config: Spanish, Rioplatense, Work focus off by default after migration.
     await expect(page.getByRole('button', {name: /change mission context/i})).toHaveAccessibleName(/^ES Rioplatense/);

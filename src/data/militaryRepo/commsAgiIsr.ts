@@ -69,6 +69,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'afirmativo / negativo / QSL',
       note: '"Ciente" is standard Brazilian military acknowledgment.',
       example: 'Ciente, cumprindo desvio para o setor sul imediatamente.',
+      needsReview: '"QSL" is amateur-radio slang: register mismatch for military voice procedure.',
     },
   },
   {
@@ -105,6 +106,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'pausa (break) / espere fuera',
       note: '"Cambio" invites reply; "fuera" ends exchange. Never say "cambio y fuera" in formal procedure.',
       example: 'Espere en frecuencia mientras verifico con el centro de operaciones; cambio.',
+      needsReview: '"corto y fuera", and the note "never say cambio y fuera": check against Latin American practice.',
     },
     pt: {
       term: 'aguarde (stand by) / câmbio (over) / desligo (out)',
@@ -125,55 +127,13 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       term: 'pase a frecuencia / canal táctico / frecuencia de guardia',
       alt: 'UHF / VHF / HF / frecuencia alterna',
       note: 'Guard = emergency monitoring channel (121.5 VHF / 243.0 UHF).',
-      example: 'Pase a frecuencia táctica alterna 305.4 y mantenga escucha en guardia.',
+      example: 'Pase a la frecuencia alterna y mantenga escucha en guardia.',
     },
     pt: {
       term: 'mude para a frequência / canal tático / frequência de guarda',
       alt: 'UHF / VHF / HF / canal secundário',
       note: 'Clear frequency handoff phraseology for joint flights.',
       example: 'Mude para a frequência tática secundária e mantenha escuta na guarda.',
-    },
-  },
-  {
-    id: 'com-comsec-crypto',
-    specialty: 'radios_comms',
-    domain: 'c2_comms',
-    kind: 'term',
-    english: 'COMSEC / encrypted radio / crypto key / secure voice',
-    aliases: ['comsec', 'crypto', 'encryption', 'secure radio', 'key fill', 'cipher', 'zeroize', 'clear voice'],
-    register: 'Tactical Comms',
-    es: {
-      term: 'seguridad de comunicaciones (COMSEC) / radio cifrada / clave criptográfica',
-      alt: 'voz segura / en claro / borrado de emergencia (zeroize)',
-      note: '"En claro" = unencrypted/plain voice; "en cifrado" = encrypted.',
-      example: 'Pase a modo cifrado; verificamos carga de claves criptográficas antes del despegue.',
-    },
-    pt: {
-      term: 'segurança das comunicações (COMSEC) / rádio criptografado / chave criptográfica',
-      alt: 'voz segura / em claro / zeragem de emergência',
-      note: '"Em claro" = unencrypted; "em modo cifrado" = encrypted.',
-      example: 'A rede está operando em modo cifrado após a atualização das chaves.',
-    },
-  },
-  {
-    id: 'com-freq-hop',
-    specialty: 'radios_comms',
-    domain: 'c2_comms',
-    kind: 'term',
-    english: 'frequency hopping / HAVE QUICK / anti-jam radio',
-    aliases: ['have quick', 'frequency hopping', 'aj', 'anti-jam', 'time of day', 'tod', 'word of day'],
-    register: 'Tactical Comms',
-    es: {
-      term: 'salto de frecuencia / radio anti-interferencia',
-      alt: 'sincronización horaria (TOD) / modo HAVE QUICK',
-      note: 'Requires synced time-of-day (TOD) across coalition aircraft and ground nets.',
-      example: 'Sincronice la hora del día para enlazar en salto de frecuencia con la patrulla.',
-    },
-    pt: {
-      term: 'salto de frequência / rádio resistente a interferência',
-      alt: 'sincronização horária / modo HAVE QUICK',
-      note: 'Key interoperability item during combined air exercises.',
-      example: 'Todas as aeronaves sincronizaram o salto de frequência no briefing pré-voo.',
     },
   },
   {
@@ -283,7 +243,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
   },
 
   // =========================================================================
-  // AIR-TO-GROUND INTEGRATION (AGI / JTAC / CAS / DECONFLICTION)
+  // AIR-TO-GROUND INTEGRATION (general terms only)
   // =========================================================================
   {
     id: 'agi-integration',
@@ -340,6 +300,7 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'apoyo aéreo estrecho',
       note: 'Requires detailed integration with fire and movement of friendly ground forces.',
       example: 'Dos aeronaves permanecen en espera para misiones de apoyo aéreo cercano.',
+      needsReview: '"apoyo aéreo estrecho" is Spain usage; Latin America uses "apoyo aéreo cercano".',
     },
     pt: {
       term: 'apoio aéreo aproximado (Ap Ae Apr / CAS)',
@@ -348,135 +309,9 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       example: 'A patrulha aérea assumiu a órbita de apoio aéreo aproximado no setor leste.',
     },
   },
-  {
-    id: 'agi-nine-line',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'phrase',
-    english: '9-line brief (CAS / MEDEVAC)',
-    aliases: ['9-line', '9 line', 'nine line', 'cas brief', 'medevac 9-line', 'target brief'],
-    register: 'Air-to-Ground Radio',
-    es: {
-      term: 'briefing de nueve líneas (9-Line)',
-      alt: 'solicitud de nueve líneas / línea 1 a 9',
-      note: 'Standardized NATO format for both CAS tasking and 9-line MEDEVAC requests.',
-      example: 'Listo para copiar briefing de nueve líneas; indique punto inicial, rumbo y distancia.',
-    },
-    pt: {
-      term: 'briefing de nove linhas (9-Line)',
-      alt: 'solicitação padrão de nove linhas',
-      note: 'Used across coalition CAS and EVAM/MEDEVAC drills.',
-      example: 'Pronto para copiar as nove linhas; informe ponto inicial e elevação do alvo.',
-    },
-  },
-  {
-    id: 'agi-ip-egress',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'term',
-    english: 'initial point (IP), target elevation & egress',
-    aliases: ['ip', 'initial point', 'egress', 'ingress', 'run-in heading', 'target elevation'],
-    register: 'Air-to-Ground Ops',
-    es: {
-      term: 'punto inicial (IP), elevación del objetivo y salida (egress)',
-      alt: 'rumbo de ingreso / ruta de escape',
-      note: 'Lines 1, 4, and 9 of a standard 9-line brief.',
-      example: 'Ingreso desde punto inicial Alfa, salida hacia el sur por encima de 8.000 pies.',
-    },
-    pt: {
-      term: 'ponto inicial (IP), elevação do alvo e saída (egress)',
-      alt: 'proa de ataque / rota de evasão',
-      note: 'Essential airspace safety geometry for air-ground runs.',
-      example: 'Proa de ataque 090 a partir do ponto inicial, saída livre para oeste.',
-    },
-  },
-  {
-    id: 'agi-friendly-danger-close',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'radio_call',
-    english: 'friendly positions / danger close / cleared hot / abort',
-    aliases: ['danger close', 'cleared hot', 'abort', 'friendlies', 'blue force', 'deconflict'],
-    register: 'Air-to-Ground Callout',
-    es: {
-      term: 'posiciones amigas / peligro cercano / autorizado (cleared hot) / abortar',
-      alt: 'fuerzas propias / no autorizado',
-      note: 'Cleared hot requires explicit confirmation of friendly positions and target ID.',
-      example: 'Fuerzas amigas a 600 metros al oeste, marcadas con panel naranja; confirme visual.',
-    },
-    pt: {
-      term: 'posições amigas / perigo próximo / autorizado / abortar',
-      alt: 'tropas amigas / manter restrição',
-      note: 'Mandatory safety-of-flight and fratricide-prevention terminology.',
-      example: 'Tropas amigas a 600 metros ao sul, marcadas com sinalizador infravermelho.',
-    },
-  },
-  {
-    id: 'agi-talk-on-visual',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'radio_call',
-    english: 'visual talk-on / contact / tally / no joy / mark with laser or smoke',
-    aliases: ['talk on', 'talk-on', 'tally', 'no joy', 'contact', 'laser mark', 'smoke mark', 'sparkle', 'visual'],
-    register: 'Air-to-Ground Radio',
-    es: {
-      term: 'guía visual (talk-on) / contacto visual / sin visual (no joy) / marcar con humo o láser',
-      alt: 'código láser / baliza infrarroja',
-      note: 'Used to correlate what the ground JTAC sees with the pilot or sensor operator view.',
-      example: 'Contacto visual con el puente; confirme humo rojo cien metros al norte.',
-    },
-    pt: {
-      term: 'orientação visual (talk-on) / contato visual / sem visual / marcar com fumaça ou laser',
-      alt: 'código laser / marcador infravermelho',
-      note: 'Core correlation vocabulary between ground controllers and aircrew.',
-      example: 'Contato visual com a estrada; aguardando marcação com fumaça vermelha.',
-    },
-  },
-  {
-    id: 'agi-roz-aca-fscl',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'term',
-    english: 'restricted operating zone (ROZ) / airspace coordination area (ACA) / FSCL',
-    aliases: ['roz', 'aca', 'kill box', 'fscl', 'fire support coordination', 'airspace control'],
-    register: 'Airspace Control',
-    es: {
-      term: 'zona de operación restringida (ROZ) / área de coordinación aérea (ACA)',
-      alt: 'línea de coordinación de apoyo de fuego (FSCL) / caja de coordinación',
-      note: 'Separates artillery trajectories, helicopters, UAS, and fast-movers.',
-      example: 'Activamos una ROZ desde superficie hasta 5.000 pies para la operación del dron.',
-    },
-    pt: {
-      term: 'zona de operação restrita (ROZ) / área de coordenação do espaço aéreo (ACA)',
-      alt: 'linha de coordenação de apoio de fogo (LCAF / FSCL)',
-      note: 'Prevents air-ground fratricide and mid-air conflicts.',
-      example: 'O corredor aéreo permanece ativo sob coordenação do centro de apoio de fogo.',
-    },
-  },
-  {
-    id: 'agi-bda-cde',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    kind: 'term',
-    english: 'battle damage assessment (BDA) / collateral damage estimate (CDE)',
-    aliases: ['bda', 'battle damage', 'cde', 'collateral damage', 'assessment'],
-    register: 'Air-to-Ground / Intel',
-    es: {
-      term: 'evaluación de daños (BDA) / estimación de daños colaterales (CDE)',
-      alt: 'verificación de efectos',
-      note: 'Combines pilot report, ISR imagery, and ground observation.',
-      example: 'La plataforma ISR confirmó la evaluación de daños cinco minutos después de la pasada.',
-    },
-    pt: {
-      term: 'avaliação de danos de batalha (BDA) / estimativa de danos colaterais',
-      alt: 'confirmação de efeitos',
-      note: 'Standard post-engagement reporting across coalition operations.',
-      example: 'Enviamos o relatório preliminar de avaliação de danos ao centro conjunto.',
-    },
-  },
 
   // =========================================================================
-  // RADARS, ELECTRONIC WARFARE, ISR PLATFORMS & ISR RELATIONSHIPS
+  // RADARS & ISR PLATFORMS (general terms only)
   // =========================================================================
   {
     id: 'isr-radar-aesa',
@@ -518,27 +353,6 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'radar secundário / modo 5 / acione ident',
       note: '"Acione ident" = squawk ident.',
       example: 'Confirme o IFF ligado; estamos recebendo apenas eco de radar primário.',
-    },
-  },
-  {
-    id: 'isr-ew-rwr',
-    specialty: 'radar_isr',
-    domain: 'maritime_surveillance',
-    kind: 'term',
-    english: 'electronic warfare (EW) / radar warning receiver (RWR) / countermeasures',
-    aliases: ['ew', 'electronic warfare', 'rwr', 'chaff', 'flare', 'sam threat', 'radar lock', 'ecm', 'eccm'],
-    register: 'Air Combat / EW',
-    es: {
-      term: 'guerra electrónica (GE / EW) / receptor de alerta radar (RWR) / contramedidas',
-      alt: 'señuelos térmicos y dipolos (chaff y bengalas) / enganche de radar',
-      note: 'Radar lock = "enganche / fijación de radar"; SAM threat = "amenaza superficie-aire".',
-      example: 'El receptor de alerta radar indicó un barrido de búsqueda desde la costa.',
-    },
-    pt: {
-      term: 'guerra eletrônica (GE / EW) / receptor de alerta radar (RWR) / contramedidas',
-      alt: 'chaff e flares / travamento de radar',
-      note: 'Radar lock = "travamento / acompanhamento de tiro".',
-      example: 'Os sensores de guerra eletrônica registraram emissões de radar de defesa aérea.',
     },
   },
   {
@@ -644,48 +458,6 @@ export const COMMS_AGI_ISR_ITEMS: MilitaryRepoItem[] = [
       alt: 'pedido de informações (RFI) / plano de coleta IVR',
       note: 'Essential for explaining ISR tasking timelines with partner staffs.',
       example: 'A equipe de PED acelerou a difusão do relatório logo após a passagem do sensor.',
-    },
-  },
-  {
-    id: 'isr-relationships-sharing',
-    specialty: 'radar_isr',
-    domain: 'delegation_hosting',
-    kind: 'phrase',
-    english: 'ISR sharing relationship / bilateral intelligence liaison / cross-cueing',
-    aliases: ['isr relationship', 'isr relationships', 'intel sharing', 'information sharing', 'cross cueing', 'cross-cue', 'liaison', 'releasable'],
-    register: 'Coalition ISR Liaison',
-    es: {
-      term: 'relación de intercambio ISR / enlace de inteligencia / alerta cruzada (cross-cueing)',
-      alt: 'información compartible / acuerdo bilateral de vigilancia',
-      note: 'Covers how partner nations share tracks, cue each other’s sensors, and manage disclosure rules.',
-      example: 'Fortalecimos la relación de intercambio ISR mediante alerta cruzada entre radares y patrullas.',
-    },
-    pt: {
-      term: 'relacionamento de intercâmbio IVR / ligação de inteligência / acionamento cruzado (cross-cueing)',
-      alt: 'compartilhamento de dados / acordo bilateral de vigilância',
-      note: 'Key vocabulary for bilateral surveillance, border/maritime sharing, and partner disclosure.',
-      example: 'O relacionamento de intercâmbio IVR permite acionar aeronaves parceiras em minutos.',
-    },
-  },
-  {
-    id: 'isr-handover-orbit',
-    specialty: 'radar_isr',
-    domain: 'maritime_surveillance',
-    kind: 'phrase',
-    english: 'ISR handover / relief on station / pattern of life',
-    aliases: ['handover', 'relief on station', 'on station', 'off station', 'pattern of life', 'loiter', 'orbit'],
-    register: 'ISR Flight Ops',
-    es: {
-      term: 'relevo en estación / traspaso de seguimiento / patrón de vida',
-      alt: 'tiempo en estación / órbita de vigilancia',
-      note: 'Ensures unbroken sensor coverage when one ISR aircraft relieves another.',
-      example: 'Realizamos el traspaso de seguimiento sin perder contacto visual durante el relevo en estación.',
-    },
-    pt: {
-      term: 'rendição em estação / transferência de acompanhamento / padrão de atividade',
-      alt: 'tempo em estação / órbita de vigilância',
-      note: 'Used during shift changes between airborne surveillance assets.',
-      example: 'A segunda aeronave assumiu a órbita e concluiu a transferência de acompanhamento.',
     },
   },
 ];

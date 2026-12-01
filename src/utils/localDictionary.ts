@@ -1,11 +1,7 @@
 import type {TargetLanguage, TotResult, VocabCategory, VocabItem, WordLookupResult} from '../types';
 import {MILITARY_DICT_BY_LANGUAGE} from '../data/militaryDictionary';
 import type {OfflineMilitaryEntry} from '../data/militaryRepo';
-import {
-  getCombinedMilitaryEntries,
-  lookupMilitaryRepoWord,
-  lookupOfflineMilitaryPhrase,
-} from './militaryRepoSearch';
+import {getCombinedMilitaryEntries, lookupMilitaryRepoWord, lookupOfflineMilitaryPhrase} from './militaryRepoSearch';
 import {
   dispatchBrowserEvent,
   getApiSavedCount,
@@ -1652,10 +1648,19 @@ const LOCAL_TOT_MAP: Record<TargetLanguage, Record<string, Omit<TotResult, never
   },
 };
 
+export interface LocalLookupOptions {
+  /**
+   * Consult the offline military dictionary and repository. Only true when Work focus is ON and the screen
+   * is allowed domain content: never in the OPI or role-play, which always use general content.
+   */
+  includeMilitary?: boolean;
+}
+
 export function lookupLocalWord(
   language: TargetLanguage,
   word: string,
-  vocabItems: VocabItem[] = []
+  vocabItems: VocabItem[] = [],
+  {includeMilitary = false}: LocalLookupOptions = {}
 ): EnrichedWordLookup | null {
   const key = normalizeLookupKey(word);
   if (!key) return null;
@@ -1684,8 +1689,9 @@ export function lookupLocalWord(
     };
   }
 
-  // 2. Check dedicated offline Military & Air Force repository (exact, acronyms, and morphological variants)
-  const militaryDict = MILITARY_DICT_BY_LANGUAGE[language];
+  // 2. Check dedicated offline Military & Air Force repository (exact, acronyms, and morphological variants).
+  //    Work focus only: with it off (and always in the OPI / role-play) military glosses must not surface.
+  const militaryDict = includeMilitary ? MILITARY_DICT_BY_LANGUAGE[language] : {};
   for (const cand of candidates) {
     const milEntry = militaryDict[cand];
     if (milEntry) {
@@ -1701,7 +1707,7 @@ export function lookupLocalWord(
     }
   }
 
-  const repoEntry = lookupMilitaryRepoWord(language, candidates);
+  const repoEntry = includeMilitary ? lookupMilitaryRepoWord(language, candidates) : null;
   if (repoEntry) {
     return {
       word: displayWord,
@@ -1817,7 +1823,11 @@ export function getLocalCacheStats(language?: TargetLanguage): LocalCacheStats {
   };
 }
 
-export function lookupLocalTotPhrase(language: TargetLanguage, englishQuery: string): EnrichedTotResult | null {
+export function lookupLocalTotPhrase(
+  language: TargetLanguage,
+  englishQuery: string,
+  {includeMilitary = false}: LocalLookupOptions = {}
+): EnrichedTotResult | null {
   const key = normalizeLookupKey(englishQuery).replace(/^to /, '');
   if (!key) return null;
 
@@ -1829,7 +1839,7 @@ export function lookupLocalTotPhrase(language: TargetLanguage, englishQuery: str
     };
   }
 
-  const militaryRepoHit = lookupOfflineMilitaryPhrase(language, englishQuery);
+  const militaryRepoHit = includeMilitary ? lookupOfflineMilitaryPhrase(language, englishQuery) : null;
   if (militaryRepoHit) {
     return {
       ...militaryRepoHit.tot,

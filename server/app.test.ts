@@ -1546,26 +1546,7 @@ test('the Gemini daily budget stops calls with a 429 the app can show', async ()
 test('POST /api/brief/search-headlines fetches grounded headlines by language/dialect and enforces guards', async () => {
   const h = await startApp();
   h.setSearchResponse(async () => ({
-    text: JSON.stringify({
-      headlines: [
-        {
-          title: 'Lisboa amplia a rede de transporte elétrico metropolitano até 2027',
-          sourceName: 'Público',
-          sourceUrl: 'https://www.publico.pt/2026/11/27/local/noticia/lisboa-transporte-eletrico',
-          publishedAt: '2026-11-27T10:00:00Z',
-          ilrLevel: '2+',
-          topic: 'society',
-          orientationLine: 'Portuguese press report on urban transit expansion in Lisbon.',
-          summary: 'Lisbon municipal authorities approved new electric tram lines to ease commuter congestion.',
-          readingExcerpt:
-            'A Câmara Municipal de Lisboa aprovou esta semana o alargamento da rede de transporte elétrico para ligar bairros periféricos ao centro histórico até o final de 2027. Segundo o consórcio responsável pelo projeto, os novos veículos de emissão zero deverão transportar cerca de quarenta mil passageiros adicionais por dia útil. Associações de moradores elogiaram a redução prevista no tráfego automóvel, mas pediram calendários transparentes para minimizar transtornos durante as obras nas avenidas principais.',
-          keyVocabulary: [
-            {term: 'transporte elétrico', english: 'electric transit'},
-            {term: 'bairros periféricos', english: 'outer neighborhoods'},
-          ],
-        },
-      ],
-    }),
+    text: 'Público: a Câmara de Lisboa aprovou o alargamento da rede de transporte elétrico até 2027.',
     groundingChunks: [
       {
         title: 'Público — Lisboa amplia transporte elétrico',
@@ -1583,17 +1564,11 @@ test('POST /api/brief/search-headlines fetches grounded headlines by language/di
   const body = await res.json();
   assert.equal(body.country, 'Portugal');
   assert.equal(body.language, 'pt');
-  assert.equal(body.items.length, 1);
-  assert.equal(body.items[0].sourceKind, 'search');
+  assert.match(body.summary, /Lisboa/);
+  assert.equal(body.items, undefined, 'no drillable items are made from grounded results');
   assert.equal(body.groundingSources.length, 1);
   assert.equal(h.searchCalls.length, 1);
   assert.match(h.searchCalls[0].contents, /Portugal/);
-
-  // Study excerpt for the newly cached search headline works immediately
-  const excerptRes = await fetch(`${h.url}/api/brief/study-excerpt?briefId=${encodeURIComponent(body.items[0].id)}`);
-  assert.equal(excerptRes.status, 200);
-  const excerptBody = await excerptRes.json();
-  assert.match(excerptBody.excerpt, /Lisboa/);
 
   // Classification guard blocks classified terms in optional query without calling searchGrounded
   const guarded = await post(`${h.url}/api/brief/search-headlines`, {
@@ -1607,4 +1582,45 @@ test('POST /api/brief/search-headlines fetches grounded headlines by language/di
   // Invalid language returns 400
   const invalid = await post(`${h.url}/api/brief/search-headlines`, {language: 'fr'});
   assert.equal(invalid.status, 400);
+});
+
+function groundedHeadline(title: string) {
+  return {
+    text: title,
+    groundingChunks: [{title: 'Diario Test', uri: 'https://diario.test/nota'}],
+    webSearchQueries: ['noticias recientes'],
+    searchEntryPointHtml:
+      '<style>.chip{color:#000}</style><a class="chip" href="https://www.google.com/search?q=x">x</a>',
+  };
+}
+
+test('POST /api/brief/search-headlines: Search Suggestions returned, repeats cached, results kept out of the feed, daily cap per IP', async () => {
+  const h = await startApp({groundedSearchDailyPerIp: 2});
+  let n = 0;
+  h.setSearchResponse(async () => groundedHeadline(`Titular de prueba número ${++n} sobre la economía regional`));
+  const search = (query: string) =>
+    post(`${h.url}/api/brief/search-headlines`, {language: 'es', dialect: 'mexican', query});
+
+  const first = await search('energía cap-test');
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.match(body.searchEntryPointHtml, /class="chip"/);
+
+  // Same learner, same search: answered from the 15-minute cache, no billed call, not counted.
+  const repeat = await search('energía cap-test');
+  assert.equal(repeat.status, 200);
+  assert.equal((await repeat.json()).cached, true);
+  assert.equal(h.searchCalls.length, 1);
+
+  // Grounded results are for the learner who asked: never listed in the shared feed.
+  const feed = await (await fetch(`${h.url}/api/brief/feed?language=es&mediaType=text`)).json();
+  assert.ok(!feed.items.some((i: {sourceKind?: string}) => i.sourceKind === 'search'));
+
+  assert.equal((await search('agua cap-test')).status, 200);
+  assert.equal(h.searchCalls.length, 2);
+  const capped = await search('turismo cap-test');
+  assert.equal(capped.status, 429);
+  assert.match((await capped.json()).error, /limit for live headline searches/);
+  assert.equal(h.searchCalls.length, 2, 'over the cap: no grounded call');
+  assert.equal((await search('energía cap-test')).status, 200, 'cached answers still work over the cap');
 });

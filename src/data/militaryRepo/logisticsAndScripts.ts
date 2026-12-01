@@ -35,13 +35,22 @@ export const LOGISTICS_AND_INTEROP_ITEMS: MilitaryRepoItem[] = [
     domain: 'aviation_logistics',
     kind: 'term',
     english: 'weight and balance / center of gravity / hazardous cargo (HAZMAT)',
-    aliases: ['weight and balance', 'center of gravity', 'cg', 'hazmat', 'dangerous goods', 'manifest', 'cargo manifest'],
+    aliases: [
+      'weight and balance',
+      'center of gravity',
+      'cg',
+      'hazmat',
+      'dangerous goods',
+      'manifest',
+      'cargo manifest',
+    ],
     register: 'Airlift Operations',
     es: {
       term: 'peso y balanceo / centro de gravedad / carga peligrosa (HAZMAT)',
       alt: 'manifiesto de carga y pasajeros',
       note: 'Hazardous cargo requires signed declarations before loading.',
-      example: 'Necesitamos el manifiesto actualizado y la declaración de carga peligrosa para calcular peso y balanceo.',
+      example:
+        'Necesitamos el manifiesto actualizado y la declaración de carga peligrosa para calcular peso y balanceo.',
     },
     pt: {
       term: 'peso e balanceamento / centro de gravidade / carga perigosa (HAZMAT)',
@@ -165,7 +174,16 @@ export const LOGISTICS_AND_INTEROP_ITEMS: MilitaryRepoItem[] = [
     domain: 'c2_comms',
     kind: 'phrase',
     english: 'network outage / link down / failover to backup circuit',
-    aliases: ['server down', 'outage', 'link down', 'failover', 'redundancy', 'backup link', 'reboot', 'restore service'],
+    aliases: [
+      'server down',
+      'outage',
+      'link down',
+      'failover',
+      'redundancy',
+      'backup link',
+      'reboot',
+      'restore service',
+    ],
     register: 'IT / Comms Operations',
     es: {
       term: 'caída de red / enlace caído / conmutación a circuito de respaldo',
@@ -253,7 +271,16 @@ export const LOGISTICS_AND_INTEROP_ITEMS: MilitaryRepoItem[] = [
     domain: 'delegation_hosting',
     kind: 'term',
     english: 'CAOC / Air Tasking Order (ATO) / Airspace Control Order (ACO) / SPINS',
-    aliases: ['caoc', 'aoc', 'ato', 'aco', 'spins', 'air tasking order', 'special instructions', 'master air attack plan'],
+    aliases: [
+      'caoc',
+      'aoc',
+      'ato',
+      'aco',
+      'spins',
+      'air tasking order',
+      'special instructions',
+      'master air attack plan',
+    ],
     register: 'Combined Air Operations',
     es: {
       term: 'Centro Combinado de Operaciones Aéreas (CAOC) / Orden de Tareas Aéreas (ATO)',
@@ -343,22 +370,37 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
     specialty: 'maintenance',
     domain: 'aviation_logistics',
     title: 'Flight-Line Maintenance Handoff & Hydraulic Fault',
-    context: 'Postflight debrief between pilot and flight-line maintenance lead to isolate a hydraulic leak and keep sortie generation on schedule.',
+    context:
+      'Postflight debrief between pilot and flight-line maintenance lead to isolate a hydraulic leak and keep sortie generation on schedule.',
     keyTerms: {
-      es: ['inspección posvuelo', 'fuga hidráulica', 'unidad reemplazable en línea (LRU)', 'orden técnica (OT)', 'plenamente operativo (FMC)'],
-      pt: ['inspeção pós-voo', 'vazamento hidráulico', 'peça crítica (MICAP)', 'ordem técnica (OT)', 'plenamente disponível (FMC)'],
+      es: [
+        'inspección posvuelo',
+        'fuga hidráulica',
+        'unidad reemplazable en línea (LRU)',
+        'orden técnica (OT)',
+        'plenamente operativo (FMC)',
+      ],
+      pt: [
+        'inspeção pós-voo',
+        'vazamento hidráulico',
+        'peça crítica (MICAP)',
+        'ordem técnica (OT)',
+        'plenamente disponível (FMC)',
+      ],
     },
     turns: {
       es: [
         {
           speaker: 'Piloto',
           text: 'Buenas tardes, jefe de línea. Durante el descenso tuvimos una caída leve de presión en el sistema hidráulico dos.',
-          english: 'Good afternoon, flight-line chief. During descent we had a slight pressure drop on hydraulic system two.',
+          english:
+            'Good afternoon, flight-line chief. During descent we had a slight pressure drop on hydraulic system two.',
         },
         {
           speaker: 'Jefe de Mantenimiento',
           text: 'Recibido. Ya colocamos calzos y cable a tierra. En la inspección posvuelo vimos una fuga hidráulica en el actuador del tren principal.',
-          english: 'Copy. We already put in chocks and grounding wire. On postflight inspection we spotted a hydraulic leak on the main landing gear actuator.',
+          english:
+            'Copy. We already put in chocks and grounding wire. On postflight inspection we spotted a hydraulic leak on the main landing gear actuator.',
         },
         {
           speaker: 'Piloto',
@@ -368,7 +410,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Jefe de Mantenimiento',
           text: 'Tenemos el sello y la manguera en depósito. Si seguimos la orden técnica y control de calidad firma antes de las 2200, la aeronave vuelve a estar plenamente operativa.',
-          english: 'We have the seal and hose in supply. If we follow the tech order and QA signs off before 2200, the aircraft will be back to fully mission capable.',
+          english:
+            'We have the seal and hose in supply. If we follow the tech order and QA signs off before 2200, the aircraft will be back to fully mission capable.',
         },
         {
           speaker: 'Piloto',
@@ -380,12 +423,14 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Piloto',
           text: 'Boa tarde, chefe de linha. Na descida tivemos uma queda leve de pressão no sistema hidráulico dois.',
-          english: 'Good afternoon, flight-line chief. On descent we had a slight pressure drop on hydraulic system two.',
+          english:
+            'Good afternoon, flight-line chief. On descent we had a slight pressure drop on hydraulic system two.',
         },
         {
           speaker: 'Chefe de Manutenção',
           text: 'Ciente. Já colocamos os calços e o cabo de aterramento. Na inspeção pós-voo encontramos um vazamento hidráulico no atuador do trem principal.',
-          english: 'Copy. We already placed chocks and grounding cable. On postflight inspection we found a hydraulic leak on the main gear actuator.',
+          english:
+            'Copy. We already placed chocks and grounding cable. On postflight inspection we found a hydraulic leak on the main gear actuator.',
         },
         {
           speaker: 'Piloto',
@@ -395,7 +440,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Chefe de Manutenção',
           text: 'Temos a vedação no depósito. Seguindo a ordem técnica e com a liberação de controle de qualidade até às 2200, voltamos a ficar plenamente disponíveis.',
-          english: 'We have the seal in supply. Following the tech order and with QA sign-off by 2200, we will be back to fully mission capable.',
+          english:
+            'We have the seal in supply. Following the tech order and with QA sign-off by 2200, we will be back to fully mission capable.',
         },
         {
           speaker: 'Piloto',
@@ -435,7 +481,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Torre',
           text: 'Águila 21, viento 270 con 12 nudos, pista 28, autorizado a despegar. Ascienda y mantenga nivel de vuelo dos cuatro cero.',
-          english: 'Eagle 21, wind 270 at 12 knots, runway 28, cleared for takeoff. Climb and maintain flight level 240.',
+          english:
+            'Eagle 21, wind 270 at 12 knots, runway 28, cleared for takeoff. Climb and maintain flight level 240.',
         },
         {
           speaker: 'Águila 21',
@@ -462,7 +509,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Torre',
           text: 'Águia 21, vento 270 com 12 nós, pista 28, autorizado decolagem. Suba e mantenha nível de voo dois quatro zero.',
-          english: 'Eagle 21, wind 270 at 12 knots, runway 28, cleared for takeoff. Climb and maintain flight level 240.',
+          english:
+            'Eagle 21, wind 270 at 12 knots, runway 28, cleared for takeoff. Climb and maintain flight level 240.',
         },
         {
           speaker: 'Águia 21',
@@ -479,8 +527,20 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
     title: 'Rotary-Wing Confined LZ & MEDEVAC Hoist Coordination',
     context: 'Helicopter aircrew coordinating LZ hazards, smoke mark, and hover hoist extraction with a ground team.',
     keyTerms: {
-      es: ['zona de aterrizaje (ZA / HLZ)', 'vuelo estacionario', 'grúa de rescate', 'nube de polvo (brownout)', 'lentes de visión nocturna'],
-      pt: ['zona de pouso de helicópteros (ZPH)', 'voo pairado', 'guincho de resgate', 'nuvem de poeira (brownout)', 'evacuação aeromédica (EVAM)'],
+      es: [
+        'zona de aterrizaje (ZA / HLZ)',
+        'vuelo estacionario',
+        'grúa de rescate',
+        'nube de polvo (brownout)',
+        'lentes de visión nocturna',
+      ],
+      pt: [
+        'zona de pouso de helicópteros (ZPH)',
+        'voo pairado',
+        'guincho de resgate',
+        'nuvem de poeira (brownout)',
+        'evacuação aeromédica (EVAM)',
+      ],
     },
     turns: {
       es: [
@@ -492,12 +552,14 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Equipo en Tierra',
           text: 'Rescate 04, zona despejada de fuego, pero hay cables de alta tensión al oeste y riesgo de nube de polvo. Marcamos con humo verde.',
-          english: 'Rescue 04, zone clear of fire, but there are high-tension wires to the west and brownout risk. Marking with green smoke.',
+          english:
+            'Rescue 04, zone clear of fire, but there are high-tension wires to the west and brownout risk. Marking with green smoke.',
         },
         {
           speaker: 'Rescate 04',
           text: 'Contacto visual con humo verde. Ingresamos por el este y mantenemos vuelo estacionario a cuarenta pies para operar la grúa de rescate.',
-          english: 'Visual contact with green smoke. Coming in from the east and holding hover at forty feet to run the rescue hoist.',
+          english:
+            'Visual contact with green smoke. Coming in from the east and holding hover at forty feet to run the rescue hoist.',
         },
         {
           speaker: 'Equipo en Tierra',
@@ -519,12 +581,14 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Equipe em Terra',
           text: 'Resgate 04, área segura, porém há cabos de alta tensão a oeste e risco de nuvem de poeira. Marcando com fumaça verde.',
-          english: 'Rescue 04, area secure, however there are power lines to the west and brownout risk. Marking with green smoke.',
+          english:
+            'Rescue 04, area secure, however there are power lines to the west and brownout risk. Marking with green smoke.',
         },
         {
           speaker: 'Resgate 04',
           text: 'Contato visual com fumaça verde. Aproximando pelo leste; vamos manter voo pairado a quarenta pés para acionar o guincho de resgate.',
-          english: 'Visual contact with green smoke. Approaching from the east; we will hold hover at forty feet to run the rescue hoist.',
+          english:
+            'Visual contact with green smoke. Approaching from the east; we will hold hover at forty feet to run the rescue hoist.',
         },
         {
           speaker: 'Equipe em Terra',
@@ -540,155 +604,35 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
     },
   },
   {
-    id: 'script-agi-jtac',
-    specialty: 'air_ground',
-    domain: 'c2_comms',
-    title: 'Air-to-Ground Integration (JTAC 9-Line & Deconfliction)',
-    context: 'Training talk-on and airspace coordination between a ground JTAC and an overhead close-air-support flight.',
-    keyTerms: {
-      es: ['integración aire-tierra', 'controlador aéreo avanzado (JTAC / FAC)', 'briefing de nueve líneas', 'posiciones amigas', 'evaluación de daños (BDA)'],
-      pt: ['integração ar-terra', 'guia aéreo avançado (GAA / JTAC)', 'briefing de nove linhas', 'posições amigas', 'avaliação de danos de batalha (BDA)'],
-    },
-    turns: {
-      es: [
-        {
-          speaker: 'JTAC Tierra',
-          text: 'Cóndor 1, aquí Controlador Tierra en frecuencia táctica cifrada. ¿Listo para copiar briefing de nueve líneas?',
-          english: 'Condor 1, Ground Controller on encrypted tactical frequency. Ready to copy 9-line brief?',
-        },
-        {
-          speaker: 'Cóndor 1',
-          text: 'Adelante con las nueve líneas, Cóndor 1 en estación a 12.000 pies con 40 minutos de autonomía.',
-          english: 'Go ahead with 9-line, Condor 1 on station at 12,000 feet with 40 minutes playtime.',
-        },
-        {
-          speaker: 'JTAC Tierra',
-          text: 'Punto inicial Bravo, rumbo 090, distancia 8 millas, elevación 1.200 pies. Fuerzas amigas a 800 metros al sur, marcadas con panel naranja. Salida al oeste.',
-          english: 'IP Bravo, heading 090, distance 8 miles, elevation 1,200 feet. Friendlies 800 meters south, marked with orange panel. Egress west.',
-        },
-        {
-          speaker: 'Cóndor 1',
-          text: 'Colaciono elevación 1.200 pies y posiciones amigas al sur. Confirmamos zona de operación restringida libre de drones.',
-          english: 'Read back elevation 1,200 feet and friendlies to the south. Confirming ROZ clear of drones.',
-        },
-        {
-          speaker: 'JTAC Tierra',
-          text: 'Afirmativo, espacio aéreo desconflictado. Reporte contacto visual en la guía visual para simulación de pasada y evaluación de daños.',
-          english: 'Affirmative, airspace deconflicted. Report visual contact on talk-on for simulated pass and BDA.',
-        },
-      ],
-      pt: [
-        {
-          speaker: 'GAA Terra',
-          text: 'Condor 1, aqui Guia Aéreo Avançado na frequência tática cifrada. Pronto para copiar o briefing de nove linhas?',
-          english: 'Condor 1, Ground JTAC on encrypted tactical frequency. Ready to copy 9-line brief?',
-        },
-        {
-          speaker: 'Condor 1',
-          text: 'Prossiga com as nove linhas, Condor 1 em estação a 12.000 pés com 40 minutos de autonomia.',
-          english: 'Go ahead with 9-line, Condor 1 on station at 12,000 feet with 40 minutes playtime.',
-        },
-        {
-          speaker: 'GAA Terra',
-          text: 'Ponto inicial Bravo, proa 090, distância 8 milhas, elevação 1.200 pés. Tropas amigas a 800 metros ao sul, marcadas com painel laranja. Saída para oeste.',
-          english: 'IP Bravo, heading 090, distance 8 miles, elevation 1,200 feet. Friendlies 800 meters south, marked with orange panel. Egress west.',
-        },
-        {
-          speaker: 'Condor 1',
-          text: 'Cotejo elevação 1.200 pés e posições amigas ao sul. Confirmamos espaço aéreo desconflitado sem ARP na área.',
-          english: 'Read back elevation 1,200 feet and friendlies south. Confirming airspace deconflicted with no RPA in area.',
-        },
-        {
-          speaker: 'GAA Terra',
-          text: 'Afirmativo, área livre. Informe contato visual na orientação para a passagem simulada e avaliação de danos.',
-          english: 'Affirmative, area clear. Report visual contact on talk-on for simulated pass and BDA.',
-        },
-      ],
-    },
-  },
-  {
-    id: 'script-isr-radar-cue',
-    specialty: 'radar_isr',
-    domain: 'maritime_surveillance',
-    title: 'ISR Platform Cross-Cueing & Radar Track Handover',
-    context: 'Combined ISR liaison watch coordinating radar detection, EO/IR sensor cross-cueing, and PED dissemination with a partner air force.',
-    keyTerms: {
-      es: ['plataforma ISR', 'cobertura radar', 'radar SAR', 'alerta cruzada (cross-cueing)', 'procesamiento, explotación y difusión (PED)'],
-      pt: ['plataforma IVR / ISR', 'cobertura radar', 'radar SAR', 'acionamento cruzado (cross-cueing)', 'processamento, exploração e difusão (PED)'],
-    },
-    turns: {
-      es: [
-        {
-          speaker: 'Enlace ISR',
-          text: 'Centro Conjunto, el radar costero detectó una traza marítima rápida sin respuesta IFF entrando al corredor norte.',
-          english: 'Joint Center, coastal radar detected a fast maritime track with no IFF response entering the northern corridor.',
-        },
-        {
-          speaker: 'Operador RPA',
-          text: 'Recibido. Estamos reorientando nuestra plataforma ISR para alerta cruzada. Debido a la nubosidad, iniciamos búsqueda con radar SAR.',
-          english: 'Copy. Re-tasking our ISR platform for cross-cueing. Due to cloud cover, starting search with SAR radar.',
-        },
-        {
-          speaker: 'Enlace ISR',
-          text: '¿Pueden compartir el video en tiempo real por el enlace de datos tácticos hacia la célula de fusión?',
-          english: 'Can you share full-motion video over the tactical data link to the fusion cell?',
-        },
-        {
-          speaker: 'Operador RPA',
-          text: 'Afirmativo, bajamos debajo de la capa de nubes con sensor EO/IR y ya transmitimos FMV. El equipo de PED enviará el informe en diez minutos.',
-          english: 'Affirmative, descending below the cloud deck with EO/IR sensor and streaming FMV now. PED team will push the report in ten minutes.',
-        },
-        {
-          speaker: 'Enlace ISR',
-          text: 'Excelente. Prepararemos el relevo en estación en dos horas para mantener cobertura continua.',
-          english: 'Excellent. We will schedule relief on station in two hours to maintain continuous coverage.',
-        },
-      ],
-      pt: [
-        {
-          speaker: 'Ligação IVR',
-          text: 'Centro Conjunto, o radar costeiro detectou um alvo marítimo rápido sem resposta de IFF entrando no corredor norte.',
-          english: 'Joint Center, coastal radar detected a fast maritime target with no IFF response entering the northern corridor.',
-        },
-        {
-          speaker: 'Operador ARP',
-          text: 'Ciente. Estamos redirecionando nossa plataforma IVR para acionamento cruzado. Por causa das nuvens, iniciamos a busca com radar SAR.',
-          english: 'Copy. Re-tasking our ISR platform for cross-cueing. Because of cloud cover, starting search with SAR radar.',
-        },
-        {
-          speaker: 'Ligação IVR',
-          text: 'Vocês conseguem transmitir o vídeo em tempo real pelo enlace de dados para a célula de fusão?',
-          english: 'Can you stream full-motion video over the data link to the fusion cell?',
-        },
-        {
-          speaker: 'Operador ARP',
-          text: 'Afirmativo, já estamos abaixo das nuvens com sensor EO/IR transmitindo FMV. A equipe de PED difundirá o relatório em dez minutos.',
-          english: 'Affirmative, already below clouds with EO/IR sensor streaming FMV. PED team will disseminate the report in ten minutes.',
-        },
-        {
-          speaker: 'Ligação IVR',
-          text: 'Excelente. Vamos coordenar a rendição em estação em duas horas para manter vigilância contínua.',
-          english: 'Excellent. We will coordinate relief on station in two hours to maintain continuous surveillance.',
-        },
-      ],
-    },
-  },
-  {
     id: 'script-logistics-servers',
     specialty: 'logistics_it',
     domain: 'c2_comms',
     title: 'Airlift PPR Coordination & Deployable Server Outage',
-    context: 'Combined logistics & comms officers resolving a ramp PPR slot, fuel request, and tactical server failover.',
+    context:
+      'Combined logistics & comms officers resolving a ramp PPR slot, fuel request, and tactical server failover.',
     keyTerms: {
-      es: ['autorización previa (PPR)', 'combustibles y lubricantes (POL)', 'servidor desplegable', 'conmutación a circuito de respaldo', 'ancho de banda'],
-      pt: ['permissão prévia (PPR)', 'querosene de aviação (QAV-1 / JP-8)', 'servidor desdobrável', 'migração para circuito reserva (failover)', 'largura de banda'],
+      es: [
+        'autorización previa (PPR)',
+        'combustibles y lubricantes (POL)',
+        'servidor desplegable',
+        'conmutación a circuito de respaldo',
+        'ancho de banda',
+      ],
+      pt: [
+        'permissão prévia (PPR)',
+        'querosene de aviação (QAV-1 / JP-8)',
+        'servidor desdobrável',
+        'migração para circuito reserva (failover)',
+        'largura de banda',
+      ],
     },
     turns: {
       es: [
         {
           speaker: 'Oficial Logístico',
           text: 'Oficial de enlace, el avión de transporte llega a las 1400Z con seis palés y carga peligrosa. ¿Está confirmado el PPR y el camión de combustible?',
-          english: 'Liaison officer, the airlift aircraft arrives at 1400Z with six pallets and HAZMAT. Are the PPR and fuel truck confirmed?',
+          english:
+            'Liaison officer, the airlift aircraft arrives at 1400Z with six pallets and HAZMAT. Are the PPR and fuel truck confirmed?',
         },
         {
           speaker: 'Enlace Base Anfitriona',
@@ -698,12 +642,14 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Oficial Logístico',
           text: 'Además, tuvimos una caída de red en el servidor desplegable del puesto de mando y no podemos descargar la ATO actualizada.',
-          english: 'Also, we had a network outage on the command post deployable server and cannot pull the updated ATO.',
+          english:
+            'Also, we had a network outage on the command post deployable server and cannot pull the updated ATO.',
         },
         {
           speaker: 'Enlace Base Anfitriona',
           text: 'Nuestro escuadrón de comunicaciones activó la conmutación al circuito satelital de respaldo y ya revisa el conmutador de fibra óptica.',
-          english: 'Our comms squadron activated failover to the backup satellite circuit and is checking the fiber-optic switch now.',
+          english:
+            'Our comms squadron activated failover to the backup satellite circuit and is checking the fiber-optic switch now.',
         },
         {
           speaker: 'Oficial Logístico',
@@ -715,7 +661,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Oficial de Logística',
           text: 'Oficial de ligação, a aeronave de transporte pousa às 1400Z com seis paletes e carga perigosa. O PPR e o caminhão de QAV-1 estão confirmados?',
-          english: 'Liaison officer, the transport aircraft lands at 1400Z with six pallets and HAZMAT. Are the PPR and QAV-1 truck confirmed?',
+          english:
+            'Liaison officer, the transport aircraft lands at 1400Z with six pallets and HAZMAT. Are the PPR and QAV-1 truck confirmed?',
         },
         {
           speaker: 'Ligação Base Anfitriã',
@@ -730,7 +677,8 @@ export const OFFLINE_MILITARY_SCRIPTS: BilingualDialogueScript[] = [
         {
           speaker: 'Ligação Base Anfitriã',
           text: 'O esquadrão de comunicações já ativou a migração para o circuito satélite reserva e está testando a fibra óptica do switch.',
-          english: 'The comms squadron already activated failover to the backup satellite circuit and is testing the switch fiber optic.',
+          english:
+            'The comms squadron already activated failover to the backup satellite circuit and is testing the switch fiber optic.',
         },
         {
           speaker: 'Oficial de Logística',

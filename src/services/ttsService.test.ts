@@ -4,7 +4,14 @@ import {
   BlobUrlLruCache,
   buildClientTtsCacheKey,
   clampNaturalPlaybackRate,
+  clearClientTtsCacheForTests,
+  fetchNaturalSpeechAudio,
+  isNaturalSpeechAvailable,
+  NATURAL_SPEECH_BACKOFF_MS,
+  NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS,
   normalizeClientTtsText,
+  playNaturalAudioBlob,
+  resetNaturalSpeechAvailabilityForTests,
 } from './ttsService';
 
 test('BlobUrlLruCache evicts least-recently used Blob URLs and invokes revoke callback', () => {
@@ -76,4 +83,94 @@ test('clampNaturalPlaybackRate bounds values safely between 0.75 and 1.35', () =
   assert.equal(clampNaturalPlaybackRate(0.4), 0.75);
   assert.equal(clampNaturalPlaybackRate(1.1), 1.1);
   assert.equal(clampNaturalPlaybackRate(2.0), 1.35);
+});
+
+test('after natural voice fails, the device voice is used without another request for a while', async () => {
+  const realFetch = globalThis.fetch;
+  const reply = (status: number, body: unknown) =>
+    (async () =>
+      new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}})) as typeof fetch;
+  const req = {text: 'Buenos días', lang: 'es-MX', language: 'es' as const, dialect: 'neutral_latam'};
+  try {
+    // Configuration error on the server (unknown model): long pause.
+    resetNaturalSpeechAvailabilityForTests();
+    clearClientTtsCacheForTests();
+    globalThis.fetch = reply(503, {error: 'Natural voice is unavailable', code: 'tts_unavailable'});
+    await assert.rejects(() => fetchNaturalSpeechAudio(req));
+    assert.equal(isNaturalSpeechAvailable(), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_BACKOFF_MS + 1_000), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS + 1_000), true);
+
+    // Transient server error: short pause.
+    resetNaturalSpeechAvailabilityForTests();
+    globalThis.fetch = reply(503, {error: 'busy'});
+    await assert.rejects(() => fetchNaturalSpeechAudio({...req, text: 'Otra frase'}));
+    assert.equal(isNaturalSpeechAvailable(), false);
+    assert.equal(isNaturalSpeechAvailable(Date.now() + NATURAL_SPEECH_BACKOFF_MS + 1_000), true);
+
+    // A problem with this one text (too long) does not pause natural voice.
+    resetNaturalSpeechAvailabilityForTests();
+    globalThis.fetch = reply(413, {error: 'too long'});
+    await assert.rejects(() => fetchNaturalSpeechAudio({...req, text: 'Una tercera frase'}));
+    assert.equal(isNaturalSpeechAvailable(), true);
+  } finally {
+    globalThis.fetch = realFetch;
+    resetNaturalSpeechAvailabilityForTests();
+    clearClientTtsCacheForTests();
+  }
+});
+
+test('a natural clip that never starts, or never advances, counts as blocked instead of stalling the call', async () => {
+  type PlayMode = 'pending' | 'stuck' | 'plays';
+  let mode: PlayMode = 'pending';
+  class FakeAudio {
+    src = '';
+    muted = false;
+    volume = 1;
+    playbackRate = 1;
+    preload = '';
+    currentTime = 0;
+    ended = false;
+    paused = true;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onplay: (() => void) | null = null;
+    play() {
+      if (mode === 'pending') return new Promise<void>(() => {});
+      this.paused = false;
+      if (mode === 'plays') {
+        setTimeout(() => {
+          this.currentTime = 0.5;
+        }, 5);
+        setTimeout(() => {
+          this.ended = true;
+          this.onended?.();
+        }, 30);
+      }
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  }
+  const g = globalThis as unknown as {Audio?: unknown};
+  const realAudio = g.Audio;
+  g.Audio = FakeAudio;
+  const run = (m: PlayMode) =>
+    new Promise<string>((resolve) => {
+      mode = m;
+      playNaturalAudioBlob(
+        'blob:x',
+        1,
+        {onEnd: () => resolve('end'), onBlocked: () => resolve('blocked'), onError: () => resolve('error')},
+        {startTimeoutMs: 40, progressCheckMs: 60}
+      );
+    });
+  try {
+    assert.equal(await run('pending'), 'blocked', 'play() never settles');
+    assert.equal(await run('stuck'), 'blocked', 'playing but currentTime never moves');
+    assert.equal(await run('plays'), 'end', 'a normal clip ends normally');
+  } finally {
+    g.Audio = realAudio;
+  }
 });

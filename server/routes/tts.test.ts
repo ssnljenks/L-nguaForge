@@ -12,6 +12,8 @@ import {
   buildTtsStyleInstruction,
   normalizeTtsText,
   registerTtsRoutes,
+  toPlayableAudio,
+  TTS_CIRCUIT_OPEN_MS,
   TtsAudioCache,
 } from './tts.ts';
 
@@ -66,17 +68,23 @@ test('buildTtsStyleInstruction adapts to language, dialect, and persona', () => 
 
 async function withTtsServer(
   synthesizeSpeech: SynthesizeSpeech,
-  fn: (baseUrl: string) => Promise<void>
+  fn: (baseUrl: string) => Promise<void>,
+  now: () => number = Date.now
 ): Promise<void> {
   const app = express();
   app.use(express.json());
   const router = express.Router();
-  registerTtsRoutes(router, {
-    generate: async () => ({}),
-    searchGrounded: async () => ({text: '', groundingChunks: [], webSearchQueries: []}),
-    synthesizeSpeech,
-    roleplayTokens: createRoleplayTokenSealer(['test-secret']),
-  });
+  registerTtsRoutes(
+    router,
+    {
+      generate: async () => ({}),
+      searchGrounded: async () => ({text: '', groundingChunks: [], webSearchQueries: []}),
+      synthesizeSpeech,
+      roleplayTokens: createRoleplayTokenSealer(['test-secret']),
+    },
+    new TtsAudioCache(),
+    now
+  );
   app.use('/api', router);
   app.use(jsonErrorHandler);
 
@@ -169,4 +177,83 @@ test('POST /api/tts/speak caches WAV output, falls back invalid voice to Kore, a
       assert.equal(classifiedRes.status, 422);
     }
   );
+});
+
+const speak = (baseUrl: string, text: string) =>
+  fetch(`${baseUrl}/api/tts/speak`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({text, language: 'es', dialect: 'neutral_latam', lang: 'es-MX', persona: 'examiner'}),
+  });
+
+test('an unknown TTS model fails fast with 503 and stops calling Gemini for 10 minutes (browser voice takes over)', async () => {
+  let calls = 0;
+  let clock = 1_000_000;
+  await withTtsServer(
+    async () => {
+      calls += 1;
+      throw Object.assign(new Error('models/gemini-3.8-flash-lite-tts is not found for API version v1beta'), {
+        status: 404,
+      });
+    },
+    async (baseUrl) => {
+      const first = await speak(baseUrl, 'Buenos días, ¿cómo está usted?');
+      assert.equal(first.status, 503);
+      assert.equal((await first.json()).code, 'tts_unavailable');
+      assert.equal(calls, 1);
+
+      const second = await speak(baseUrl, 'Otra frase distinta para el examinador.');
+      assert.equal(second.status, 503);
+      assert.equal(calls, 1, 'circuit open: no further Gemini calls');
+
+      clock += TTS_CIRCUIT_OPEN_MS + 1;
+      await speak(baseUrl, 'Una tercera frase después de la pausa.');
+      assert.equal(calls, 2, 'retried once the circuit closes');
+    },
+    () => clock
+  );
+});
+
+test('a transient TTS failure does not open the circuit', async () => {
+  let calls = 0;
+  await withTtsServer(
+    async () => {
+      calls += 1;
+      throw Object.assign(new Error('UNAVAILABLE: high demand'), {status: 503});
+    },
+    async (baseUrl) => {
+      assert.equal((await speak(baseUrl, 'Primera frase de prueba.')).status, 503);
+      assert.equal((await speak(baseUrl, 'Segunda frase de prueba.')).status, 503);
+      assert.equal(calls, 2);
+    }
+  );
+});
+
+test('text over the limit is refused, not truncated; non-audio output is refused; raw PCM is wrapped as WAV', async () => {
+  let calls = 0;
+  await withTtsServer(
+    async () => {
+      calls += 1;
+      return {audio: Buffer.from('<html>not audio</html>'), mimeType: 'text/html'};
+    },
+    async (baseUrl) => {
+      const long = await speak(baseUrl, 'palabra '.repeat(200));
+      assert.equal(long.status, 413);
+      assert.equal(calls, 0);
+
+      const html = await speak(baseUrl, 'Frase corta.');
+      assert.equal(html.status, 502);
+      assert.notEqual(html.headers.get('content-type'), 'text/html');
+    }
+  );
+
+  const pcm = Buffer.alloc(480, 1);
+  const wrapped = toPlayableAudio(pcm, 'audio/L16;codec=pcm;rate=24000');
+  assert.ok(wrapped);
+  assert.equal(wrapped.mimeType, 'audio/wav');
+  assert.equal(wrapped.audio.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wrapped.audio.readUInt32LE(24), 24000);
+  assert.equal(wrapped.audio.length, 44 + 480);
+  assert.equal(toPlayableAudio(pcm, 'audio/wav')?.mimeType, 'audio/wav');
+  assert.equal(toPlayableAudio(pcm, 'application/json'), null);
 });

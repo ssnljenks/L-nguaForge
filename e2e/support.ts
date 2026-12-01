@@ -7,8 +7,10 @@ import {expect, type Page, type Request, test as base, type TestInfo} from '@pla
  * Shared fixtures for the e2e suite.
  * - Browser speech APIs are stubbed: SpeechRecognition "hears" the next queued utterance shortly after
  *   start() (window.e2eSpeech.say(...) queues more), and speechSynthesis finishes each utterance at
- *   once, so OPI and role-play calls move on without real audio.
- * - The data-safety notice is pre-acknowledged unless a test opts out with `freshInstall`.
+ *   once, so OPI and role-play calls move on without real audio. Natural-voice (Gemini TTS) clips are
+ *   stubbed the same way (window.e2eAudio.refuse(true) simulates an autoplay refusal).
+ * - The data-safety notice is pre-acknowledged, and the first-visit install prompt pre-dismissed, unless a test
+ *   opts out with `freshInstall` (01-first-launch checks both).
  * - `api` records every /api request and response body, for assertions on real network payloads.
  */
 
@@ -70,6 +72,56 @@ function installSpeechStubs(utterances: string[]) {
     removeEventListener() {},
   };
   Object.defineProperty(window, 'speechSynthesis', {value: synth, configurable: true});
+
+  // Natural-voice (Gemini TTS) clips play through a detached `new Audio()` element (src/services/ttsService.ts).
+  // Like browser speech, they are stubbed: the clip "plays" for ~60 ms and ends, without the media backend.
+  // Playwright's WebKit on Linux stalls its media stack after many real clips in one browser (CI: the page froze
+  // right after the TTS response, and the retry in a fresh browser passed). `window.e2eAudio.refuse(true)` makes
+  // play() reject like an autoplay refusal. Audio created with a URL (OPI clip replay) and <audio> elements in the
+  // page (Brief) stay real.
+  const audioControl = {refuse: false};
+  (window as unknown as {e2eAudio: unknown}).e2eAudio = {refuse: (on: boolean) => (audioControl.refuse = on)};
+  const RealAudio = window.Audio;
+  class StubAudio extends EventTarget {
+    src = '';
+    muted = false;
+    volume = 1;
+    playbackRate = 1;
+    preload = '';
+    currentTime = 0;
+    ended = false;
+    paused = true;
+    onended: ((e: Event) => void) | null = null;
+    onerror: ((e: Event) => void) | null = null;
+    onplay: ((e: Event) => void) | null = null;
+    play() {
+      if (audioControl.refuse) {
+        return Promise.reject(new DOMException('play() can only be initiated by a user gesture.', 'NotAllowedError'));
+      }
+      this.paused = false;
+      this.ended = false;
+      this.currentTime = 0;
+      const src = this.src;
+      setTimeout(() => {
+        if (this.src === src && !this.paused) this.currentTime = 0.05;
+      }, 10);
+      setTimeout(() => {
+        if (this.src !== src || this.paused) return;
+        this.ended = true;
+        this.paused = true;
+        this.onended?.(new Event('ended'));
+      }, 60);
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+    load() {}
+  }
+  function E2EAudio(src?: string) {
+    return src === undefined ? new StubAudio() : new RealAudio(src);
+  }
+  (window as unknown as {Audio: unknown}).Audio = E2EAudio;
   if (!('SpeechSynthesisUtterance' in window)) {
     (window as unknown as {SpeechSynthesisUtterance: unknown}).SpeechSynthesisUtterance = class {
       text: string;
@@ -119,9 +171,27 @@ export const test = base.extend<Fixtures>({
     await provide(calls);
     await Promise.all(pending);
   },
-  page: async ({page, freshInstall, utterances, request}, provide) => {
+  page: async ({page, freshInstall, utterances, request}, provide, testInfo) => {
     // Every test starts each canned Gemini sequence from its first answer.
     await request.post('/__fixtures/reset');
+    // Network timeline, printed only when a test fails: which requests were slow or never finished, and any
+    // page errors. Needed to debug browsers we can't run locally (WebKit runs in CI only).
+    const startedAt = Date.now();
+    const timeline = new Map<Request, {start: number; end?: number; outcome?: string}>();
+    const pageErrors: string[] = [];
+    page.on('request', (req) => timeline.set(req, {start: Date.now()}));
+    page.on('requestfinished', async (req) => {
+      const entry = timeline.get(req);
+      if (entry) Object.assign(entry, {end: Date.now(), outcome: String((await req.response())?.status() ?? '?')});
+    });
+    page.on('requestfailed', (req) => {
+      const entry = timeline.get(req);
+      if (entry) Object.assign(entry, {end: Date.now(), outcome: `failed: ${req.failure()?.errorText ?? ''}`});
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') pageErrors.push(`console: ${msg.text()}`);
+    });
     await page.addInitScript(installSpeechStubs, utterances);
     if (!freshInstall) {
       await page.addInitScript(() => {
@@ -132,10 +202,24 @@ export const test = base.extend<Fixtures>({
             'linguaforge_seen_tabs_v2',
             JSON.stringify(['today', 'talk', 'test_prep', 'brief', 'vocab'])
           );
+          // So is the first-visit "Add to Home Screen" prompt (phones only).
+          localStorage.setItem('linguaforge_pwa_prompt_dismissed_v1', 'true');
         }
       });
     }
     await provide(page);
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const now = Date.now();
+      const lines = [...timeline.entries()]
+        .filter(([req, e]) => !/\.(js|css|svg|png|woff2?)$/.test(new URL(req.url()).pathname) || !e.end)
+        .map(([req, e]) => {
+          const {pathname} = new URL(req.url());
+          const took = (e.end ?? now) - e.start;
+          return `  +${e.start - startedAt}ms ${req.method()} ${pathname} ${e.end ? `${e.outcome} in ${took}ms` : `UNFINISHED after ${took}ms`}`;
+        });
+      console.log(`[e2e network] ${testInfo.project.name} › ${testInfo.title}\n${lines.join('\n')}`);
+      if (pageErrors.length) console.log(`[e2e page errors]\n  ${pageErrors.slice(0, 20).join('\n  ')}`);
+    }
   },
 });
 

@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
 import type {Router} from 'express';
 import {MODELS, VALID_LIVE_VOICES} from '../config.ts';
-import {handleAsync, UserFacingError} from '../errors.ts';
+import {classifyGeminiError, handleAsync, UserFacingError} from '../errors.ts';
+import {log} from '../logger.ts';
 import {BUDGETS, createGeminiSpeechSynthesizer} from '../gemini.ts';
 import {assertUnclassifiedText, resolveTrainingContext, sanitizeString} from '../validation.ts';
 import type {RouteDeps} from './types.ts';
@@ -15,6 +16,10 @@ export const MAX_TTS_TEXT_CHARS = 1200;
 const DEFAULT_MAX_CACHE_ENTRIES = 120;
 const DEFAULT_MAX_CACHE_BYTES = 25 * 1024 * 1024; // 25 MB RAM cap
 const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** After a configuration error (unknown model, bad key, rejected request) stop calling Gemini TTS for a while. */
+export const TTS_CIRCUIT_OPEN_MS = 10 * 60_000;
+export const TTS_UNAVAILABLE_MESSAGE = 'Natural voice is unavailable right now. Using the device voice instead.';
+const TTS_UNAVAILABLE_CODE = 'tts_unavailable';
 
 interface CachedClip {
   audio: Buffer;
@@ -88,6 +93,37 @@ export class TtsAudioCache {
   }
 }
 
+/**
+ * Gemini 3.8 TTS returns WAV by default; older TTS models return headerless 16-bit PCM ("audio/L16;rate=24000").
+ * Browsers can't play raw PCM, so wrap it in a WAV header. Anything that isn't audio is refused.
+ */
+export function toPlayableAudio(audio: Buffer, mimeType: string): {audio: Buffer; mimeType: string} | null {
+  const mime = mimeType.trim().toLowerCase();
+  if (/^audio\/(l16|pcm)\b/.test(mime)) {
+    const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24_000);
+    const sampleRate = Number.isFinite(rate) && rate >= 8_000 && rate <= 48_000 ? rate : 24_000;
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0, 'ascii');
+    header.writeUInt32LE(36 + audio.length, 4);
+    header.write('WAVE', 8, 'ascii');
+    header.write('fmt ', 12, 'ascii');
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * 2, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36, 'ascii');
+    header.writeUInt32LE(audio.length, 40);
+    return {audio: Buffer.concat([header, audio]), mimeType: 'audio/wav'};
+  }
+  if (/^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|aac|mp4)\b/.test(mime)) {
+    return {audio, mimeType: mime.split(';')[0]};
+  }
+  return null;
+}
+
 export function normalizeTtsText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
@@ -121,16 +157,27 @@ export function buildTtsStyleInstruction(params: {
   }
 }
 
-export function registerTtsRoutes(router: Router, deps: RouteDeps, cache: TtsAudioCache = new TtsAudioCache()): void {
+export function registerTtsRoutes(
+  router: Router,
+  deps: RouteDeps,
+  cache: TtsAudioCache = new TtsAudioCache(),
+  now: () => number = Date.now
+): void {
   const synthesize = deps.synthesizeSpeech ?? createGeminiSpeechSynthesizer();
+  // Circuit breaker: an invalid model ID or key fails the same way every time. Without this every examiner line
+  // would spend a Gemini call (and a daily-cap unit) plus a round trip before the browser voice takes over.
+  let disabledUntil = 0;
 
   router.post(
     '/tts/speak',
     handleAsync(async (req, res, signal) => {
-      const rawText = sanitizeString(req.body?.text, MAX_TTS_TEXT_CHARS);
-      const text = normalizeTtsText(rawText);
+      const text = normalizeTtsText(typeof req.body?.text === 'string' ? req.body.text : '');
       if (!text) {
         throw new UserFacingError(400, 'Text is required for speech synthesis.');
+      }
+      // Too long is refused rather than cut mid-sentence (and cached that way); the client uses the device voice.
+      if (text.length > MAX_TTS_TEXT_CHARS) {
+        throw new UserFacingError(413, `Text for natural voice is limited to ${MAX_TTS_TEXT_CHARS} characters.`);
       }
       assertUnclassifiedText(text);
 
@@ -165,14 +212,36 @@ export function registerTtsRoutes(router: Router, deps: RouteDeps, cache: TtsAud
         return;
       }
 
-      const result = await synthesize({
-        model: MODELS.tts,
-        text,
-        voiceName,
-        style,
-        budget: BUDGETS.fast,
-        signal,
-      });
+      if (now() < disabledUntil) {
+        throw new UserFacingError(503, TTS_UNAVAILABLE_MESSAGE, {code: TTS_UNAVAILABLE_CODE});
+      }
+
+      let raw;
+      try {
+        raw = await synthesize({
+          model: MODELS.tts,
+          text,
+          voiceName,
+          style,
+          budget: BUDGETS.fast,
+          signal,
+        });
+      } catch (err) {
+        const kind = classifyGeminiError(err);
+        const status = (err as {status?: unknown})?.status;
+        if (kind === 'model_not_found' || kind === 'auth' || status === 400) {
+          disabledUntil = now() + TTS_CIRCUIT_OPEN_MS;
+          log.error('tts_disabled', {model: MODELS.tts, kind: status === 400 ? 'bad_request' : kind, minutes: 10});
+          throw new UserFacingError(503, TTS_UNAVAILABLE_MESSAGE, {code: TTS_UNAVAILABLE_CODE});
+        }
+        throw err;
+      }
+
+      const result = toPlayableAudio(raw.audio, raw.mimeType);
+      if (!result || result.audio.length === 0) {
+        log.error('tts_unplayable_audio', {model: MODELS.tts, mimeType: raw.mimeType.slice(0, 60)});
+        throw new UserFacingError(502, TTS_UNAVAILABLE_MESSAGE, {code: TTS_UNAVAILABLE_CODE});
+      }
 
       cache.set(cacheKey, result.audio, result.mimeType);
       res.setHeader('Content-Type', result.mimeType);

@@ -103,12 +103,14 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'listo para despegue',
       note: 'Standard ICAO tower clearance; always read back runway number.',
       example: 'Fuerza Aérea 21, viento 270 con 10 nudos, pista 28, autorizado a despegar.',
+      needsReview: '"listo para despegue" means "ready for departure" (a pilot call), not "cleared for takeoff".',
     },
     pt: {
       term: 'autorizado decolagem',
       alt: 'pronto para decolagem',
       note: 'Standard Brazilian ATC tower phraseology.',
       example: 'FAB 21, pista 28, vento calmo, autorizado decolagem.',
+      needsReview: '"autorizado decolagem": Brazilian ATC (DECEA) phraseology is usually "autorizado decolar".',
     },
   },
   {
@@ -172,6 +174,7 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'arremetida no ar',
       note: 'Verb "arremeter" is universal in Brazilian aviation.',
       example: 'Torre, iniciando arremetida por visibilidade abaixo dos mínimos.',
+      needsReview: '"arremetida no ar" sounds odd; is "arremetida" alone the usual form?',
     },
   },
   {
@@ -355,6 +358,7 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'vuelo táctico nocturno / luces apagadas',
       note: 'Used across both fixed-wing airlift and rotary-wing tactical squadrons.',
       example: 'La tripulación ejecutará la inserción nocturna con lentes de visión nocturna.',
+      needsReview: 'Is the acronym "LVN" (lentes de visión nocturna) actually in use?',
     },
     pt: {
       term: 'óculos de visão noturna (OVN / NVG)',
@@ -376,12 +380,14 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'formación táctica / escolta aérea',
       note: '"Numeral" or "punto" is the authentic Air Force Spanish term for wingman.',
       example: 'El numeral mantiene cobertura visual a dos millas detrás del líder de escuadrilla.',
+      needsReview: '"numeral" for wingman is Spain usage; check the Latin American term.',
     },
     pt: {
       term: 'líder da esquadrilha e ala',
       alt: 'voo em formatura / escolta aérea',
       note: '"Ala" is the standard FAB term for wingman ("voo em formatura" = formation flight).',
       example: 'O ala confirmou contato visual antes de iniciar a curva tática.',
+      needsReview: '"voo em formatura" vs "voo em formação": "formatura" also means a parade.',
     },
   },
   {
@@ -403,6 +409,7 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'geração de saídas / ordem de voo',
       note: 'FAB commonly uses "saída aérea" or "missão de voo" for sorties.',
       example: 'Planejamos oito saídas aéreas diárias durante o exercício combinado.',
+      needsReview: '"surto" means outbreak or surge; the FAB term for sortie is probably "surtida".',
     },
   },
 
@@ -846,12 +853,15 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
       alt: 'fisura estructural / alambre de frenado',
       note: '"Célula" is the authentic Spanish aviation term for airframe.',
       example: 'Los técnicos de estructura trataron una corrosión superficial en el panel del ala.',
+      needsReview:
+        '"célula" for airframe is Spain usage; check the Latin American term (default dialect is Neutral LatAm).',
     },
     pt: {
       term: 'célula (estrutura) / chaparia / corrosão',
       alt: 'trinca estrutural / arame de freno',
       note: '"Célula" = airframe; "trinca" = crack; "arame de freno" = safety wire.',
       example: 'A inspeção não destrutiva descartou trincas estruturais na longarina.',
+      needsReview: '"arame de freno" looks like Spanish; probably "arame de frenagem" (or "frenar com arame").',
     },
   },
   {
@@ -860,7 +870,14 @@ export const FLIGHT_AND_MAINT_ITEMS: MilitaryRepoItem[] = [
     domain: 'aviation_logistics',
     kind: 'term',
     english: 'egress / ejection seat / safety pins / grounding wire',
-    aliases: ['ejection seat', 'safety pins', 'remove before flight', 'grounding cable', 'static ground', 'fire bottle'],
+    aliases: [
+      'ejection seat',
+      'safety pins',
+      'remove before flight',
+      'grounding cable',
+      'static ground',
+      'fire bottle',
+    ],
     register: 'Flight-Line Safety',
     es: {
       term: 'sistema de eyección / pasadores de seguridad / cable a tierra',

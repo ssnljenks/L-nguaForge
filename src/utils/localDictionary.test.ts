@@ -47,6 +47,8 @@ function installMockLocalStorage(initial: Record<string, string> = {}) {
   return mockStorage;
 }
 
+const WORK_FOCUS_ON = {includeMilitary: true};
+
 test('normalizeLookupKey strips accents, punctuation, and extra whitespace', () => {
   assert.equal(normalizeLookupKey('  ¡Misión! '), 'mision');
   assert.equal(normalizeLookupKey('¿Empezar?'), 'empezar');
@@ -63,34 +65,34 @@ test('getCandidateLookupKeys generates accurate Spanish and Portuguese singular/
   assert.ok(getCandidateLookupKeys('pt', 'diretrizes').includes('diretriz'));
 });
 
-test('lookupLocalWord resolves military vocabulary and inflected plurals offline with source=military_dict', () => {
+test('with Work focus on, lookupLocalWord resolves military vocabulary and inflected plurals offline with source=military_dict', () => {
   installMockLocalStorage();
 
-  const esFragatas = lookupLocalWord('es', 'fragatas');
+  const esFragatas = lookupLocalWord('es', 'fragatas', [], WORK_FOCUS_ON);
   assert.ok(esFragatas);
   assert.equal(esFragatas.source, 'military_dict');
   assert.ok(esFragatas.contextualMeaning.toLowerCase().includes('frigate'));
 
-  const esInter = lookupLocalWord('es', 'interoperabilidad');
+  const esInter = lookupLocalWord('es', 'interoperabilidad', [], WORK_FOCUS_ON);
   assert.ok(esInter);
   assert.equal(esInter.source, 'military_dict');
   assert.ok(esInter.contextualMeaning.toLowerCase().includes('interoperability'));
 
-  const esMisiones = lookupLocalWord('es', 'Misiones');
+  const esMisiones = lookupLocalWord('es', 'Misiones', [], WORK_FOCUS_ON);
   assert.ok(esMisiones);
   assert.equal(esMisiones.source, 'military_dict');
 
-  const ptEmbarcacoes = lookupLocalWord('pt', 'embarcações');
+  const ptEmbarcacoes = lookupLocalWord('pt', 'embarcações', [], WORK_FOCUS_ON);
   assert.ok(ptEmbarcacoes);
   assert.equal(ptEmbarcacoes.source, 'military_dict');
   assert.ok(ptEmbarcacoes.contextualMeaning.toLowerCase().includes('vessel'));
 
-  const ptAdidos = lookupLocalWord('pt', 'adidos');
+  const ptAdidos = lookupLocalWord('pt', 'adidos', [], WORK_FOCUS_ON);
   assert.ok(ptAdidos);
   assert.equal(ptAdidos.source, 'military_dict');
   assert.ok(ptAdidos.contextualMeaning.toLowerCase().includes('attach'));
 
-  const ptProntidao = lookupLocalWord('pt', 'prontidão');
+  const ptProntidao = lookupLocalWord('pt', 'prontidão', [], WORK_FOCUS_ON);
   assert.ok(ptProntidao);
   assert.equal(ptProntidao.source, 'military_dict');
   assert.ok(ptProntidao.contextualMeaning.toLowerCase().includes('readiness'));
@@ -181,7 +183,7 @@ test('saveWordToLocalCache persists raw and lemmatized keys in localStorage and 
   assert.equal(statsAfter.cachedWordCount, 0);
   assert.equal(lookupLocalWord('es', 'acarrear'), null);
   // Built-in military dictionary still works after clearing dynamic word cache
-  assert.equal(lookupLocalWord('es', 'fragata')?.source, 'military_dict');
+  assert.equal(lookupLocalWord('es', 'fragata', [], WORK_FOCUS_ON)?.source, 'military_dict');
 });
 
 test('legacy v1 localStorage word cache migrates seamlessly into v2 on first read', () => {
@@ -254,5 +256,32 @@ test('corrupted cache entries fall back safely instead of throwing', () => {
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else delete (globalThis as {localStorage?: unknown}).localStorage;
+  }
+});
+
+test('with Work focus off (the default), word and phrase lookups never return military dictionary or repo content', () => {
+  installMockLocalStorage();
+  resetInMemoryCacheForTests();
+  for (const [lang, word] of [
+    ['es', 'fragatas'],
+    ['es', 'interoperabilidad'],
+    ['es', 'fuga hidráulica'],
+    ['es', 'JTAC'],
+    ['pt', 'embarcações'],
+    ['pt', 'prontidão'],
+  ] as const) {
+    assert.notEqual(lookupLocalWord(lang, word)?.source, 'military_dict', `${lang}:${word} (default)`);
+    assert.notEqual(
+      lookupLocalWord(lang, word, [], {includeMilitary: false})?.source,
+      'military_dict',
+      `${lang}:${word} (off)`
+    );
+    assert.equal(lookupLocalWord(lang, word, [], WORK_FOCUS_ON)?.source, 'military_dict', `${lang}:${word} (on)`);
+  }
+
+  // The offline repo answers "How do I say…" only when asked to; otherwise nothing local matches.
+  for (const query of ['hydraulic leak', 'radio check', 'go around']) {
+    assert.equal(lookupLocalTotPhrase('es', query), null, query);
+    assert.ok(lookupLocalTotPhrase('es', query, WORK_FOCUS_ON)?.targetPhrase, `${query} (Work focus on)`);
   }
 });

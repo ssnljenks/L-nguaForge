@@ -11,6 +11,7 @@ import type {
 import {pickNextAudioClip} from '../../utils/gistLogic';
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {GistClipSession} from './gist/GistClipSession';
+import {DrillSourceLine} from './drill/DrillPassageCard';
 
 interface BriefGistModalProps {
   item: BriefItem;
@@ -66,11 +67,8 @@ export const BriefGistModal: React.FC<BriefGistModalProps> = ({
                 <span className="font-mono font-semibold uppercase tracking-wider text-[#D99B26]">
                   Gist Drill · ILR {activeClip.ilrLevel}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>{activeClip.sourceName}</span>
-                <span aria-hidden="true">·</span>
-                <span>{activeClip.lengthLabel}</span>
               </div>
+              <DrillSourceLine passage={activeClip} />
               <h2
                 id="brief-gist-title"
                 className="text-base sm:text-lg font-semibold text-[#F8FAFC] mt-0.5 line-clamp-1"

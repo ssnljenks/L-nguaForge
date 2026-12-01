@@ -152,9 +152,11 @@ test('Brief: typing in search sends one request, not one per keystroke', async (
 });
 
 test('OPI: when the browser refuses to speak, the examiner can be heard with a tap or read as text', async ({page}) => {
-  // Speech that never starts, like iOS before audio is unlocked.
+  // Speech that never starts, like iOS before audio is unlocked: the browser voice stays silent and the natural
+  // (Gemini TTS) clip is refused by the autoplay policy.
   await page.addInitScript(() => {
     (window.speechSynthesis as unknown as {speak: () => void}).speak = () => {};
+    (window as unknown as {e2eAudio: {refuse: (on: boolean) => void}}).e2eAudio.refuse(true);
   });
   await page.goto('/');
   await gotoTab(page, 'Test prep');

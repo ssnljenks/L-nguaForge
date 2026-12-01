@@ -1,13 +1,7 @@
 import type {MilitaryDomain, TargetLanguage, VocabCategory} from '../../types';
 
 export type MilitarySpecialty =
-  | 'flight_ops'
-  | 'maintenance'
-  | 'radios_comms'
-  | 'air_ground'
-  | 'radar_isr'
-  | 'logistics_it'
-  | 'general_joint';
+  'flight_ops' | 'maintenance' | 'radios_comms' | 'air_ground' | 'radar_isr' | 'logistics_it' | 'general_joint';
 
 export type MilitaryRepoKind = 'term' | 'phrase' | 'radio_call';
 
@@ -29,31 +23,33 @@ export const MILITARY_SPECIALTIES: MilitarySpecialtyInfo[] = [
     id: 'maintenance',
     label: 'Aircraft Maintenance',
     shortLabel: 'Maintenance',
-    description: 'Flight-line turnaround, hydraulics, avionics, propulsion, FOD, AGE, QA, parts & mission-capable status.',
+    description:
+      'Flight-line turnaround, hydraulics, avionics, propulsion, FOD, AGE, QA, parts & mission-capable status.',
   },
   {
     id: 'radios_comms',
     label: 'Radios & Tactical/Strategic Comms',
     shortLabel: 'Radios & Comms',
-    description: 'Voice prowords, UHF/VHF/HF/SATCOM, COMSEC, Link-16, PACE plans, jamming & net discipline.',
+    description: 'Voice prowords, UHF/VHF/HF/SATCOM, Link-16, PACE plans, interference & net discipline.',
   },
   {
     id: 'air_ground',
     label: 'Air-to-Ground Integration',
     shortLabel: 'Air-to-Ground',
-    description: 'JTAC/TACP, CAS 9-line briefs, talk-ons, marking, airspace deconfliction, cleared hot & BDA.',
+    description: 'Air-to-ground integration, JTAC/TACP and close air support as general terms.',
   },
   {
     id: 'radar_isr',
-    label: 'Radars, EW & ISR Platforms',
+    label: 'Radars & ISR Platforms',
     shortLabel: 'Radars & ISR',
-    description: 'Radar/IFF/EW threats, UAS/RPA, EO/IR, FMV, SAR, SIGINT, PED & coalition ISR liaison relationships.',
+    description: 'Radar, IFF, UAS/RPA, EO/IR, FMV, SAR, intelligence disciplines and PED as general terms.',
   },
   {
     id: 'logistics_it',
     label: 'Airlift, Logistics, Servers & Interop',
     shortLabel: 'Logistics & IT',
-    description: 'Loadmaster/airlift, PPR/overflight, supply/POL, deployable servers/mission networks & coalition LNO/ATO.',
+    description:
+      'Loadmaster/airlift, PPR/overflight, supply/POL, deployable servers/mission networks & coalition LNO/ATO.',
   },
   {
     id: 'general_joint',
@@ -68,6 +64,11 @@ export interface LocalizedRepoVariant {
   alt?: string;
   note: string;
   example: string;
+  /**
+   * Set when a native speaker still has to check this variant (term, alternative or note). The text says what to
+   * check; the Military Dict shows an "Unverified" badge. Listed in NATIVE-REVIEW.md.
+   */
+  needsReview?: string;
 }
 
 export interface MilitaryRepoItem {
@@ -95,6 +96,8 @@ export interface OfflineMilitaryEntry {
   domain: MilitaryDomain;
   specialty: MilitarySpecialty;
   kind: MilitaryRepoKind;
+  /** What a native speaker still has to check (see LocalizedRepoVariant.needsReview). */
+  needsReview?: string;
 }
 
 export interface DialogueScriptTurn {

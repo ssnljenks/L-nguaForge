@@ -364,7 +364,8 @@ export type BriefTopic = 'society' | 'politics' | 'economy' | 'culture' | 'scite
 
 export type BriefIlrLevel = '2' | '2+' | '3' | '3+';
 
-export type BriefSourceKind = 'feed' | 'practice' | 'search';
+/** Where a Brief item comes from: a publisher's RSS feed, or a LinguaForge practice passage (not real news). */
+export type BriefSourceKind = 'feed' | 'practice';
 
 export interface BriefGroundingSource {
   title: string;
@@ -393,10 +394,8 @@ export interface BriefItem {
    * with no transcript). DLPT drills and Gist are only offered for drillable items. Absent = drillable.
    */
   drillable?: boolean;
-  /** Origin of the item: RSS feed, seeded practice passage, or live Google Search headline. */
+  /** Origin of the item: a publisher's RSS feed, or a labelled LinguaForge practice passage. */
   sourceKind?: BriefSourceKind;
-  /** Verified web grounding sources returned by Google Search grounding. */
-  groundingSources?: BriefGroundingSource[];
 }
 
 export interface BriefHeadlineSearchResponse {
@@ -405,9 +404,17 @@ export interface BriefHeadlineSearchResponse {
   language: TargetLanguage;
   dialectId: string;
   searchedAt: string;
-  items: BriefItem[];
+  /** The grounded answer as returned (a few short paragraphs in the target language). Shown as is, never reused. */
+  summary: string;
   groundingSources: BriefGroundingSource[];
   searchQueries: string[];
+  /**
+   * Google's Search Suggestions (groundingMetadata.searchEntryPoint.renderedContent, HTML + CSS). Google's terms
+   * require showing it, unmodified, wherever these grounded results are shown. Empty when none was returned.
+   */
+  searchEntryPointHtml: string;
+  /** True when the server answered from its 15-minute per-learner cache (no new grounded call). */
+  cached?: boolean;
 }
 
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';
@@ -459,7 +466,14 @@ export interface BriefDrill {
   audioUrl?: string;
   questions: BriefDrillQuestion[];
   keyVocabulary?: Array<{term: string; meaning: string}>;
+  /** The exact passage the questions test (never written by the model). */
   studyExcerpt?: string;
+  /**
+   * Where the passage came from: the publisher's RSS text, the article's opening paragraphs (fetched on demand), an
+   * audio transcript, or a LinguaForge practice passage (not real news).
+   */
+  passageSource?: 'rss' | 'article' | 'transcript' | 'practice';
+  sourceKind?: BriefSourceKind;
 }
 
 export interface DlptQuestionOutcome {

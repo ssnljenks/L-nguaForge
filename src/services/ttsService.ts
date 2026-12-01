@@ -89,6 +89,36 @@ const blobUrlCache = new BlobUrlLruCache(CLIENT_TTS_CACHE_MAX_ENTRIES, (url) => 
 
 const inFlightRequests = new Map<string, Promise<string>>();
 
+/**
+ * After natural voice fails, the device voice is used straight away for a while instead of waiting on another
+ * failing request before every line. A configuration error (server code tts_unavailable) backs off longer.
+ */
+export const NATURAL_SPEECH_BACKOFF_MS = 60_000;
+export const NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS = 10 * 60_000;
+let naturalSpeechPausedUntil = 0;
+
+export function isNaturalSpeechAvailable(now = Date.now()): boolean {
+  return now >= naturalSpeechPausedUntil;
+}
+
+export function pauseNaturalSpeech(ms: number, now = Date.now()): void {
+  naturalSpeechPausedUntil = Math.max(naturalSpeechPausedUntil, now + ms);
+}
+
+export function resetNaturalSpeechAvailabilityForTests(): void {
+  naturalSpeechPausedUntil = 0;
+}
+
+class NaturalSpeechHttpError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+  constructor(status: number, code: string | undefined) {
+    super(`TTS request failed with status ${status}`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) {
@@ -148,7 +178,13 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
           signal: controller.signal,
         });
         if (!res.ok) {
-          throw new Error(`TTS request failed with status ${res.status}`);
+          let code: string | undefined;
+          try {
+            code = ((await res.json()) as {code?: string})?.code;
+          } catch {
+            code = undefined;
+          }
+          throw new NaturalSpeechHttpError(res.status, code);
         }
         if (res.headers.get('X-TTS-Cache') === 'HIT') {
           incrementApiSavedCount();
@@ -161,6 +197,15 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
         const blobUrl = URL.createObjectURL(wavBlob);
         blobUrlCache.set(cacheKey, blobUrl);
         return blobUrl;
+      } catch (err) {
+        // 4xx other than 429 is about this text (too long, guard), not the service: don't pause for it.
+        if (err instanceof NaturalSpeechHttpError) {
+          if (err.code === 'tts_unavailable') pauseNaturalSpeech(NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS);
+          else if (err.status >= 500 || err.status === 429) pauseNaturalSpeech(NATURAL_SPEECH_BACKOFF_MS);
+        } else {
+          pauseNaturalSpeech(NATURAL_SPEECH_BACKOFF_MS); // network error or timeout
+        }
+        throw err;
       } finally {
         clearTimeout(timeoutId);
         inFlightRequests.delete(cacheKey);
@@ -281,7 +326,21 @@ export function clampNaturalPlaybackRate(rate: number | undefined): number {
   return Math.min(1.35, Math.max(0.75, rate));
 }
 
-export function playNaturalAudioBlob(blobUrl: string, rate: number | undefined, callbacks: NaturalAudioCallbacks): void {
+/**
+ * Watchdog limits: a clip that hasn't started playing, or started but hasn't advanced, is treated like an autoplay
+ * refusal (tap-to-hear, and the call carries on) instead of leaving the learner waiting on the safety timer.
+ * Seen on WebKit, where play() can stay pending with no error; a phone can stall the same way.
+ */
+export const NATURAL_START_TIMEOUT_MS = 4000;
+export const NATURAL_PROGRESS_CHECK_MS = 2500;
+let playToken = 0;
+
+export function playNaturalAudioBlob(
+  blobUrl: string,
+  rate: number | undefined,
+  callbacks: NaturalAudioCallbacks,
+  limits: {startTimeoutMs?: number; progressCheckMs?: number} = {}
+): void {
   const audio = getSharedAudioElement();
   if (!audio) {
     callbacks.onError?.(new Error('HTMLAudioElement is unavailable.'));
@@ -289,15 +348,27 @@ export function playNaturalAudioBlob(blobUrl: string, rate: number | undefined, 
   }
 
   stopNaturalAudio();
+  const token = ++playToken;
 
   let settled = false;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   const settle = (fn?: () => void) => {
     if (settled) return;
     settled = true;
+    if (watchdog) clearTimeout(watchdog);
     audio.onended = null;
     audio.onerror = null;
     audio.onplay = null;
     fn?.();
+  };
+  const stalled = () => {
+    if (settled || token !== playToken) return;
+    try {
+      audio.pause();
+    } catch {
+      // Ignore pause errors
+    }
+    settle(callbacks.onBlocked);
   };
 
   audio.src = blobUrl;
@@ -308,32 +379,35 @@ export function playNaturalAudioBlob(blobUrl: string, rate: number | undefined, 
   audio.onended = () => settle(callbacks.onEnd);
   audio.onerror = () => settle(() => callbacks.onError?.(new Error('Natural audio playback failed.')));
 
-  try {
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise.then(
-        () => {
-          if (!settled) callbacks.onStart?.();
-        },
-        (err: unknown) => {
-          const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
-          if (name === 'NotAllowedError') {
-            settle(callbacks.onBlocked);
-          } else {
-            settle(() => callbacks.onError?.(err));
-          }
-        }
-      );
-    } else {
-      callbacks.onStart?.();
-    }
-  } catch (err) {
+  const onPlaying = () => {
+    if (settled) return;
+    callbacks.onStart?.();
+    if (watchdog) clearTimeout(watchdog);
+    const startedAt = audio.currentTime;
+    watchdog = setTimeout(() => {
+      if (!audio.ended && audio.currentTime <= startedAt) stalled();
+    }, limits.progressCheckMs ?? NATURAL_PROGRESS_CHECK_MS);
+  };
+
+  const refused = (err: unknown) => {
     const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
     if (name === 'NotAllowedError') {
       settle(callbacks.onBlocked);
     } else {
       settle(() => callbacks.onError?.(err));
     }
+  };
+
+  watchdog = setTimeout(stalled, limits.startTimeoutMs ?? NATURAL_START_TIMEOUT_MS);
+  try {
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(onPlaying, refused);
+    } else {
+      onPlaying();
+    }
+  } catch (err) {
+    refused(err);
   }
 }
 

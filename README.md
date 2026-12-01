@@ -8,6 +8,13 @@ bun run dev        # http://localhost:3000 (needs GEMINI_API_KEY in .env)
 bun run test       # unit tests
 ```
 
+## Working with AI Studio
+
+AI Studio keeps its own copy of `bun.lock` and writes it back over the repo on every push. If that copy is stale, CI fails at "Check bun.lock matches package.json".
+
+- After merging any PR that changes `package.json` or `bun.lock`, copy `bun.lock` from GitHub main into AI Studio (open the file on GitHub, copy all of it, paste it over AI Studio's copy) before making more changes there.
+- Never edit `bun.lock` by hand. To change dependencies, edit `package.json`, run `bun install`, and commit both files.
+
 ## End-to-end tests
 
 The Playwright suite in `e2e/` drives the real production build through every main flow on a 390×844 mobile viewport and a 1280×800 desktop viewport, checks each main screen with axe (serious and critical violations fail), and saves screenshots for design review.
@@ -42,6 +49,8 @@ All optional except `GEMINI_API_KEY`; every cap is per server process (use one C
 | `API_RATE_LIMIT_PER_MINUTE`     | `40`    | Per-IP requests per minute on `/api`.                                                                                                                         |
 | `API_DAILY_LIMIT_PER_IP`        | `800`   | Per-IP POST requests (the Gemini-backed ones) per 24 hours. `0` = off.                                                                                        |
 | `GEMINI_DAILY_CALL_CAP`         | `3000`  | Upstream Gemini attempts per UTC day, everyone together; retries count. `0` = off.                                                                            |
+| `GROUNDED_SEARCH_DAILY_PER_IP`  | `20`    | Brief › Live headlines (Google Search grounding, billed per search) per IP per UTC day. Repeats within 15 minutes are cached and free. `0` = off.             |
+| `GROUNDED_SEARCH_DAILY_CAP`     | `200`   | Live headline searches per UTC day, everyone together. `0` = off.                                                                                             |
 | `MAX_LIVE_SESSIONS`             | `20`    | Concurrent Live voice sessions.                                                                                                                               |
 | `MAX_LIVE_SESSIONS_PER_IP`      | `2`     | Concurrent Live voice sessions per IP.                                                                                                                        |
 | `LIVE_DAILY_SESSIONS_PER_IP`    | `10`    | Live voice sessions one IP may start per UTC day. `0` = off.                                                                                                  |

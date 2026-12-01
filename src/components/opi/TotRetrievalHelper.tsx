@@ -4,6 +4,7 @@ import type {MissionConfig} from '../../types';
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {requestTotPhrase} from '../../services/dictionaryApi';
 import {LANGUAGE_LABELS} from '../../utils/ilrLogic';
+import {buildOpiTotRequest, OPI_CONTENT_DOMAIN} from '../../utils/opiLogic';
 import type {EnrichedTotResult} from '../../utils/localDictionary';
 import {totSourceLabel} from '../shared/lookupLabels';
 
@@ -64,12 +65,8 @@ export const TotRetrievalHelper: React.FC<TotRetrievalHelperProps> = ({config, o
     setNow(started);
     setLoading(true);
     try {
-      const res = await requestTotPhrase({
-        language: config.language,
-        dialect: config.dialect,
-        domain: config.workFocusEnabled ? config.domain : 'general_policy',
-        englishQuery: q,
-      });
+      // The OPI always uses general content, whatever Work focus is set to.
+      const res = await requestTotPhrase(buildOpiTotRequest(config, q));
       if (seq === requestSeqRef.current) setResult(res);
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
@@ -90,7 +87,7 @@ export const TotRetrievalHelper: React.FC<TotRetrievalHelperProps> = ({config, o
       category: revealed.category,
       language: config.language,
       dialect: config.dialect,
-      domain: config.workFocusEnabled ? config.domain : 'general_policy',
+      domain: OPI_CONTENT_DOMAIN,
     });
     setSaved(true);
   };

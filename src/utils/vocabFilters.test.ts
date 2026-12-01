@@ -6,6 +6,7 @@ import {
   isGlossaryAvailable,
   isWorkOnlyVocabCategory,
   resolveVocabView,
+  selectableVocabCategories,
   visibleVocabCategoryFilters,
 } from './vocabFilters.ts';
 
@@ -95,4 +96,11 @@ test('with Work focus on the category chip still narrows to that category', () =
     filterVocabItems(items, MILITARY, '').map((i) => i.id),
     ['b']
   );
+});
+
+test('Add Entry offers the military category only with Work focus on', () => {
+  assert.ok(!selectableVocabCategories(false).includes(MILITARY));
+  assert.ok(selectableVocabCategories(true).includes(MILITARY));
+  // Every other category stays available either way.
+  assert.equal(selectableVocabCategories(false).length, selectableVocabCategories(true).length - 1);
 });

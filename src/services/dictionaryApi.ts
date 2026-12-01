@@ -25,9 +25,13 @@ export async function lookupContextualWord(params: {
   contextSentence: string;
   vocabItems?: VocabItem[];
   forceAi?: boolean;
+  /** Work focus ON and a screen that may show domain content (never the OPI or role-play). */
+  includeMilitary?: boolean;
 }): Promise<EnrichedWordLookup> {
   if (!params.forceAi) {
-    const localHit = lookupLocalWord(params.language, params.word, params.vocabItems ?? []);
+    const localHit = lookupLocalWord(params.language, params.word, params.vocabItems ?? [], {
+      includeMilitary: params.includeMilitary === true,
+    });
     if (localHit) {
       incrementApiSavedCount();
       return localHit;
@@ -76,9 +80,13 @@ export async function requestTotPhrase(params: {
   domain: MilitaryDomain;
   englishQuery: string;
   forceAi?: boolean;
+  /** Work focus ON and a screen that may show domain content (never the OPI or role-play). */
+  includeMilitary?: boolean;
 }): Promise<EnrichedTotResult> {
   if (!params.forceAi) {
-    const localHit = lookupLocalTotPhrase(params.language, params.englishQuery);
+    const localHit = lookupLocalTotPhrase(params.language, params.englishQuery, {
+      includeMilitary: params.includeMilitary === true,
+    });
     if (localHit) {
       incrementApiSavedCount();
       return localHit;

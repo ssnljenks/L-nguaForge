@@ -20,8 +20,14 @@ import type {
   MissionConfig,
   TargetLanguage,
 } from '../types';
-import {parseAppBackup, type AppBackupData, type AppBackupSummary} from '../utils/appBackup';
-import type {BrowserNotificationPermissionState} from '../utils/browserNotifications';
+import {
+  BACKUP_TOO_LARGE_MESSAGE,
+  MAX_BACKUP_BYTES,
+  parseAppBackup,
+  type AppBackupData,
+  type AppBackupSummary,
+} from '../utils/appBackup';
+import type {BrowserNotificationPermissionState, NotificationSupport} from '../utils/browserNotifications';
 import type {VocabOverdueSummary, VocabReminderPrefs} from '../utils/vocabReminders';
 import {DATA_SAFETY_SHORT_NOTICE} from '../utils/classificationGuard';
 import {
@@ -58,12 +64,17 @@ interface SettingsModalProps {
   reminderPrefs?: VocabReminderPrefs;
   overdueSummary?: VocabOverdueSummary;
   browserNotificationPermission?: BrowserNotificationPermissionState;
+  notificationSupport?: NotificationSupport;
   isReminderSnoozed?: boolean;
   onToggleInAppReminder?: () => void;
   onToggleBrowserNotifications?: () => void;
   onClearReminderSnooze?: () => void;
   onOpenWalkthrough: () => void;
   onResetTabIntros: () => void;
+  /** True while sample words or sessions are loaded (Settings › Load sample data). */
+  hasSampleData?: boolean;
+  onLoadSampleData?: () => void;
+  onRemoveSampleData?: () => void;
   onExportBackup: () => void;
   onRestoreBackup: (data: AppBackupData, mode: 'replace' | 'merge') => void;
   onResetAllData: () => void;
@@ -80,12 +91,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   reminderPrefs,
   overdueSummary,
   browserNotificationPermission = 'unsupported',
+  notificationSupport = 'unsupported',
   isReminderSnoozed = false,
   onToggleInAppReminder,
   onToggleBrowserNotifications,
   onClearReminderSnooze,
   onOpenWalkthrough,
   onResetTabIntros,
+  hasSampleData = false,
+  onLoadSampleData,
+  onRemoveSampleData,
   onExportBackup,
   onRestoreBackup,
   onResetAllData,
@@ -93,6 +108,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const tts = useSpeechSynthesis();
   const [cacheStats, setCacheStats] = useState(() => getLocalCacheStats(config.language));
   const [confirmingWipe, setConfirmingWipe] = useState(false);
+  const [confirmingSample, setConfirmingSample] = useState<'load' | 'remove' | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [pendingBackup, setPendingBackup] = useState<{
     data: AppBackupData;
@@ -107,6 +123,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!file) return;
     setRestoreError(null);
     setConfirmingWipe(false);
+    if (file.size > MAX_BACKUP_BYTES) {
+      setPendingBackup(null);
+      setRestoreError(BACKUP_TOO_LARGE_MESSAGE);
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = await parseAppBackup(text);
@@ -413,26 +434,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <span className="flex items-center gap-2 text-xs font-medium">
                 <Bell className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
-                <span>Browser desktop alerts</span>
+                <span>Phone &amp; browser notifications</span>
               </span>
               <span className="font-mono text-xs text-[#CBD5E1]">
-                {browserNotificationPermission === 'unsupported'
-                  ? 'Unavailable'
-                  : browserNotificationPermission === 'denied'
-                    ? 'Blocked'
-                    : reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
-                      ? 'Enabled'
-                      : 'Off'}
+                {notificationSupport === 'ios_install_required'
+                  ? 'Home-screen app only'
+                  : browserNotificationPermission === 'unsupported'
+                    ? 'Unavailable'
+                    : browserNotificationPermission === 'denied'
+                      ? 'Blocked'
+                      : reminderPrefs.browserNotificationsEnabled && browserNotificationPermission === 'granted'
+                        ? 'Enabled'
+                        : 'Off'}
               </span>
             </button>
           </div>
 
-          {browserNotificationPermission === 'denied' && (
-            <p className="text-xs text-[#F87171]">
-              Browser notifications are blocked for this site. Enable notifications in your browser&apos;s site settings
-              to receive desktop alerts; the in-app toast continues working normally.
-            </p>
-          )}
+          <p data-testid="settings-notification-help" className="text-xs text-[#94A3B8] leading-relaxed">
+            {notificationSupport === 'ios_install_required'
+              ? 'On iPhone and iPad, notifications only work from the home-screen app (Share › Add to Home Screen, iOS 16.4 or later). Open LinguaForge from its icon, then turn this on. The in-app reminder works everywhere.'
+              : notificationSupport === 'unsupported'
+                ? "This browser can't show notifications (on iPhone, iOS 16.4 or later is needed). The in-app reminder still works."
+                : browserNotificationPermission === 'denied'
+                  ? "Notifications are blocked for this site. Allow them in your browser's or phone's site settings; the in-app reminder still works."
+                  : 'Reminders arrive while LinguaForge is open or running in the background. A fully closed app can’t send them; the in-app reminder shows on your next visit.'}
+          </p>
 
           {isReminderSnoozed && onClearReminderSnooze && (
             <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
@@ -545,16 +571,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
-            <p className="text-[11px] text-[#7D8FA3]">Military Dict ({config.language.toUpperCase()})</p>
-            <p
-              data-testid="settings-military-dict-count"
-              className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums"
-            >
-              {cacheStats.militaryCount} terms
-            </p>
-          </div>
+        <div className={`grid ${config.workFocusEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
+          {config.workFocusEnabled && (
+            <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
+              <p className="text-[11px] text-[#7D8FA3]">Military Dict ({config.language.toUpperCase()})</p>
+              <p
+                data-testid="settings-military-dict-count"
+                className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums"
+              >
+                {cacheStats.militaryCount} terms
+              </p>
+            </div>
+          )}
           <div className="rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2">
             <p className="text-[11px] text-[#7D8FA3]">Core Dict ({config.language.toUpperCase()})</p>
             <p className="font-mono text-sm font-semibold text-[#F8FAFC] tabular-nums">{cacheStats.coreCount} terms</p>
@@ -571,9 +599,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <p className="text-xs text-[#94A3B8] leading-relaxed">
-          Tap-to-define, &ldquo;How do locals say…&rdquo;, and OPI hints check your Vocab, the built-in offline Air
-          Force &amp; joint military repository (including aviation, maintenance, radios, AGI/JTAC, ISR, and logistics),
-          and your browser&apos;s persistent cache before calling AI.
+          {config.workFocusEnabled
+            ? 'Tap-to-define and “How do locals say…” in Work talk check your Vocab, the built-in offline military dictionary (aviation, maintenance, radios, logistics and more), and your browser’s cache before calling AI. The OPI and role-play always use general content.'
+            : 'Tap-to-define, “How do locals say…” and OPI hints check your Vocab, the built-in dictionary, and your browser’s cache before calling AI.'}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -644,6 +672,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Sample data for demos and quick testing */}
+      {(onLoadSampleData || onRemoveSampleData) && (
+        <div className="pt-4 border-t border-[#23303E] space-y-3" data-testid="settings-sample-data">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-[#F8FAFC]">Sample data</h3>
+            <p className="text-xs text-[#94A3B8] leading-relaxed">
+              Example words and an example OPI session for demos and quick testing. Samples never count toward your ILR
+              profile or error log, and removing them leaves your own data alone.
+            </p>
+          </div>
+          {confirmingSample ? (
+            <div
+              data-testid="sample-data-confirm"
+              className="rounded-xl border border-[#D99B26]/45 bg-[#0B1117] p-4 space-y-3"
+            >
+              <p className="text-xs text-[#E6EDF3] leading-relaxed">
+                {confirmingSample === 'load'
+                  ? 'Add 8 example words and 1 example OPI session, marked as samples?'
+                  : 'Remove all sample words and the sample session? Your own words, sessions and chats stay.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="confirm-sample-data-btn"
+                  onClick={() => {
+                    const action = confirmingSample;
+                    setConfirmingSample(null);
+                    if (action === 'load') onLoadSampleData?.();
+                    else onRemoveSampleData?.();
+                  }}
+                  className="px-4 py-2 min-h-[52px] rounded-lg bg-[#D99B26] text-xs font-semibold text-[#0B1117] hover:bg-[#E5AE42] transition-colors"
+                >
+                  {confirmingSample === 'load' ? 'Yes, load sample data' : 'Yes, remove sample data'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingSample(null)}
+                  className="px-4 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {!hasSampleData && onLoadSampleData && (
+                <button
+                  type="button"
+                  data-testid="load-sample-data-btn"
+                  onClick={() => setConfirmingSample('load')}
+                  className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+                >
+                  Load sample data
+                </button>
+              )}
+              {hasSampleData && onRemoveSampleData && (
+                <button
+                  type="button"
+                  data-testid="remove-sample-data-btn"
+                  onClick={() => setConfirmingSample('remove')}
+                  className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+                >
+                  Remove sample data
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* App Memory, Backup & Restart */}
       <div className="pt-4 border-t border-[#23303E] space-y-3" data-testid="settings-app-memory">

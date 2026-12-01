@@ -42,9 +42,7 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
           <h2 id="brief-drill-title" className="text-sm sm:text-base font-semibold text-[#F8FAFC]">
             {passage.title}
           </h2>
-          <p className="text-xs text-[#7D8FA3]">
-            {passage.sourceName} · {passage.lengthLabel}
-          </p>
+          <DrillSourceLine passage={passage} passageSource={drill?.passageSource} />
         </div>
 
         {/* PT DLPT5 Lower-Range: Flag to return checkbox */}
@@ -197,13 +195,15 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
           </div>
           <div className="p-3.5 sm:p-4 rounded-xl bg-[#111922] border border-[#23303E] text-sm sm:text-[15px] text-[#F8FAFC] leading-relaxed">
             {showFeedback ? (
-              <TappableText
-                text={drill.studyExcerpt}
-                activeWord={wordLookup.lookup?.word}
-                onWordTap={(w) => void wordLookup.lookUpWord(`drill-rd-${passage.id}`, w, drill.studyExcerpt || '')}
-              />
+              <div className="whitespace-pre-line">
+                <TappableText
+                  text={drill.studyExcerpt}
+                  activeWord={wordLookup.lookup?.word}
+                  onWordTap={(w) => void wordLookup.lookUpWord(`drill-rd-${passage.id}`, w, drill.studyExcerpt || '')}
+                />
+              </div>
             ) : (
-              <p>{drill.studyExcerpt}</p>
+              <p className="whitespace-pre-line">{drill.studyExcerpt}</p>
             )}
           </div>
           {showFeedback && (
@@ -222,6 +222,45 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
           onSave={wordLookup.save}
         />
       )}
+    </div>
+  );
+};
+
+/**
+ * Every drill names its source and links to it. Practice passages say plainly that they are not real news; article
+ * excerpts say they are the opening paragraphs of the linked article.
+ */
+export const DrillSourceLine: React.FC<{
+  passage: Pick<BriefItem, 'sourceName' | 'sourceUrl' | 'lengthLabel' | 'sourceKind'>;
+  passageSource?: BriefDrill['passageSource'];
+}> = ({passage, passageSource}) => {
+  const isPractice = passage.sourceKind === 'practice' || passageSource === 'practice';
+  return (
+    <div data-testid="drill-source" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#94A3B8]">
+      {isPractice ? (
+        <span
+          data-testid="drill-practice-badge"
+          className="inline-flex items-center px-2 py-0.5 rounded border border-[#D99B26]/50 text-[#F3C669] font-medium"
+        >
+          Practice passage · written for LinguaForge, not real news
+        </span>
+      ) : passage.sourceUrl ? (
+        <a
+          href={passage.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 min-h-[44px] text-[#7DD3FC] underline underline-offset-2 hover:text-white"
+        >
+          <span>Source: {passage.sourceName}</span>
+          <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+        </a>
+      ) : (
+        <span>Source: {passage.sourceName}</span>
+      )}
+      <span aria-hidden="true">·</span>
+      <span>{passage.lengthLabel}</span>
+      {passageSource === 'article' && <span>· Opening paragraphs of the article, unedited</span>}
+      {passageSource === 'rss' && <span>· Publisher&apos;s feed text, unedited</span>}
     </div>
   );
 };

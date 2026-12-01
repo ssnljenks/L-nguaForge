@@ -57,6 +57,10 @@ export function createApp({config, generate, searchGrounded, synthesizeSpeech, r
     searchGrounded: searchGrounded ?? createGeminiSearchGenerator(),
     synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
+    limits: {
+      groundedSearchDailyPerIp: config.groundedSearchDailyPerIp,
+      groundedSearchDailyCap: config.groundedSearchDailyCap,
+    },
   };
   registerOpiRoutes(api, deps);
   registerRoleplayRoutes(api, deps);

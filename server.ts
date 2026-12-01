@@ -16,11 +16,7 @@ import {
   createFakeSpeechSynthesizer,
   FIXTURES_DIR,
 } from './server/fakeGemini.ts';
-import {
-  createGeminiGenerator,
-  createGeminiSearchGenerator,
-  createGeminiSpeechSynthesizer,
-} from './server/gemini.ts';
+import {createGeminiGenerator, createGeminiSearchGenerator, createGeminiSpeechSynthesizer} from './server/gemini.ts';
 import {attachLiveBridge} from './server/live.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 

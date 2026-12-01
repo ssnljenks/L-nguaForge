@@ -197,7 +197,7 @@ export async function fetchFeedXml(startUrl: string, options: FeedFetchOptions =
   }
 }
 
-async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
   if (!res.body) return new Uint8Array();
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];

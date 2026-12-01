@@ -19,6 +19,7 @@ import {fetchBriefFeed, searchBriefHeadlines, triggerBriefRefresh} from '../../s
 import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {BriefFeedCard} from './BriefFeedCard';
+import {SearchSuggestions} from './SearchSuggestions';
 import {BriefDrillModal} from './BriefDrillModal';
 import {BriefGistModal} from './BriefGistModal';
 import {BriefStudySheet} from './BriefStudySheet';
@@ -73,8 +74,7 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
   const activeHeadlineSearch =
     headlineSearchResult &&
     headlineSearchResult.language === config.language &&
-    headlineSearchResult.dialectId === targetCountry.dialectId &&
-    mediaType === 'text'
+    headlineSearchResult.dialectId === targetCountry.dialectId
       ? headlineSearchResult
       : null;
 
@@ -135,9 +135,6 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
   const handleSearchHeadlines = async () => {
     setSearchingHeadlines(true);
     setSearchError(null);
-    if (mediaType !== 'text') {
-      setMediaType('text');
-    }
     try {
       const result = await searchBriefHeadlines({
         language: config.language,
@@ -147,29 +144,9 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
         userDomain: config.workFocusEnabled && workFilterActive ? config.domain : undefined,
         query: searchQuery.trim() || undefined,
       });
+      // Grounded results are shown as returned, with Google's Search Suggestions and sources, only to this learner
+      // (Google's terms). Nothing is made from them: drills use the RSS feed below.
       setHeadlineSearchResult(result);
-
-      const seq = ++loadSeqRef.current;
-      const refreshed = await fetchBriefFeed({
-        language: config.language,
-        mediaType: 'text',
-        level: selectedLevel !== 'all' ? selectedLevel : undefined,
-        topic: selectedTopic !== 'all' ? selectedTopic : undefined,
-        workFilter: workFilterActive,
-        userDomain: workFilterActive ? config.domain : undefined,
-        searchQuery: debouncedQuery || undefined,
-      }).catch(() => null);
-      if (seq !== loadSeqRef.current) return;
-
-      const mergedById = new Map<string, BriefItem>();
-      for (const item of result.items) mergedById.set(item.id, item);
-      for (const item of refreshed?.items ?? []) {
-        if (!mergedById.has(item.id)) mergedById.set(item.id, item);
-      }
-      setItems(Array.from(mergedById.values()));
-      if (refreshed?.lastRefreshedAt) setLastRefreshedAt(refreshed.lastRefreshedAt);
-      setFeedError(null);
-      setLoading(false);
     } catch (err) {
       setSearchError(
         err instanceof Error
@@ -210,7 +187,11 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
               data-testid="brief-search-headlines-btn"
               onClick={() => void handleSearchHeadlines()}
               disabled={searchingHeadlines}
-              aria-label={`Fetch recent ${targetCountry.displayLabel} headlines with Google Search for reading practice`}
+              aria-label={
+                searchingHeadlines
+                  ? `Searching ${targetCountry.countryName}… (Google Search)`
+                  : `Live ${targetCountry.countryName} headlines: recent news via Google Search for reading practice`
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#7DD3FC]/50 bg-[#7DD3FC]/10 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/20 disabled:opacity-60 transition-colors"
             >
               <Globe className={`w-3.5 h-3.5 ${searchingHeadlines ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -398,64 +379,73 @@ export const BriefModule: React.FC<BriefModuleProps> = ({
         )}
 
         {activeHeadlineSearch && (
-          <div
+          <section
             data-testid="brief-search-grounding-banner"
-            className="rounded-xl border border-[#7DD3FC]/35 bg-[#111922] px-4 py-3.5 space-y-2"
+            aria-label={`Live ${activeHeadlineSearch.regionLabel} headlines from Google Search`}
+            className="rounded-xl border border-[#7DD3FC]/35 bg-[#111922] px-4 py-3.5 space-y-3"
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#7DD3FC]">
-                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Live {activeHeadlineSearch.regionLabel} headlines</span>
-                  </span>
-                  <span aria-hidden="true" className="text-[#35495E]">
-                    ·
-                  </span>
-                  <span className="text-[#CBD5E1]">
-                    {activeHeadlineSearch.items.length} reading{' '}
-                    {activeHeadlineSearch.items.length === 1 ? 'brief' : 'briefs'} via Google Search
-                  </span>
-                  <span aria-hidden="true" className="text-[#35495E]">
-                    ·
-                  </span>
-                  <span className="text-[#7D8FA3]">
-                    {new Date(activeHeadlineSearch.searchedAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-                {activeHeadlineSearch.groundingSources.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-[#94A3B8]">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7D8FA3]">
-                      Grounded sources:
-                    </span>
-                    {activeHeadlineSearch.groundingSources.slice(0, 6).map((src) => (
-                      <a
-                        key={src.uri}
-                        href={src.uri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#7DD3FC] hover:text-white underline underline-offset-2 max-w-[240px]"
-                      >
-                        <span className="truncate">{src.title}</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    ))}
-                  </div>
-                )}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#7DD3FC]">
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Live {activeHeadlineSearch.regionLabel} headlines</span>
+                </span>
+                <span aria-hidden="true" className="text-[#35495E]">
+                  ·
+                </span>
+                <span className="text-[#CBD5E1]">Summary from Google Search</span>
+                <span aria-hidden="true" className="text-[#35495E]">
+                  ·
+                </span>
+                <span className="text-[#94A3B8]">
+                  {new Date(activeHeadlineSearch.searchedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setHeadlineSearchResult(null)}
-                aria-label="Dismiss Google Search summary"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#1A2634] shrink-0 transition-colors"
+                aria-label="Close live headlines"
+                className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#1A2634] shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
+            {/* The grounded answer exactly as returned: no drills, excerpts or study items are made from it. */}
+            <p
+              data-testid="brief-search-summary"
+              lang={activeHeadlineSearch.language}
+              className="text-sm text-[#E6EDF3] leading-relaxed whitespace-pre-line"
+            >
+              {activeHeadlineSearch.summary}
+            </p>
+            <SearchSuggestions html={activeHeadlineSearch.searchEntryPointHtml ?? ''} />
+            {activeHeadlineSearch.groundingSources.length > 0 && (
+              <div data-testid="brief-search-sources" className="space-y-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">Sources</p>
+                <ul className="flex flex-wrap gap-2">
+                  {activeHeadlineSearch.groundingSources.slice(0, 8).map((src) => (
+                    <li key={src.uri}>
+                      <a
+                        href={src.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs text-[#7DD3FC] hover:text-white hover:border-[#35495E] max-w-[280px]"
+                      >
+                        <span className="truncate">{src.title}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="text-xs text-[#94A3B8]">
+              For drills, use the feed below: they use the publishers&apos; own text.
+            </p>
+          </section>
         )}
 
         {(feedError || refreshError) && (
