@@ -35,6 +35,14 @@ import type {
 import {DEFAULT_MISSION_CONFIG} from './data/seedData';
 import {createAppBackup, formatBackupFilename, mergeAppBackupData, type AppBackupData} from './utils/appBackup';
 import {wipeAllAppMemory} from './utils/appWipe';
+import {
+  addSampleData,
+  buildSampleData,
+  hasSampleData,
+  isSampleId,
+  removeSampleData,
+  withoutSampleErrorEvents,
+} from './utils/sampleData';
 import {appendErrorEventsToStore} from './utils/errorEventStore';
 import {filterItemsByLanguage, getDialectInfo, getDomainInfo, LANGUAGE_LABELS} from './utils/ilrLogic';
 import {API_SAVED_EVENT, getApiSavedCount} from './utils/lookupCacheStore';
@@ -403,7 +411,9 @@ export default function App() {
   );
 
   const handleAppendErrorEvents: AppendErrorEventsFn = useCallback(
-    (incoming) => {
+    (incomingAll) => {
+      // Practice on a sample session never reaches the error log or recurring patterns.
+      const incoming = withoutSampleErrorEvents(incomingAll);
       if (incoming.length === 0) return;
       const nowIso = new Date().toISOString();
       const stamped: ErrorEvent[] = incoming.map((ev) => ({
@@ -481,6 +491,27 @@ export default function App() {
     setActiveTab('today');
     setSettingsOpen(false);
     setStorageStatusNotice('All app memory wiped — starting fresh with 0 saved words and sessions.');
+  };
+
+  const handleLoadSampleData = async () => {
+    const sample = await buildSampleData();
+    const next = addSampleData({vocabItems, sessions, errorEvents}, sample);
+    setVocabItems(next.vocabItems);
+    setSessions(next.sessions);
+    setSettingsOpen(false);
+    setStorageStatusNotice(
+      'Sample data loaded: example words and an example OPI session, marked as samples. They never count toward your ILR profile or error log.'
+    );
+  };
+
+  const handleRemoveSampleData = () => {
+    const next = removeSampleData({vocabItems, sessions, errorEvents});
+    setVocabItems(next.vocabItems);
+    setSessions(next.sessions);
+    setErrorEvents(next.errorEvents);
+    setSelectedSessionId((prev) => (isSampleId(prev) ? (next.sessions[0]?.id ?? '') : prev));
+    setSettingsOpen(false);
+    setStorageStatusNotice('Sample data removed. Your own words and sessions were not changed.');
   };
 
   const handleExportBackup = () => {
@@ -1036,6 +1067,9 @@ export default function App() {
             onClearReminderSnooze={handleClearReminderSnooze}
             onOpenWalkthrough={() => setWalkthroughOpen(true)}
             onResetTabIntros={handleResetTabIntros}
+            hasSampleData={hasSampleData({vocabItems, sessions})}
+            onLoadSampleData={() => void handleLoadSampleData()}
+            onRemoveSampleData={handleRemoveSampleData}
             onExportBackup={handleExportBackup}
             onRestoreBackup={handleRestoreBackup}
             onResetAllData={handleResetAllData}
