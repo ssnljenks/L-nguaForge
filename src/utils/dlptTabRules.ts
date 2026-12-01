@@ -5,7 +5,8 @@ import type {DlptDrillMode, DlptRuleProfileId, DlptSkill, TargetLanguage} from '
  * DLPT5 Lower-Range, Nov 2024) and the product decisions in FEAT-DLPT-TAB.md.
  *
  * Test-like mode follows the guides, with one deliberate simplification: listening audio plays exactly twice in both
- * languages (the Spanish CA guide says some passages play once and some twice).
+ * languages. The Spanish CA guide (Jan 2021) says only "Some passages will be played once and some will be played
+ * twice"; it does not say which (no level or passage type is given), so nothing here guesses.
  */
 export interface DlptTabRules {
   profileId: DlptRuleProfileId;
@@ -116,7 +117,7 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
         `Up to ${maxQuestionsPerPassage} questions per passage. Your score is the number correct, so answer everything.`,
       ],
       caveat: listening
-        ? 'On the real Spanish DLPT5-CA some passages play only once. Here every passage plays twice.'
+        ? 'On the real Spanish DLPT5-CA some passages play only once, and the guide does not say which. Here every passage plays twice.'
         : undefined,
     };
   }

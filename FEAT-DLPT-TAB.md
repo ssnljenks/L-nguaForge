@@ -88,6 +88,12 @@ _DLPT5 Portuguese Familiarization Guide_ (Lower-Range, November 2024). Text and 
 1. **Spanish audio plays.** The brief says listening plays exactly twice in both languages. The Spanish CA guide says
    some passages play once and some twice. As asked, Test-like mode plays every passage twice in both languages, and
    the rules note says the real Spanish test may play some passages only once.
+   **Re-checked (follow-up):** the only statement is on the listening instructions screen (guide p. 18): "Some
+   passages will be played once and some will be played twice. When a passage is played twice, there will be a short
+   tone signal just before the passage is played the second time." No level, passage type or other rule says which.
+   The text, the screen-layout and test-sequence screens and the sample listening passages (ILR 1 to 4) were all
+   checked. So the "only the very easy passages (about 1 and 1+) play once" idea is not confirmed by the guide, and
+   every Spanish passage still plays twice; the note now says the guide doesn't say which.
 2. **Portuguese Back during the test.** Besides flag and review, Lower-Range _reading_ also has a Back button during
    the test. Lower-Range _listening_ does not ("You will not be able to go back to previous passages until the end of
    the test"). The tab follows the guide: Back in PT reading, review-only for PT listening.

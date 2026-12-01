@@ -18,7 +18,10 @@ test('Test-like listening plays each passage exactly twice in both languages, wi
     assert.equal(rules.instantFeedback, false);
   }
   // The guide difference is stated, not hidden.
-  assert.match(getDlptTabRules('es', 'listening', 'test').caveat ?? '', /some passages play only once/);
+  assert.match(
+    getDlptTabRules('es', 'listening', 'test').caveat ?? '',
+    /some passages play only once, and the guide does not say which/
+  );
 });
 
 test('Spanish DLPT5-CA Test-like: adaptive, no skip, no back, no review', () => {
