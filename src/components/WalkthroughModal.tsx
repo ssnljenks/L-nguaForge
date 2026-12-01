@@ -83,17 +83,17 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'brief-feed',
-    eyebrow: 'Brief · Authentic News & DLPT Drills',
-    title: 'Authentic Open-Source Feed by ILR Level',
+    eyebrow: 'DLPT · Listening & Reading Practice',
+    title: 'DLPT-Style Practice on Real News Text',
     description:
-      'Practice listening to broadcasts and reading news rated across ILR Levels 2 to 3+, with instant DLPT multiple-choice drills.',
+      'Choose a skill, an ILR level from 1 to 3, a set length and Practice or Test-like mode. Passages are real news text with the source linked.',
     highlights: [
-      'Segmented Listening & Reading feeds from Latin America, Spain, and Portugal.',
-      'Test comprehension with 3-question DLPT drills, instant rationales, and practice estimates.',
-      'Tap "Brief it back" to take any story straight into an Oral Proficiency Interview as Level 3 probe material.',
+      'Test-like mode follows the Spanish DLPT5-CA or Portuguese Lower-Range rules.',
+      'Practice mode explains every answer with evidence from the passage.',
+      'Missed words go to Vocab and recurring traps to your error patterns.',
     ],
     targetTab: 'brief',
-    targetLabel: 'Open Briefs',
+    targetLabel: 'Open DLPT',
     icon: Newspaper,
   },
 ];

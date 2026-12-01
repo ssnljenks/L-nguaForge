@@ -1,7 +1,6 @@
 import type {IlrFunctionKey} from '../data/ilrSpeakingLevels';
 import type {
   BriefDrill,
-  BriefHeadlineSearchResponse,
   BriefItem,
   BriefMediaType,
   BriefTopic,
@@ -279,32 +278,6 @@ export async function fetchBriefDrill(briefId: string): Promise<BriefDrill> {
 
 export async function gradeBriefGist(params: {briefId: string; summary: string}): Promise<GistGradeResult> {
   return postJson('/api/brief/grade-gist', params);
-}
-
-export async function fetchBriefStudyExcerpt(briefId: string): Promise<{
-  briefId: string;
-  title: string;
-  orientationLine: string;
-  sourceUrl: string;
-  excerpt: string;
-  keyVocabulary: {term: string; english: string}[];
-}> {
-  return getJson(`/api/brief/study-excerpt?briefId=${encodeURIComponent(briefId)}`, 20_000);
-}
-
-export async function triggerBriefRefresh(): Promise<{ok: boolean; lastRefreshedAt: string; newItemsCount?: number}> {
-  return postJson('/api/brief/refresh', {});
-}
-
-export async function searchBriefHeadlines(params: {
-  language: TargetLanguage;
-  dialect: string;
-  topic?: BriefTopic;
-  workFocus?: boolean;
-  userDomain?: MilitaryDomain;
-  query?: string;
-}): Promise<BriefHeadlineSearchResponse> {
-  return postJson('/api/brief/search-headlines', params, 45_000);
 }
 
 export async function generateFixDrill(params: {

@@ -182,14 +182,16 @@ export function mediaTypeToDlptSkill(mediaType: BriefMediaType): DlptSkill {
   return mediaType === 'audio' ? 'listening' : 'reading';
 }
 
-const ILR_RANK: Record<BriefIlrLevel, number> = {
-  '2': 0,
-  '2+': 1,
-  '3': 2,
-  '3+': 3,
+export const ILR_RANK: Record<BriefIlrLevel, number> = {
+  '1': 0,
+  '1+': 1,
+  '2': 2,
+  '2+': 3,
+  '3': 4,
+  '3+': 5,
 };
 
-const RANK_TO_ILR: readonly BriefIlrLevel[] = ['2', '2+', '3', '3+'];
+export const RANK_TO_ILR: readonly BriefIlrLevel[] = ['1', '1+', '2', '2+', '3', '3+'];
 
 /**
  * Computes the next target ILR level for DLPT5-CA adaptive routing.
@@ -350,7 +352,7 @@ export interface DlptProfileEstimates {
   reading: DlptSkillEstimate;
 }
 
-const ESTIMATE_LEVEL_ORDER: readonly BriefIlrLevel[] = ['2', '2+', '3', '3+'];
+const ESTIMATE_LEVEL_ORDER: readonly BriefIlrLevel[] = RANK_TO_ILR;
 
 function estimateSingleSkill(
   results: readonly DlptDrillResult[],
@@ -376,12 +378,9 @@ function estimateSingleSkill(
   }
 
   // Weight newer drills slightly higher (exponential decay 0.88^idx)
-  const levelStats: Record<BriefIlrLevel, {weightedCorrect: number; weightedTotal: number; rawTotal: number}> = {
-    '2': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '2+': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '3': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-    '3+': {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0},
-  };
+  const levelStats = Object.fromEntries(
+    ESTIMATE_LEVEL_ORDER.map((lvl) => [lvl, {weightedCorrect: 0, weightedTotal: 0, rawTotal: 0}])
+  ) as Record<BriefIlrLevel, {weightedCorrect: number; weightedTotal: number; rawTotal: number}>;
 
   let rawAnswered = 0;
   let rawCorrect = 0;
@@ -455,12 +454,11 @@ function estimateSingleSkill(
   let estimatedIlr: DlptEstimatedIlr;
   if (highestSustained) {
     estimatedIlr = highestSustained;
-  } else if (highestPartial) {
-    // One notch below partial higher level, floored at '1+'
-    const partialRank = ILR_RANK[highestPartial];
-    estimatedIlr = partialRank === 0 ? '1+' : RANK_TO_ILR[partialRank - 1];
   } else {
-    estimatedIlr = '1+';
+    // One notch below the highest partly-held level, else below the lowest level tested; never below 1.
+    const tested = ESTIMATE_LEVEL_ORDER.filter((lvl) => levelStats[lvl].rawTotal > 0);
+    const anchor = highestPartial ?? tested[0] ?? '2';
+    estimatedIlr = RANK_TO_ILR[Math.max(0, ILR_RANK[anchor] - 1)];
   }
 
   return {

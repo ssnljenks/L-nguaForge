@@ -22,10 +22,11 @@ test('brief topic and level constants and type guards', () => {
   assert.equal(getTopicLabel('scitech'), 'Sci/Tech');
   assert.equal(getTopicLabel('society'), 'Society');
 
-  assert.deepEqual(BRIEF_ILR_LEVELS, ['2', '2+', '3', '3+']);
+  assert.deepEqual(BRIEF_ILR_LEVELS, ['1', '1+', '2', '2+', '3', '3+']);
   assert.ok(isBriefIlrLevel('2+'));
   assert.ok(isBriefIlrLevel('3'));
-  assert.ok(!isBriefIlrLevel('1+'));
+  assert.ok(isBriefIlrLevel('1+'));
+  assert.ok(!isBriefIlrLevel('0+'));
   assert.ok(!isBriefIlrLevel('4'));
 });
 

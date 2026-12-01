@@ -86,7 +86,8 @@ test('computeNextAdaptiveLevel steps up on strong performance, down on misses, a
   assert.equal(computeNextAdaptiveLevel('2+', 2, 3), '3');
   assert.equal(computeNextAdaptiveLevel('3+', 3, 3), '3+'); // ceiling
   assert.equal(computeNextAdaptiveLevel('2+', 1, 3), '2');
-  assert.equal(computeNextAdaptiveLevel('2', 0, 3), '2'); // floor
+  assert.equal(computeNextAdaptiveLevel('2', 0, 3), '1+');
+  assert.equal(computeNextAdaptiveLevel('1', 0, 3), '1'); // floor
   assert.equal(computeNextAdaptiveLevel('2+', 2, 4), '2+'); // 50% holds steady
 });
 
