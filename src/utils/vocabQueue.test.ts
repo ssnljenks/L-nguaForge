@@ -5,9 +5,12 @@ import {reviewVocabCardWithFsrs} from './vocabFsrs.ts';
 import {
   advanceCustomStudyQueue,
   buildCustomStudyDeck,
+  computeStudyProgressPct,
+  formatCardContextMeta,
   getDueQueueItems,
   getNextScheduledDue,
   orderDueQueueWithDeferred,
+  shouldShowRecallMatch,
 } from './vocabQueue.ts';
 
 const NOW_MS = Date.parse('2026-12-01T14:00:00.000Z');
@@ -227,3 +230,35 @@ test('advanceCustomStudyQueue finishes finite decks on Hard/Good/Easy and repeat
   assert.deepEqual(advanceCustomStudyQueue(['only'], 'again'), ['only']);
   assert.deepEqual(advanceCustomStudyQueue([], 'good'), []);
 });
+
+test('computeStudyProgressPct calculates smooth session progress and completes at 100%', () => {
+  assert.equal(computeStudyProgressPct(0, 4), 0);
+  assert.equal(computeStudyProgressPct(1, 3), 25);
+  assert.equal(computeStudyProgressPct(2, 2), 50);
+  assert.equal(computeStudyProgressPct(4, 0), 100);
+  assert.equal(computeStudyProgressPct(0, 0), 100);
+});
+
+test('formatCardContextMeta joins non-empty unique metadata parts without redundant prefixes', () => {
+  assert.equal(
+    formatCardContextMeta({category: 'Regional Idioms', registerTag: 'Casual Local', regionTag: 'Rioplatense'}),
+    'Regional Idioms · Casual Local · Rioplatense'
+  );
+  assert.equal(
+    formatCardContextMeta({category: 'High-Register Connectors', registerTag: 'Formal', regionTag: ''}),
+    'High-Register Connectors · Formal'
+  );
+  assert.equal(
+    formatCardContextMeta({category: 'Regional Idioms', registerTag: 'regional idioms', regionTag: undefined}),
+    'Regional Idioms'
+  );
+});
+
+test('shouldShowRecallMatch hides score on classic flip and shows it only after typed or spoken recall', () => {
+  assert.equal(shouldShowRecallMatch('', 0), false);
+  assert.equal(shouldShowRecallMatch('   ', 0), false);
+  assert.equal(shouldShowRecallMatch('re copado', null), false);
+  assert.equal(shouldShowRecallMatch('re copado', 100), true);
+  assert.equal(shouldShowRecallMatch('copado', 67), true);
+});
+

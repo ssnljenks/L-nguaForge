@@ -30,7 +30,7 @@ const TWO_DUE_ITEMS: VocabItem[] = [
   },
 ];
 
-test('Vocab: rated cards disappear from Due Now, show All Caught Up, remain in All Vocabulary, and Custom Study is schedule-safe', async ({
+test('Vocab: focus study dialog flips cleanly without scrolling, hides graded cards from Due Now, keeps them in All Vocabulary, and Custom Study is schedule-safe', async ({
   page,
 }) => {
   await page.addInitScript((items) => {
@@ -47,26 +47,71 @@ test('Vocab: rated cards disappear from Due Now, show All Caught Up, remain in A
   await expect(page.getByRole('main')).toContainText('no obstante');
   await expect(page.getByRole('main')).toContainText('ir al grano');
 
-  // Launch Active Recall and grade both cards Easy so FSRS schedules them days ahead.
+  // Launch Active Recall -> opens full-screen focus study dialog.
   await page.getByTestId('vocab-tab-recall').click();
-  await expect(page.getByTestId('recall-queue-meta')).toContainText('2 due cards left');
+  const dialog = page.getByTestId('vocab-study-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('recall-queue-meta')).toContainText('2 due cards left');
 
-  await page.getByRole('button', {name: 'Reveal Answer'}).click();
-  await page.getByRole('button', {name: /Easy/}).click();
+  // Front defaults to classic Anki flip (Type/Speak collapsed, Show Answer pinned).
+  await expect(dialog.getByTestId('recall-toggle-type')).toHaveAttribute('aria-expanded', 'false');
+  await dialog.getByTestId('recall-show-answer').click();
 
-  // First card disappeared immediately; only 1 due card remains.
-  await expect(page.getByTestId('recall-queue-meta')).toContainText('1 due card left');
-  await page.getByRole('button', {name: 'Reveal Answer'}).click();
-  await page.getByRole('button', {name: /Easy/}).click();
+  // Back shows target term without noisy 0% recall match, and sentence Coach Check starts collapsed.
+  await expect(dialog.getByTestId('recall-revealed-term')).toContainText('no obstante');
+  await expect(dialog.getByTestId('recall-match-score')).toHaveCount(0);
+  await expect(dialog.getByTestId('recall-toggle-sentence')).toHaveAttribute('aria-expanded', 'false');
 
-  // All Caught Up screen appears with next scheduled review countdown instead of looping.
-  const caughtUp = page.getByTestId('vocab-caught-up');
+  // Verify revealed card + pinned rating dock fit cleanly in viewport with zero overflow.
+  const layoutCheck = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="recall-card-surface"]');
+    const dock = document.querySelector('[data-testid="recall-action-dock"]');
+    if (!card || !dock) return null;
+    const cardRect = card.getBoundingClientRect();
+    const dockRect = dock.getBoundingClientRect();
+    return {
+      cardFitsAboveDock: cardRect.bottom <= dockRect.top + 2,
+      dockInsideViewport: dockRect.bottom <= window.innerHeight + 2,
+      noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+  });
+  expect(layoutCheck).toEqual({
+    cardFitsAboveDock: true,
+    dockInsideViewport: true,
+    noHorizontalOverflow: true,
+  });
+
+  // Expanding optional "Practice in a sentence" stays cleanly inside the card width with no clipping.
+  await dialog.getByTestId('recall-toggle-sentence').click();
+  await expect(dialog.getByTestId('recall-coach-check-btn')).toBeVisible();
+  const coachOverflow = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="recall-card-surface"]');
+    const btn = document.querySelector('[data-testid="recall-coach-check-btn"]');
+    if (!card || !btn) return true;
+    return btn.getBoundingClientRect().right > card.getBoundingClientRect().right + 1;
+  });
+  expect(coachOverflow).toBe(false);
+
+  // Rate Easy -> card disappears immediately; only 1 due card remains.
+  await dialog.getByTestId('recall-rate-easy').click();
+  await expect(dialog.getByTestId('recall-queue-meta')).toContainText('1 due card left');
+
+  // On card 2, use the optional Type or speak answer toggle and verify match score appears.
+  await dialog.getByTestId('recall-toggle-type').click();
+  await dialog.locator('#recall-attempt-input').fill('ir al grano');
+  await dialog.getByTestId('recall-show-answer').click();
+  await expect(dialog.getByTestId('recall-match-score')).toContainText('100% match');
+  await dialog.getByTestId('recall-rate-easy').click();
+
+  // All Caught Up screen appears inside the focus dialog with next scheduled review countdown.
+  const caughtUp = dialog.getByTestId('vocab-caught-up');
   await expect(caughtUp).toBeVisible();
   await expect(caughtUp).toContainText('All caught up for today');
   await expect(caughtUp).toContainText(/due (tomorrow|in \d+ days)/);
 
-  // Due Now tab also shows 0 due and the All Caught Up card (no scheduled words cluttering it).
-  await page.getByTestId('vocab-tab-due').click();
+  // Closing the dialog returns cleanly to Due Now (which also shows All Caught Up).
+  await dialog.getByTestId('vocab-study-close').click();
+  await expect(dialog).toBeHidden();
   await expect(page.getByTestId('vocab-caught-up')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText('no obstante');
 
@@ -86,7 +131,7 @@ test('Vocab: rated cards disappear from Due Now, show All Caught Up, remain in A
   await expect(page.getByRole('main')).toContainText('ir al grano');
   await expect(page.getByRole('main')).toContainText(/Due in \d+d|Due tomorrow/);
 
-  // Open Custom Study, pick "Regional Idioms" (1 card), verify schedule-safe default, and complete it.
+  // Open Custom Study, pick "Regional Idioms" (1 card), verify schedule-safe default, and complete it in the focus dialog.
   await page.getByTestId('vocab-custom-study-btn').click();
   const modal = page.getByTestId('custom-study-modal');
   await expect(modal).toBeVisible();
@@ -95,15 +140,16 @@ test('Vocab: rated cards disappear from Due Now, show All Caught Up, remain in A
   await expect(modal.getByTestId('custom-study-start-btn')).toContainText('1 card');
   await modal.getByTestId('custom-study-start-btn').click();
 
-  await expect(page.getByTestId('recall-queue-meta')).toContainText('Custom Study');
-  await expect(page.getByTestId('recall-queue-meta')).toContainText('Practice only (schedule unchanged)');
-  await expect(page.getByTestId('recall-english-prompt')).toContainText('to get straight to the point');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('recall-queue-meta')).toContainText('Custom Study');
+  await expect(dialog.getByTestId('recall-queue-meta')).toContainText('Practice only (schedule unchanged)');
+  await expect(dialog.getByTestId('recall-english-prompt')).toContainText('to get straight to the point');
 
-  await page.getByRole('button', {name: 'Reveal Answer'}).click();
-  await page.getByRole('button', {name: /Good/}).click();
+  await dialog.getByTestId('recall-show-answer').click();
+  await dialog.getByTestId('recall-rate-good').click();
 
-  await expect(page.getByTestId('vocab-custom-complete')).toBeVisible();
-  await expect(page.getByTestId('vocab-custom-complete')).toContainText('FSRS due dates were left unchanged');
+  await expect(dialog.getByTestId('vocab-custom-complete')).toBeVisible();
+  await expect(dialog.getByTestId('vocab-custom-complete')).toContainText('FSRS due dates were left unchanged');
 
   // Verify FSRS due dates and review counts were completely untouched by schedule-safe Custom Study.
   const afterDueDates = await page.evaluate(() =>

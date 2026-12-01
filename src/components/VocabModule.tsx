@@ -25,9 +25,9 @@ import {createId} from '../utils/ids';
 import {AddVocabForm} from './vault/AddVocabForm';
 import {CustomStudyModal, type CustomStudyLaunchRequest} from './vault/CustomStudyModal';
 import {type GlossarySubView, MilitaryGlossaryList} from './vault/MilitaryGlossaryList';
-import {RecallCard} from './vault/RecallCard';
 import {VaultItemList} from './vault/VaultItemList';
 import {VocabCaughtUpCard} from './vault/VocabCaughtUpCard';
+import {VocabStudyDialog} from './vault/VocabStudyDialog';
 
 interface VocabModuleProps {
   config: MissionConfig;
@@ -58,7 +58,8 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
   onReviewVocabFsrs,
   onLogHistory,
 }) => {
-  const [requestedMode, setMode] = useState<VocabMode>(() => initialMode);
+  const [requestedMode, setMode] = useState<VocabMode>(() => (initialMode === 'recall' ? 'due' : initialMode));
+  const [studyOpen, setStudyOpen] = useState<boolean>(() => initialMode === 'recall');
   const [requestedCategoryFilter, setCategoryFilter] = useState<VocabCategoryFilter>('all');
   // Military Dict and the Operational/Military Terms filter exist only with Work focus on. If it is switched off
   // while one of them is selected, the normal list is shown instead.
@@ -171,6 +172,12 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
     setCustomPickerOpen(true);
   };
 
+  const handleOpenDueStudy = () => {
+    setCustomSession(null);
+    setCardSeq((n) => n + 1);
+    setStudyOpen(true);
+  };
+
   const handleLaunchCustomStudy = (request: CustomStudyLaunchRequest) => {
     setCustomSession({
       queueIds: request.cardIds,
@@ -183,13 +190,14 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
     setRepoSelecting(false);
     setRepoSelectedIds([]);
     setCardSeq((n) => n + 1);
-    setMode('recall');
+    setStudyOpen(true);
   };
 
-  const handleExitCustomStudy = () => {
+  const handleCloseStudyDialog = () => {
+    tts.stop();
+    setStudyOpen(false);
     setCustomSession(null);
     setCardSeq((n) => n + 1);
-    setMode('due');
   };
 
   const handleRepeatCustomStudy = () => {
@@ -312,7 +320,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
     handleCustomFsrsGrade(mapped);
   };
 
-  const isCustomRecallActive = mode === 'recall' && customSession !== null;
+  const activeStudyKind: 'due' | 'custom' = customSession !== null ? 'custom' : 'due';
 
   return (
     <div className="space-y-6 pb-24 md:pb-0">
@@ -331,7 +339,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div
-            className={`grid ${workFocus ? 'grid-cols-4' : 'grid-cols-3'} sm:inline-flex items-center p-1 rounded-lg bg-[#111922] border border-[#23303E] w-full sm:w-auto`}
+            className={`grid ${workFocus ? 'grid-cols-3' : 'grid-cols-2'} sm:inline-flex items-center p-1 rounded-lg bg-[#111922] border border-[#23303E] w-full sm:w-auto`}
             role="tablist"
             aria-label="Vocab mode"
           >
@@ -344,7 +352,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
                 setCustomSession(null);
                 setMode('due');
               }}
-              className={`flex items-center justify-center min-h-[44px] px-1.5 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`flex items-center justify-center min-h-[44px] px-2 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 mode === 'due' ? 'bg-[#1D2B3A] text-[#F8FAFC]' : 'text-[#94A3B8] hover:text-white'
               }`}
             >
@@ -357,7 +365,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
               data-testid="vocab-tab-all"
               aria-selected={mode === 'browse'}
               onClick={() => setMode('browse')}
-              className={`flex items-center justify-center min-h-[44px] px-1.5 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`flex items-center justify-center min-h-[44px] px-2 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 mode === 'browse' ? 'bg-[#1D2B3A] text-[#F8FAFC]' : 'text-[#94A3B8] hover:text-white'
               }`}
             >
@@ -370,7 +378,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
                 role="tab"
                 aria-selected={mode === 'glossary'}
                 onClick={() => setMode('glossary')}
-                className={`flex items-center justify-center gap-1 min-h-[44px] px-1.5 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1 min-h-[44px] px-2 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   mode === 'glossary' ? 'bg-[#1D2B3A] text-[#F8FAFC]' : 'text-[#94A3B8] hover:text-white'
                 }`}
               >
@@ -381,21 +389,17 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
                 <span className="hidden sm:inline">Offline Military Dict</span>
               </button>
             )}
-            <button
-              type="button"
-              role="tab"
-              data-testid="vocab-tab-recall"
-              aria-selected={mode === 'recall'}
-              onClick={() => setMode('recall')}
-              className={`flex items-center justify-center gap-1.5 min-h-[44px] px-1.5 sm:px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                mode === 'recall' ? 'bg-[#D99B26] text-[#0B1117] font-semibold' : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              <Brain className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-              <span className="sm:hidden">Recall</span>
-              <span className="hidden sm:inline">Active Recall</span>
-            </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="vocab-tab-recall"
+            onClick={handleOpenDueStudy}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[52px] rounded-lg bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap"
+          >
+            <Brain className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Active Recall</span>
+          </button>
 
           {languageItems.length > 0 && mode !== 'glossary' && (
             <button
@@ -489,9 +493,8 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
         </div>
       )}
 
-      {/* Filter Bar (hidden during an active Custom Study deck so controls stay focused) */}
-      {!isCustomRecallActive && (
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Filter Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {mode === 'glossary' ? (
             <div
               className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
@@ -590,7 +593,6 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
             </div>
           )}
         </div>
-      )}
 
       {/* Manual Entry Form */}
       {(mode === 'due' || mode === 'browse') && showAddForm && (
@@ -667,10 +669,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setCustomSession(null);
-                  setMode('recall');
-                }}
+                onClick={handleOpenDueStudy}
                 className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[52px] rounded-lg bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap"
               >
                 <Brain className="w-3.5 h-3.5" />
@@ -686,7 +685,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
             />
           </div>
         )
-      ) : mode === 'browse' ? (
+      ) : (
         <VaultItemList
           language={config.language}
           items={filteredItems}
@@ -697,70 +696,10 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
           selectedIds={selectedRepoSet}
           onToggleSelect={handleToggleRepoSelect}
         />
-      ) : customSession !== null ? (
-        currentCustomCard ? (
-          <RecallCard
-            key={`custom-${cardSeq}`}
-            card={currentCustomCard}
-            position={1}
-            deckSize={remainingCustomCards.length}
-            sessionKind="custom"
-            customLabel={customSession.label}
-            updateFsrs={customSession.updateFsrs}
-            onExitCustom={handleExitCustomStudy}
-            onGradeFsrs={handleCustomFsrsGrade}
-            onGrade={handleCustomLegacyGrade}
-            onSpeak={speak}
-          />
-        ) : (
-          <VocabCaughtUpCard
-            variant="custom"
-            language={config.language}
-            totalSavedCount={languageItems.length}
-            completedInSession={customSession.completedCount}
-            nextDue={nextScheduledDue}
-            customScheduleUpdated={customSession.updateFsrs}
-            onStartCustomStudy={() => openCustomPicker()}
-            onOpenRepository={() => {
-              setCustomSession(null);
-              setMode('browse');
-            }}
-            onRepeatCustom={handleRepeatCustomStudy}
-            onReturnToDue={handleExitCustomStudy}
-          />
-        )
-      ) : languageItems.length === 0 ? (
-        <div className="rounded-xl border border-[#23303E] bg-[#111922] p-10 text-center text-sm text-[#94A3B8]">
-          Save at least one {LANGUAGE_LABELS[config.language]} vocabulary item to launch Reverse Active-Recall drills.
-        </div>
-      ) : currentDueCard ? (
-        <RecallCard
-          key={`due-${cardSeq}`}
-          card={currentDueCard}
-          position={1}
-          deckSize={dueRecallQueue.length}
-          sessionKind="due"
-          onGradeFsrs={handleDueFsrsGrade}
-          onGrade={handleDueLegacyGrade}
-          onSpeak={speak}
-        />
-      ) : (
-        <VocabCaughtUpCard
-          variant="due"
-          language={config.language}
-          totalSavedCount={languageItems.length}
-          completedInSession={dueCompletedInSession}
-          nextDue={nextScheduledDue}
-          categoryFilter={categoryFilter}
-          otherCategoriesDueCount={otherCategoriesDueCount}
-          onStartCustomStudy={() => openCustomPicker()}
-          onOpenRepository={() => setMode('browse')}
-          onShowAllCategories={() => setCategoryFilter('all')}
-        />
       )}
 
       {/* Mobile Thumb-Zone Sticky Primary CTA */}
-      {mode !== 'recall' && (
+      {!studyOpen && (
         <div className="md:hidden fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-2.5 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E] flex items-center gap-2">
           {languageItems.length === 0 ? (
             <button
@@ -774,10 +713,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
           ) : dueTodayCount > 0 ? (
             <button
               type="button"
-              onClick={() => {
-                setCustomSession(null);
-                setMode('recall');
-              }}
+              onClick={handleOpenDueStudy}
               className="flex-1 inline-flex items-center justify-center gap-2 min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors"
             >
               <Brain className="w-4 h-4" />
@@ -805,6 +741,37 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
           )}
         </div>
       )}
+
+      {/* Full-Screen Focus Flashcard Study Dialog */}
+      <VocabStudyDialog
+        open={studyOpen}
+        language={config.language}
+        totalLanguageCount={languageItems.length}
+        sessionKind={activeStudyKind}
+        customLabel={customSession?.label}
+        updateFsrs={customSession ? customSession.updateFsrs : true}
+        card={activeStudyKind === 'custom' ? currentCustomCard : currentDueCard}
+        cardSeq={cardSeq}
+        remainingCount={activeStudyKind === 'custom' ? remainingCustomCards.length : dueRecallQueue.length}
+        completedInSession={activeStudyKind === 'custom' ? (customSession?.completedCount ?? 0) : dueCompletedInSession}
+        nextDue={nextScheduledDue}
+        categoryFilter={categoryFilter}
+        otherCategoriesDueCount={otherCategoriesDueCount}
+        onClose={handleCloseStudyDialog}
+        onGradeFsrs={activeStudyKind === 'custom' ? handleCustomFsrsGrade : handleDueFsrsGrade}
+        onGradeLegacy={activeStudyKind === 'custom' ? handleCustomLegacyGrade : handleDueLegacyGrade}
+        onSpeak={speak}
+        onStartCustomStudy={() => {
+          handleCloseStudyDialog();
+          openCustomPicker();
+        }}
+        onOpenRepository={() => {
+          handleCloseStudyDialog();
+          setMode('browse');
+        }}
+        onShowAllCategories={() => setCategoryFilter('all')}
+        onRepeatCustom={handleRepeatCustomStudy}
+      />
 
       {/* On-demand Custom Study Picker Modal */}
       <CustomStudyModal

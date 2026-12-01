@@ -135,3 +135,42 @@ export function advanceCustomStudyQueue(queueIds: readonly string[], rating: Voc
   }
   return rest;
 }
+
+/**
+ * Computes 0–100 session progress percentage for the focus study dialog progress bar.
+ */
+export function computeStudyProgressPct(completedCount: number, remainingCount: number): number {
+  const safeDone = Math.max(0, completedCount);
+  const safeLeft = Math.max(0, remainingCount);
+  if (safeLeft === 0) return 100;
+  const total = safeDone + safeLeft;
+  if (total === 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((safeDone / total) * 100)));
+}
+
+/**
+ * Builds a single concise, unboxed metadata line for a flashcard (e.g. "Regional Idioms · Casual Local · Rioplatense"),
+ * avoiding redundant prefixes and pill clutter.
+ */
+export function formatCardContextMeta(card: Pick<VocabItem, 'category' | 'registerTag' | 'regionTag'>): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of [card.category, card.registerTag, card.regionTag]) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(trimmed);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * Recall match percentages should only appear on the revealed card when the learner
+ * explicitly typed or spoke a recall attempt—never on a classic mental flip.
+ */
+export function shouldShowRecallMatch(submittedGuess: string, score: number | null): boolean {
+  return submittedGuess.trim().length > 0 && score !== null;
+}
+
