@@ -48,6 +48,7 @@ interface TestPrepModuleProps {
   onSaveRedo: (sessionId: string, record: OpiRedoRecord) => void;
   onLogHistory: (entry: DrillHistoryEntry) => void;
   onAppendErrorEvents?: AppendErrorEventsFn;
+  onOpenPermissions?: () => void;
 }
 
 const SubmoduleLoading: React.FC = () => (
@@ -77,6 +78,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
   onSaveRedo,
   onLogHistory,
   onAppendErrorEvents,
+  onOpenPermissions,
 }) => {
   const activeLanguageSessionCount = filterItemsByLanguage(sessions, config.language).length;
   const [isOpiCallActive, setIsOpiCallActive] = useState(false);
@@ -142,6 +144,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
           onCallActiveChange={handleCallActiveChange}
           onSaveVocab={onSaveVocab}
           onCompleteSession={onCompleteOpiSession}
+          onOpenPermissions={onOpenPermissions}
         />
       </Suspense>
     );
@@ -235,6 +238,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
         onCallActiveChange={handleCallActiveChange}
         onSaveVocab={onSaveVocab}
         onCompleteSession={onCompleteOpiSession}
+        onOpenPermissions={onOpenPermissions}
       />
 
       {/* Secondary Entries: Standalone Role-play + PREP & Interp Lab + Past Sessions */}

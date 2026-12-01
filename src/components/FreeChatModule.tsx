@@ -40,6 +40,7 @@ interface FreeChatModuleProps {
   onAppendErrorEvents?: AppendErrorEventsFn;
   onNavigateTab: (tab: ModuleTab) => void;
   onOpenTabHelp: () => void;
+  onOpenPermissions?: () => void;
 }
 
 type TalkScreenMode = 'setup' | 'chat' | 'wrap_up';
@@ -61,6 +62,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
   onAppendErrorEvents,
   onNavigateTab,
   onOpenTabHelp,
+  onOpenPermissions,
 }) => {
   const [activeThreadId, setActiveThreadId] = useState<string>(
     () => threads.find((t) => t.language === config.language)?.id ?? ''
@@ -483,6 +485,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
         onSaveVocab={onSaveVocab}
         onNavigateTab={onNavigateTab}
         onOpenTabHelp={onOpenTabHelp}
+        onOpenPermissions={onOpenPermissions}
         onBackToSetup={handleBackToSetup}
         onOpenWrapUp={handleOpenWrapUp}
       />

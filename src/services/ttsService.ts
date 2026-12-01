@@ -260,6 +260,57 @@ function getSharedAudioElement(): HTMLAudioElement | null {
 }
 
 /**
+ * iOS 17+ silences web audio when the hardware Ring/Silent switch is on unless navigator.audioSession.type
+ * is declared. Keep 'play-and-record' untouched if a live call is active; otherwise declare 'playback'.
+ */
+function ensurePlaybackAudioSession(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const session = (navigator as unknown as {audioSession?: {type: string}}).audioSession;
+    if (session && session.type !== 'play-and-record') {
+      session.type = 'playback';
+    }
+  } catch {
+    // Not supported on this browser/OS version
+  }
+}
+
+/**
+ * Synchronously primes the shared HTMLAudioElement inside a user tap so mobile Safari/iPadOS
+ * allows subsequent async AI voice playback without autoplay errors.
+ */
+export function primeNaturalAudioElement(): void {
+  ensurePlaybackAudioSession();
+  const audio = getSharedAudioElement();
+  if (!audio) return;
+  try {
+    if (!silentWavUrl) {
+      silentWavUrl = URL.createObjectURL(buildSilentWavBlob());
+    }
+    // Only prime when not already playing real speech
+    if (!audio.paused && audio.src && audio.src !== silentWavUrl) return;
+    audio.src = silentWavUrl;
+    audio.muted = true;
+    audio.volume = 0;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      void playPromise
+        .then(() => {
+          if (audio.src === silentWavUrl) {
+            audio.pause();
+            audio.currentTime = 0;
+          }
+        })
+        .catch(() => {
+          // Autoplay fallback button covers browsers that still block playback
+        });
+    }
+  } catch {
+    // Ignore unlock failures
+  }
+}
+
+/**
  * Unlocks the shared HTMLAudioElement on the user's first gesture so mobile Safari/Chrome
  * allow neural TTS clips to play right after an async OPI/Role-play turn completes.
  */
@@ -269,33 +320,7 @@ export function installNaturalAudioUnlock(): void {
   const events = ['touchend', 'click', 'keydown'] as const;
   const unlock = () => {
     for (const name of events) document.removeEventListener(name, unlock, true);
-    const audio = getSharedAudioElement();
-    if (!audio) return;
-    try {
-      if (!silentWavUrl) {
-        silentWavUrl = URL.createObjectURL(buildSilentWavBlob());
-      }
-      // Only prime when not already playing real speech
-      if (!audio.paused && audio.src && audio.src !== silentWavUrl) return;
-      audio.src = silentWavUrl;
-      audio.muted = true;
-      audio.volume = 0;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        void playPromise
-          .then(() => {
-            if (audio.src === silentWavUrl) {
-              audio.pause();
-              audio.currentTime = 0;
-            }
-          })
-          .catch(() => {
-            // Autoplay fallback button covers browsers that still block playback
-          });
-      }
-    } catch {
-      // Ignore unlock failures
-    }
+    primeNaturalAudioElement();
   };
   for (const name of events) document.addEventListener(name, unlock, {capture: true});
 }
@@ -371,6 +396,7 @@ export function playNaturalAudioBlob(
     settle(callbacks.onBlocked);
   };
 
+  ensurePlaybackAudioSession();
   audio.src = blobUrl;
   audio.muted = false;
   audio.volume = 1;

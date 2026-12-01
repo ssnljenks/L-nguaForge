@@ -7,6 +7,7 @@ import {
   HelpCircle,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   Volume2,
@@ -69,6 +70,7 @@ interface SettingsModalProps {
   onToggleInAppReminder?: () => void;
   onToggleBrowserNotifications?: () => void;
   onClearReminderSnooze?: () => void;
+  onOpenPermissions?: () => void;
   onOpenWalkthrough: () => void;
   onResetTabIntros: () => void;
   /** True while sample words or sessions are loaded (Settings › Load sample data). */
@@ -96,6 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleInAppReminder,
   onToggleBrowserNotifications,
   onClearReminderSnooze,
+  onOpenPermissions,
   onOpenWalkthrough,
   onResetTabIntros,
   hasSampleData = false,
@@ -210,6 +213,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Device & iPhone / iPad Permissions */}
+      {onOpenPermissions && (
+        <div
+          data-testid="settings-device-permissions"
+          className="rounded-xl border border-[#23303E] bg-[#0B1117] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <ShieldCheck className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-semibold text-[#F8FAFC]">iPhone, iPad &amp; Device Permissions</p>
+              <p className="text-xs text-[#94A3B8] leading-relaxed">
+                Allow &amp; test Microphone, unlock iOS speaker audio, protect offline storage, and view Safari / iOS
+                Settings fixes.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="settings-open-permissions-btn"
+            onClick={onOpenPermissions}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg border border-[#7DD3FC]/45 bg-[#7DD3FC]/12 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/20 transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>Permissions &amp; Mic Setup</span>
+          </button>
+        </div>
+      )}
 
       {/* Language, Dialect, Domain */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

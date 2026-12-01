@@ -109,8 +109,8 @@ export function describeMicError(
     case 'SecurityError':
       return env.platform === 'ios'
         ? env.standalone
-          ? 'Microphone access is blocked. Open Settings › Safari › Microphone (or remove and re-add the home-screen app) and allow it. You can type your answers meanwhile.'
-          : 'Microphone access is blocked. Tap “aA” in the address bar › Website Settings › Microphone › Allow, then try again. You can type your answers meanwhile.'
+          ? 'Microphone access is blocked. Open Settings › Apps › Safari › Microphone (or Settings › Safari › Microphone on iOS 17), allow it, or re-add the home-screen app. You can type your answers meanwhile.'
+          : 'Microphone access is blocked. Tap “aA” / Page Menu in the address bar › Website Settings › Microphone › Allow, then try again. You can type your answers meanwhile.'
         : env.platform === 'android'
           ? 'Microphone access is blocked. Tap the lock icon in the address bar › Permissions › Microphone › Allow, then try again. You can type your answers meanwhile.'
           : 'Microphone access is blocked. Allow the microphone for this site in your browser settings, then try again. You can type your answers meanwhile.';

@@ -2,11 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {IncomingMessage} from 'http';
 import {loadConfig, parseHostList} from './config.ts';
-import {getClientIp, isAllowedWebSocketOrigin} from './security.ts';
+import {APP_PERMISSIONS_POLICY, createSecurityHeaders, getClientIp, isAllowedWebSocketOrigin} from './security.ts';
 
 function fakeRequest(headers: Record<string, string>, remoteAddress = '10.0.0.1'): IncomingMessage {
   return {headers, socket: {remoteAddress}} as unknown as IncomingMessage;
 }
+
+test('createSecurityHeaders sets Permissions-Policy allowing microphone, autoplay, and wake lock for self', () => {
+  const middleware = createSecurityHeaders({isProduction: false, frameAncestors: ["'self'"]});
+  const setHeaders = new Map<string, string>();
+  const fakeReq = fakeRequest({});
+  const fakeRes = {
+    setHeader(name: string, value: string) {
+      setHeaders.set(name.toLowerCase(), String(value));
+    },
+    removeHeader() {},
+  };
+  let nextCalled = false;
+  middleware(fakeReq as never, fakeRes as never, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+  assert.equal(setHeaders.get('permissions-policy'), APP_PERMISSIONS_POLICY);
+  assert.match(APP_PERMISSIONS_POLICY, /microphone=\(self\)/);
+  assert.match(APP_PERMISSIONS_POLICY, /autoplay=\(self\)/);
+  assert.match(APP_PERMISSIONS_POLICY, /screen-wake-lock=\(self\)/);
+});
 
 test('getClientIp ignores X-Forwarded-For unless proxies are trusted', () => {
   const req = fakeRequest({'x-forwarded-for': '6.6.6.6, 203.0.113.9'});

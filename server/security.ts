@@ -5,8 +5,11 @@ import {rateLimit} from 'express-rate-limit';
 import helmet from 'helmet';
 import {log} from './logger.ts';
 
+export const APP_PERMISSIONS_POLICY =
+  'microphone=(self), autoplay=(self), screen-wake-lock=(self), clipboard-write=(self), camera=(), geolocation=()';
+
 export function createSecurityHeaders(options: {isProduction: boolean; frameAncestors: string[]}): RequestHandler {
-  return helmet({
+  const helmetMiddleware = helmet({
     // Vite's dev server injects inline scripts, so the CSP is enforced in production builds only.
     contentSecurityPolicy: options.isProduction
       ? {
@@ -33,6 +36,11 @@ export function createSecurityHeaders(options: {isProduction: boolean; frameAnce
     frameguard: false,
     crossOriginEmbedderPolicy: false,
   });
+
+  return (req, res, next) => {
+    res.setHeader('Permissions-Policy', APP_PERMISSIONS_POLICY);
+    helmetMiddleware(req, res, next);
+  };
 }
 
 /** Per-IP limit for Gemini-backed endpoints, protecting the API key's quota. */

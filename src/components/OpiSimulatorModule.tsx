@@ -45,6 +45,7 @@ interface OpiSimulatorModuleProps {
   onCallActiveChange?: (active: boolean) => void;
   onSaveVocab: SaveVocabFn;
   onCompleteSession: (session: OpiSession) => void;
+  onOpenPermissions?: () => void;
 }
 
 export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
@@ -56,6 +57,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   onCallActiveChange,
   onSaveVocab,
   onCompleteSession,
+  onOpenPermissions,
 }) => {
   const dialectInfo = getDialectInfo(config.language, config.dialect);
 
@@ -723,6 +725,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         sttSupported={stt.supported}
         sttUnavailable={stt.failed}
         sttError={stt.error ?? callAudio.micError}
+        onOpenPermissions={onOpenPermissions}
         ttsUnsupported={!tts.supported}
         ttsBlocked={tts.blocked}
         onPlayBlocked={tts.playBlocked}

@@ -30,6 +30,7 @@ interface RoleplayModuleProps {
   onCallActiveChange?: (active: boolean) => void;
   onSaveVocab: SaveVocabFn;
   onCompleteSession: (session: OpiSession) => void;
+  onOpenPermissions?: () => void;
 }
 
 export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
@@ -42,6 +43,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
   onCallActiveChange,
   onSaveVocab,
   onCompleteSession,
+  onOpenPermissions,
 }) => {
   const dialectInfo = getDialectInfo(config.language, config.dialect);
 
@@ -518,6 +520,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         sttSupported={stt.supported}
         sttUnavailable={stt.failed}
         sttError={stt.error ?? callAudio.micError}
+        onOpenPermissions={onOpenPermissions}
         ttsUnsupported={!tts.supported}
         ttsBlocked={tts.blocked}
         onPlayBlocked={tts.playBlocked}

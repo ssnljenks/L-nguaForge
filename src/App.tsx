@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Mic,
   Settings,
+  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import type {
@@ -110,6 +111,9 @@ const VocabModule = lazy(() => import('./components/VocabModule').then((m) => ({
 const MissionSheet = lazy(() => import('./components/MissionSheet').then((m) => ({default: m.MissionSheet})));
 const DataSafetyModal = lazy(() => import('./components/DataSafetyModal').then((m) => ({default: m.DataSafetyModal})));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({default: m.SettingsModal})));
+const PermissionsModal = lazy(() =>
+  import('./components/PermissionsModal').then((m) => ({default: m.PermissionsModal}))
+);
 const WalkthroughModal = lazy(() =>
   import('./components/WalkthroughModal').then((m) => ({default: m.WalkthroughModal}))
 );
@@ -144,6 +148,8 @@ export default function App() {
   const [opiCallActive, setOpiCallActive] = useState(false);
   const [missionSheetOpen, setMissionSheetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
 
   const isAutostart =
@@ -165,6 +171,8 @@ export default function App() {
   const showFirstVisitInstallPrompt =
     !missionSheetOpen &&
     !settingsOpen &&
+    !permissionsOpen &&
+    !installGuideOpen &&
     !walkthroughOpen &&
     !opiCallActive &&
     shouldShowFirstVisitInstallPrompt({
@@ -715,6 +723,8 @@ export default function App() {
     !showDataSafetyModal &&
     !tabIntroOpen &&
     !settingsOpen &&
+    !permissionsOpen &&
+    !installGuideOpen &&
     !missionSheetOpen &&
     !walkthroughOpen;
 
@@ -764,6 +774,15 @@ export default function App() {
 
         <div className="p-4 border-t border-[#23303E] space-y-2.5">
           <PWAInstallButton />
+          <button
+            type="button"
+            data-testid="sidebar-permissions-btn"
+            onClick={() => setPermissionsOpen(true)}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-sm font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap"
+          >
+            <ShieldCheck className="w-4 h-4 text-[#7DD3FC]" />
+            <span>Device Permissions</span>
+          </button>
           <button
             type="button"
             onClick={() => setWalkthroughOpen(true)}
@@ -846,12 +865,24 @@ export default function App() {
               <ChevronDown className="w-4 h-4 text-[#94A3B8] shrink-0" />
             </button>
 
-            <div className="hidden lg:flex items-center gap-2 text-xs text-[#7D8FA3] shrink-0">
-              <span>ILR 2 → 2+/3 Practice</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {activeLanguageSessionCount} {activeLanguageSessionCount === 1 ? 'session' : 'sessions'}
-              </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="hidden lg:flex items-center gap-2 text-xs text-[#7D8FA3] shrink-0">
+                <span>ILR 2 → 2+/3 Practice</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {activeLanguageSessionCount} {activeLanguageSessionCount === 1 ? 'session' : 'sessions'}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="open-permissions-btn"
+                onClick={() => setPermissionsOpen(true)}
+                aria-label="Open device and iPhone permissions"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#7DD3FC]/60 transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" aria-hidden="true" />
+                <span>Permissions</span>
+              </button>
             </div>
           </div>
         </div>
@@ -965,6 +996,7 @@ export default function App() {
                     onAppendErrorEvents={handleAppendErrorEvents}
                     onNavigateTab={navigateToTab}
                     onOpenTabHelp={() => setTabIntroOpen('talk')}
+                    onOpenPermissions={() => setPermissionsOpen(true)}
                   />
                 )}
 
@@ -989,6 +1021,7 @@ export default function App() {
                     onSaveRedo={handleSaveRedo}
                     onLogHistory={handleLogHistory}
                     onAppendErrorEvents={handleAppendErrorEvents}
+                    onOpenPermissions={() => setPermissionsOpen(true)}
                   />
                 )}
 
@@ -1057,13 +1090,32 @@ export default function App() {
           <MissionSheet open onClose={() => setMissionSheetOpen(false)} config={config} onUpdateConfig={updateConfig} />
         )}
         {showDataSafetyModal && <DataSafetyModal open onAcknowledge={handleAcknowledgeDataSafety} />}
-        {showFirstVisitInstallPrompt && (
+        {(showFirstVisitInstallPrompt || installGuideOpen) && (
           <PWAInstallDialog
             open
             installMode={pwa.installMode}
-            isFirstVisit
+            isFirstVisit={showFirstVisitInstallPrompt && !installGuideOpen}
             onInstall={pwa.install}
-            onClose={() => setPwaPromptDismissed(true)}
+            onOpenPermissions={() => {
+              if (showFirstVisitInstallPrompt) setPwaPromptDismissed(true);
+              setInstallGuideOpen(false);
+              setPermissionsOpen(true);
+            }}
+            onClose={() => {
+              if (showFirstVisitInstallPrompt) setPwaPromptDismissed(true);
+              setInstallGuideOpen(false);
+            }}
+          />
+        )}
+        {permissionsOpen && (
+          <PermissionsModal
+            open
+            onClose={() => {
+              setPermissionsOpen(false);
+              setBrowserPermission(getBrowserNotificationPermission());
+            }}
+            onPermissionsUpdated={() => setBrowserPermission(getBrowserNotificationPermission())}
+            onOpenInstallGuide={() => setInstallGuideOpen(true)}
           />
         )}
         {settingsOpen && (
@@ -1089,6 +1141,10 @@ export default function App() {
             onToggleInAppReminder={handleToggleInAppReminder}
             onToggleBrowserNotifications={() => void handleToggleBrowserNotifications()}
             onClearReminderSnooze={handleClearReminderSnooze}
+            onOpenPermissions={() => {
+              setSettingsOpen(false);
+              setPermissionsOpen(true);
+            }}
             onOpenWalkthrough={() => setWalkthroughOpen(true)}
             onResetTabIntros={handleResetTabIntros}
             hasSampleData={hasSampleData({vocabItems, sessions})}

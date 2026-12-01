@@ -36,6 +36,7 @@ interface OpiCallScreenProps {
   /** Voice input failed in a way retrying won't fix (permission, service off): typing moves to the front. */
   sttUnavailable?: boolean;
   sttError: string | null;
+  onOpenPermissions?: () => void;
   /** The browser has no speech synthesis, so the examiner's line is shown as text instead of spoken. */
   ttsUnsupported?: boolean;
   /** The browser refused to speak the last line (autoplay rules); offer a tap to hear it. */
@@ -75,6 +76,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   sttSupported,
   sttUnavailable = false,
   sttError,
+  onOpenPermissions,
   ttsUnsupported = false,
   ttsBlocked = false,
   onPlayBlocked,
@@ -374,7 +376,20 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
               </form>
             )}
 
-            {sttError && <p className="mt-2 text-xs text-amber-300 max-w-md">{sttError}</p>}
+            {sttError && (
+              <div className="mt-2 max-w-md space-y-2">
+                <p className="text-xs text-amber-300">{sttError}</p>
+                {onOpenPermissions && (
+                  <button
+                    type="button"
+                    onClick={onOpenPermissions}
+                    className="inline-flex items-center justify-center min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#7DD3FC] hover:text-white hover:border-[#7DD3FC]/60 transition-colors"
+                  >
+                    Check iPhone &amp; Mic Permissions
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Practice-Only Live Interactive Transcript (Strictly omitted in Exam mode) */}

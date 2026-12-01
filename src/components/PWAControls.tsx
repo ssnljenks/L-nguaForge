@@ -9,6 +9,7 @@ interface PWAInstallDialogProps {
   installMode: PwaInstallMode;
   isFirstVisit?: boolean;
   onInstall: () => Promise<boolean>;
+  onOpenPermissions?: () => void;
   onClose: () => void;
 }
 
@@ -23,6 +24,7 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
   installMode,
   isFirstVisit = false,
   onInstall,
+  onOpenPermissions,
   onClose,
 }) => {
   const [installing, setInstalling] = useState(false);
@@ -155,6 +157,10 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
                 <strong>Safari</strong> first.
               </p>
             )}
+            <p className="text-xs text-[#94A3B8] leading-relaxed">
+              After installing, tap <strong className="text-[#E6EDF3]">Permissions</strong> inside the app to allow
+              Microphone, AI voice audio, and review notifications in one tap.
+            </p>
           </div>
         ) : (
           <ol className="space-y-3 rounded-xl border border-[#23303E] bg-[#0B1117] p-4 text-xs sm:text-sm text-[#E2E8F0]">
@@ -210,14 +216,25 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            data-testid="pwa-install-dismiss-btn"
-            onClick={onClose}
-            className="w-full min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors"
-          >
-            Got it
-          </button>
+          <>
+            <button
+              type="button"
+              data-testid="pwa-install-dismiss-btn"
+              onClick={onClose}
+              className="flex-1 min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors"
+            >
+              Got it
+            </button>
+            {onOpenPermissions && (
+              <button
+                type="button"
+                onClick={onOpenPermissions}
+                className="min-h-[44px] px-4 rounded-xl border border-[#23303E] bg-[#111922] text-xs font-medium text-[#7DD3FC] hover:text-white hover:border-[#7DD3FC]/50 transition-colors whitespace-nowrap"
+              >
+                Device Permissions
+              </button>
+            )}
+          </>
         )}
       </div>
     </Dialog>

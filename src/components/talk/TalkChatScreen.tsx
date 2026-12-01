@@ -64,6 +64,7 @@ interface TalkChatScreenProps {
   onSaveVocab: SaveVocabFn;
   onNavigateTab: (tab: ModuleTab) => void;
   onOpenTabHelp: () => void;
+  onOpenPermissions?: () => void;
   onBackToSetup: () => void;
   onOpenWrapUp: () => void;
 }
@@ -89,6 +90,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   onSaveVocab,
   onNavigateTab,
   onOpenTabHelp,
+  onOpenPermissions,
   onBackToSetup,
   onOpenWrapUp,
 }) => {
@@ -381,8 +383,20 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       )}
 
       {activeError && (
-        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200">
-          {activeError}
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span className="flex-1 min-w-0">{activeError}</span>
+          {live.error && onOpenPermissions && (
+            <button
+              type="button"
+              onClick={onOpenPermissions}
+              className="min-h-[44px] px-3 rounded-lg border border-red-400/45 bg-[#0B1117] text-xs font-semibold text-[#F8FAFC] hover:border-[#7DD3FC] transition-colors whitespace-nowrap shrink-0"
+            >
+              Check iPhone &amp; Mic Permissions
+            </button>
+          )}
         </div>
       )}
 
