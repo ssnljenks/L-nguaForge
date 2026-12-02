@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {capWordsPreservingParagraphs, decodeHtmlEntities, htmlToParagraphText, htmlToText, parseFeedXml} from './feedParser.ts';
+import {
+  capWordsPreservingParagraphs,
+  decodeHtmlEntities,
+  htmlToParagraphText,
+  htmlToText,
+  parseFeedXml,
+} from './feedParser.ts';
 
 const rss = (items: string) =>
   `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Feed</title>${items}</channel></rss>`;

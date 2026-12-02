@@ -212,9 +212,7 @@ export const CustomStudyModal: React.FC<CustomStudyModalProps> = ({
                         <span className="flex items-center gap-2.5 min-w-0">
                           <span
                             className={`w-5 h-5 rounded flex items-center justify-center border shrink-0 ${
-                              checked
-                                ? 'bg-[#D99B26] border-[#D99B26] text-[#0B1117]'
-                                : 'border-[#35495E] bg-[#0B1117]'
+                              checked ? 'bg-[#D99B26] border-[#D99B26] text-[#0B1117]' : 'border-[#35495E] bg-[#0B1117]'
                             }`}
                           >
                             {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
@@ -307,9 +305,7 @@ export const CustomStudyModal: React.FC<CustomStudyModalProps> = ({
                       >
                         <span
                           className={`w-5 h-5 rounded flex items-center justify-center border shrink-0 ${
-                            checked
-                              ? 'bg-[#D99B26] border-[#D99B26] text-[#0B1117]'
-                              : 'border-[#35495E] bg-[#0B1117]'
+                            checked ? 'bg-[#D99B26] border-[#D99B26] text-[#0B1117]' : 'border-[#35495E] bg-[#0B1117]'
                           }`}
                         >
                           {checked && <Check className="w-3.5 h-3.5" strokeWidth={3} />}

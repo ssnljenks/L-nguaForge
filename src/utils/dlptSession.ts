@@ -330,8 +330,7 @@ export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): D
       const planned = s.rules.adaptive
         ? Math.min(Math.max(0, s.planned - 1), lineup.length + unusedCount({...s, lineup, droppedIds}))
         : lineup.length;
-      const adjustedIndex =
-        at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
+      const adjustedIndex = at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
       const next: DlptSessionState = {
         ...s,
         lineup,

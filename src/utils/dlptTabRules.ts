@@ -113,7 +113,9 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
           ? 'Each passage plays twice, with a short tone before the second play. No replays after that. You can answer while it plays; Next appears when it ends.'
           : 'Written passages up to ~500 words. Read at your own pace (no dictionaries); full test is at least 35 questions in 3 hours.',
         ...(listening
-          ? ['Spoken passages up to ~2.5 min (no transcripts or dictionaries); full test is at least 30 questions in 3 hours.']
+          ? [
+              'Spoken passages up to ~2.5 min (no transcripts or dictionaries); full test is at least 30 questions in 3 hours.',
+            ]
           : []),
         `Up to ${maxQuestionsPerPassage} questions per passage. Your score is the number correct, so answer everything.`,
       ],
@@ -143,7 +145,9 @@ export function getDlptTabRules(language: TargetLanguage, skill: DlptSkill, mode
         ? 'Each passage plays twice, with a short tone before the second play. You can answer while it plays; Next appears when it ends. You can go back only from the review screen at the end, and the audio does not play again.'
         : 'Use Back and Next to move between passages. Written passages up to ~400 words; full test is about 60 questions across ~36 passages in 3 hours.',
       ...(listening
-        ? ['Spoken passages up to ~2 min (no transcripts); full test is about 60 questions across ~37 passages in 3 hours.']
+        ? [
+            'Spoken passages up to ~2 min (no transcripts); full test is about 60 questions across ~37 passages in 3 hours.',
+          ]
         : []),
       'At the end, a review screen lets you jump to any passage, answer blanks and change answers before you submit.',
       `Up to ${maxQuestionsPerPassage} questions per passage. There is no penalty for guessing, so answer every question.`,

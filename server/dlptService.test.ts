@@ -207,17 +207,24 @@ test('routes: pool returns metadata only; passage validates input and returns te
     item({
       id: 'short-for-2',
       rawContent: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
-      studyExcerpt: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
+      studyExcerpt:
+        'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
     }),
   ]);
   const poolL1 = (await (await fetch(`${base}/dlpt/pool?language=es&level=1&skill=reading&count=3`)).json()) as {
     items: {id: string}[];
   };
-  assert.ok(poolL1.items.some((i) => i.id === 'short-for-2'), '19 words is usable at level 1');
+  assert.ok(
+    poolL1.items.some((i) => i.id === 'short-for-2'),
+    '19 words is usable at level 1'
+  );
   const poolL2 = (await (await fetch(`${base}/dlpt/pool?language=es&level=2&skill=reading&count=3`)).json()) as {
     items: {id: string}[];
   };
-  assert.ok(!poolL2.items.some((i) => i.id === 'short-for-2'), '19 words is filtered out before building a level 2 set');
+  assert.ok(
+    !poolL2.items.some((i) => i.id === 'short-for-2'),
+    '19 words is filtered out before building a level 2 set'
+  );
   assert.ok(poolL2.items.some((i) => i.id === 'long-for-2'));
 });
 
@@ -234,8 +241,10 @@ test('preparePool filters by level, pre-checks fetchable articles in parallel, a
     item({id: 'ready-1', publishedAt: '2026-11-30T10:00:00.000Z'}),
     item({
       id: 'too-short-no-fetch',
-      rawContent: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
-      studyExcerpt: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+      rawContent:
+        'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+      studyExcerpt:
+        'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
     }),
     item({
       id: 'good-article',
@@ -284,7 +293,11 @@ test('bad questions are discarded and regenerated once when quality checks drop 
             sourceQuote: quote,
             choices: [
               {text: 'An expansion of public libraries', justification: 'Stated in the opening.', trapType: 'none'},
-              {text: 'A closure of public libraries', justification: 'Opposite of the passage.', trapType: 'wrong_detail'},
+              {
+                text: 'A closure of public libraries',
+                justification: 'Opposite of the passage.',
+                trapType: 'wrong_detail',
+              },
               {text: 'A new metro line in town', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
               {text: 'A rise in municipal taxes', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
             ],
@@ -317,9 +330,21 @@ test('bad questions are discarded and regenerated once when quality checks drop 
           sourceQuote: quote,
           choices: [
             {text: 'In neighborhoods across the city', justification: 'Directly stated in text.', trapType: 'none'},
-            {text: 'Only in rural farming villages', justification: 'Contradicts city neighborhoods.', trapType: 'wrong_detail'},
-            {text: 'Inside university laboratories', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
-            {text: 'In neighboring foreign capitals', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
+            {
+              text: 'Only in rural farming villages',
+              justification: 'Contradicts city neighborhoods.',
+              trapType: 'wrong_detail',
+            },
+            {
+              text: 'Inside university laboratories',
+              justification: 'Not mentioned at all.',
+              trapType: 'not_in_passage',
+            },
+            {
+              text: 'In neighboring foreign capitals',
+              justification: 'Not mentioned at all.',
+              trapType: 'not_in_passage',
+            },
           ],
           targetVocabulary: [{term: 'barrios', english: 'neighborhoods'}],
         },

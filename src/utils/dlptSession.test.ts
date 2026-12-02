@@ -93,9 +93,11 @@ test('questions per passage grow with level, cap Level 3 at 3, and scale with pa
   assert.equal(questionsForPassage('3', 'reading', 'es', onePara), 2);
 
   // Multi-paragraph Level 3 reading passages get at most 3 questions (never 4).
-  const threeParas = ['uno '.repeat(80).trim() + '.', 'dos '.repeat(80).trim() + '.', 'tres '.repeat(80).trim() + '.'].join(
-    '\n\n'
-  );
+  const threeParas = [
+    'uno '.repeat(80).trim() + '.',
+    'dos '.repeat(80).trim() + '.',
+    'tres '.repeat(80).trim() + '.',
+  ].join('\n\n');
   assert.equal(questionsForPassage('3', 'reading', 'es', threeParas), 3);
   assert.equal(questionsForPassage('3', 'reading', 'pt', threeParas), 3);
   assert.equal(questionsForPassage('1', 'reading', 'es', 'Aviso corto del mercado municipal hoy.'), 1);

@@ -1082,8 +1082,7 @@ GRADING RULES (STRICT FIDELITY):
       fetchedCount += items.length;
       // Full-article feeds (e.g., Global Voices, Agência Brasil) supply multi-paragraph Level 2+/3 passages,
       // so ingest up to 12 items from them while keeping short-teaser feeds capped at 6 and audio at 3.
-      const hasFullArticles =
-        source.mediaType === 'text' && items.some((it) => countWords(it.description) >= 150);
+      const hasFullArticles = source.mediaType === 'text' && items.some((it) => countWords(it.description) >= 150);
       const maxPerFeed = source.mediaType === 'audio' ? 3 : hasFullArticles ? 12 : 6;
       for (const rawItem of items.slice(0, maxPerFeed)) {
         const hashId = `${source.language}-${source.mediaType}-${this.hashUrl(rawItem.link).slice(0, 16)}`;
