@@ -1,9 +1,15 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Check, ChevronDown, Keyboard, Loader2, MessageSquare, Mic, MicOff, Volume2} from 'lucide-react';
+import {Check, ChevronDown, Keyboard, Loader2, MessageSquare, Mic, MicOff, RotateCw, Volume2} from 'lucide-react';
 import type {VocabFsrsRating, VocabItem} from '../../types';
 import {getDialectInfo, LANGUAGE_LABELS, scorePhraseRecallMatch} from '../../utils/ilrLogic';
 import {getFsrsIntervalPreviews} from '../../utils/vocabFsrs';
-import {formatCardContextMeta, shouldShowRecallMatch} from '../../utils/vocabQueue';
+import {
+  formatCardContextMeta,
+  nextCardFlipState,
+  shouldFlipOnCardClick,
+  shouldShowRecallMatch,
+  type CardFlipState,
+} from '../../utils/vocabQueue';
 import {evaluateRecallSentence} from '../../services/api';
 import {useSpeechRecognition} from '../../hooks/useSpeech';
 
@@ -28,11 +34,15 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') {
     return true;
   }
+  if (target.getAttribute('role') === 'button') {
+    return true;
+  }
   return target.isContentEditable;
 }
 
 /**
- * Focused, scroll-free Anki-style flashcard with a pinned bottom thumb-zone action/rating dock.
+ * Focused, scroll-free 3D-flipping Anki-style flashcard with a pinned bottom thumb-zone dock.
+ * - Tap anywhere on the card (or tap Show Answer / press Space) to rotate smoothly between front and back.
  * - Front defaults to classic mental recall with an optional collapsed "Type or speak answer" drawer.
  * - Back shows only the essentials (English reference, gold target term + inline audio, example sentence)
  *   and tucks optional AI sentence coaching behind a collapsed "Practice in a sentence" toggle.
@@ -46,7 +56,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
   onGrade,
   onSpeak,
 }) => {
-  const [revealed, setRevealed] = useState(false);
+  const [flipState, setFlipState] = useState<CardFlipState>({isFlipped: false, hasRevealedOnce: false});
   const [showTypeRecall, setShowTypeRecall] = useState(false);
   const [recallGuess, setRecallGuess] = useState('');
   const [submittedGuess, setSubmittedGuess] = useState('');
@@ -66,13 +76,14 @@ export const RecallCard: React.FC<RecallCardProps> = ({
   const recallInputRef = useRef<HTMLInputElement | null>(null);
   const sentenceInputRef = useRef<HTMLInputElement | null>(null);
 
+  const {isFlipped, hasRevealedOnce} = flipState;
   const spokenTerm = stripNotes(card.term);
   const bcp47 = getDialectInfo(card.language, card.dialect).bcp47;
   const fsrsPreviews = useMemo(() => getFsrsIntervalPreviews(card), [card]);
   const contextMeta = useMemo(() => formatCardContextMeta(card), [card]);
   const isPracticeOnly = sessionKind === 'custom' && !updateFsrs;
 
-  const activeGuess = (recallGuess || (!revealed ? stt.finalTranscript : '')).trim();
+  const activeGuess = (recallGuess || (!isFlipped ? stt.finalTranscript : '')).trim();
   const showMatchScore = shouldShowRecallMatch(submittedGuess, recallMatchScore);
 
   const handleFsrsRate = (rating: VocabFsrsRating) => {
@@ -84,29 +95,52 @@ export const RecallCard: React.FC<RecallCardProps> = ({
     onGrade(rating === 'again' ? 'new' : rating === 'easy' ? 'mastered' : 'practicing');
   };
 
-  const handleRevealCard = () => {
-    const guess = (recallGuess || stt.finalTranscript).trim();
-    stt.stopListening();
-    if (guess) {
-      setSubmittedGuess(guess);
-      setRecallMatchScore(scorePhraseRecallMatch(spokenTerm, guess));
-    } else {
-      setSubmittedGuess('');
-      setRecallMatchScore(null);
+  const applyFlip = (action: 'toggle' | 'reveal') => {
+    const next = nextCardFlipState(flipState, action);
+    if (!isFlipped && next.isFlipped) {
+      const guess = (recallGuess || stt.finalTranscript).trim();
+      stt.stopListening();
+      if (guess) {
+        setSubmittedGuess(guess);
+        setRecallMatchScore(scorePhraseRecallMatch(spokenTerm, guess));
+      } else if (!hasRevealedOnce) {
+        setSubmittedGuess('');
+        setRecallMatchScore(null);
+      }
+    } else if (isFlipped && !next.isFlipped) {
+      stt.stopListening();
     }
-    setRevealed(true);
+    setFlipState(next);
   };
 
   const handleCheckRecallSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    handleRevealCard();
+    applyFlip('reveal');
+  };
+
+  const handleCardSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const blockedByInteractive =
+      e.target instanceof Element &&
+      Boolean(e.target.closest('button, input, textarea, select, a, label, form, [data-no-flip="true"]'));
+    const hasTextSelection = Boolean(typeof window !== 'undefined' && window.getSelection?.()?.toString().trim());
+    if (!shouldFlipOnCardClick({blockedByInteractive, hasTextSelection})) return;
+    applyFlip('toggle');
+  };
+
+  const handleCardSurfaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      applyFlip('toggle');
+    }
   };
 
   const handleVoiceInput = () => {
     if (stt.isListening) {
       stt.stopListening();
       if (stt.finalTranscript) {
-        if (!revealed) setRecallGuess(stt.finalTranscript);
+        if (!isFlipped) setRecallGuess(stt.finalTranscript);
         else setUsageSentence(stt.finalTranscript);
       }
       return;
@@ -116,7 +150,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
       lang: bcp47,
       continuous: false,
       onFinalSegment: (seg) => {
-        if (!revealed) setRecallGuess((prev) => (prev ? `${prev} ${seg}` : seg));
+        if (!isFlipped) setRecallGuess((prev) => (prev ? `${prev} ${seg}` : seg));
         else setUsageSentence((prev) => (prev ? `${prev} ${seg}` : seg));
       },
     });
@@ -143,25 +177,30 @@ export const RecallCard: React.FC<RecallCardProps> = ({
     }
   };
 
-  // Keyboard shortcuts for fast desktop reviews: Space/Enter flips, 1–4 rates.
-  const latestHandlersRef = useRef({revealed, handleRevealCard, handleFsrsRate});
+  // Keyboard shortcuts for fast desktop reviews: Space flips back/forth, Enter flips front, 1–4 rates once revealed.
+  const latestHandlersRef = useRef({isFlipped, hasRevealedOnce, applyFlip, handleFsrsRate});
   useEffect(() => {
-    latestHandlersRef.current = {revealed, handleRevealCard, handleFsrsRate};
+    latestHandlersRef.current = {isFlipped, hasRevealedOnce, applyFlip, handleFsrsRate};
   });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isInteractiveTarget(e.target)) return;
-      const {revealed: isRevealed, handleRevealCard: reveal, handleFsrsRate: rate} = latestHandlersRef.current;
+      const {
+        isFlipped: flippedNow,
+        hasRevealedOnce: revealedOnce,
+        applyFlip: flip,
+        handleFsrsRate: rate,
+      } = latestHandlersRef.current;
 
-      if (!isRevealed) {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault();
-          reveal();
-        }
+      if (e.key === ' ' || (!flippedNow && e.key === 'Enter')) {
+        e.preventDefault();
+        flip('toggle');
         return;
       }
+
+      if (!revealedOnce) return;
 
       if (e.key === '1') {
         e.preventDefault();
@@ -183,29 +222,61 @@ export const RecallCard: React.FC<RecallCardProps> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      {/* Centered Card Stage */}
+      {/* Centered 3D Flip Card Stage */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col">
-        <div
-          data-testid="recall-card-surface"
-          className="w-full max-w-xl mx-auto my-auto rounded-2xl border border-[#23303E] bg-[#111922] p-5 sm:p-8"
-        >
-          {!revealed ? (
-            /* FRONT FACE: Clean Anki prompt + optional collapsed Type/Speak drawer */
-            <div className="space-y-5">
-              {contextMeta && <p className="text-xs text-[#94A3B8]">{contextMeta}</p>}
+        <div className="w-full max-w-xl mx-auto my-auto flashcard-scene">
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={isFlipped ? 'Flashcard answer side, tap to flip to prompt' : 'Flashcard prompt side, tap to flip to answer'}
+            data-testid="recall-card-surface"
+            data-flipped={isFlipped ? 'true' : 'false'}
+            onClick={handleCardSurfaceClick}
+            onKeyDown={handleCardSurfaceKeyDown}
+            className={`grid flashcard-flipper cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D99B26]/60 rounded-2xl ${
+              isFlipped ? 'flashcard-flipped' : ''
+            }`}
+          >
+            {/* FRONT FACE */}
+            <div
+              data-testid="recall-card-front"
+              aria-hidden={isFlipped}
+              className={`col-start-1 row-start-1 flashcard-face rounded-2xl border border-[#23303E] bg-[#111922] p-5 sm:p-8 flex flex-col justify-between transition-colors hover:border-[#334659] ${
+                isFlipped ? 'pointer-events-none select-none' : ''
+              }`}
+            >
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs text-[#94A3B8] pt-2.5 min-w-0">
+                    {contextMeta || LANGUAGE_LABELS[card.language]}
+                  </p>
+                  <button
+                    type="button"
+                    tabIndex={isFlipped ? -1 : undefined}
+                    data-testid="recall-flip-front-btn"
+                    onClick={() => applyFlip('toggle')}
+                    aria-label="Flip card to show answer"
+                    className="min-h-[44px] min-w-[44px] -mr-2 -mt-1.5 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-[11px] font-medium text-[#7D8FA3] hover:text-[#F8FAFC] transition-colors shrink-0"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tap to flip</span>
+                  </button>
+                </div>
 
-              <div className="py-4 sm:py-6">
-                <h3
-                  data-testid="recall-english-prompt"
-                  className="font-display text-2xl sm:text-3xl font-semibold text-[#F8FAFC] leading-snug text-balance"
-                >
-                  {card.englishConcept}
-                </h3>
+                <div className="py-5 sm:py-7">
+                  <h3
+                    data-testid="recall-english-prompt"
+                    className="font-display text-2xl sm:text-3xl font-semibold text-[#F8FAFC] leading-snug text-balance"
+                  >
+                    {card.englishConcept}
+                  </h3>
+                </div>
               </div>
 
-              <div className="pt-3 border-t border-[#1D2835]">
+              <div data-no-flip="true" className="pt-3 border-t border-[#1D2835] cursor-default">
                 <button
                   type="button"
+                  tabIndex={isFlipped ? -1 : undefined}
                   data-testid="recall-toggle-type"
                   aria-expanded={showTypeRecall}
                   onClick={() => {
@@ -235,6 +306,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                   <form onSubmit={handleCheckRecallSubmit} className="mt-2.5 flex items-center gap-2">
                     <button
                       type="button"
+                      tabIndex={isFlipped ? -1 : undefined}
                       onClick={handleVoiceInput}
                       aria-label={stt.isListening ? 'Stop voice recall' : 'Speak target phrase from memory'}
                       className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors shrink-0 ${
@@ -251,6 +323,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                     </label>
                     <input
                       ref={recallInputRef}
+                      tabIndex={isFlipped ? -1 : undefined}
                       id="recall-attempt-input"
                       type="text"
                       value={recallGuess}
@@ -262,59 +335,80 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-            /* BACK FACE: Compact answer, inline speaker, example sentence, optional sentence practice */
-            <div className="space-y-4">
-              {/* Quiet English reference + conditional recall match (only when typed/spoken) */}
-              <div className="flex items-baseline justify-between gap-3 pb-3 border-b border-[#1D2835]">
-                <p data-testid="recall-english-prompt" className="text-sm text-[#94A3B8] leading-snug min-w-0">
-                  {card.englishConcept}
-                </p>
-                {showMatchScore && recallMatchScore !== null && (
-                  <span
-                    data-testid="recall-match-score"
-                    className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                      recallMatchScore >= 75 ? 'text-emerald-400' : 'text-amber-300'
-                    }`}
+
+            {/* BACK FACE */}
+            <div
+              data-testid="recall-card-back"
+              aria-hidden={!isFlipped}
+              className={`col-start-1 row-start-1 flashcard-face flashcard-flipped rounded-2xl border border-[#23303E] bg-[#111922] p-5 sm:p-8 flex flex-col justify-between transition-colors hover:border-[#334659] ${
+                !isFlipped ? 'pointer-events-none select-none' : ''
+              }`}
+            >
+              <div className="space-y-4">
+                {/* Quiet English reference + conditional recall match + flip-back affordance */}
+                <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#1D2835]">
+                  <div className="min-w-0 pt-2 space-y-1">
+                    <p className="text-sm text-[#94A3B8] leading-snug">{card.englishConcept}</p>
+                    {showMatchScore && recallMatchScore !== null && (
+                      <p
+                        data-testid="recall-match-score"
+                        className={`font-mono text-xs font-semibold tabular-nums ${
+                          recallMatchScore >= 75 ? 'text-emerald-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {recallMatchScore}% match
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    tabIndex={!isFlipped ? -1 : undefined}
+                    data-testid="recall-flip-back-btn"
+                    onClick={() => applyFlip('toggle')}
+                    aria-label="Flip card back to prompt"
+                    className="min-h-[44px] min-w-[44px] -mr-2 -mt-1.5 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-[11px] font-medium text-[#7D8FA3] hover:text-[#F8FAFC] transition-colors shrink-0"
                   >
-                    {recallMatchScore}% match
-                  </span>
+                    <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Flip back</span>
+                  </button>
+                </div>
+
+                {/* Focal Anchor: Target Expression + inline Listen button */}
+                <div className="flex items-start justify-between gap-3 pt-1">
+                  <div className="min-w-0 space-y-1">
+                    <p
+                      data-testid="recall-revealed-term"
+                      className="font-display text-2xl sm:text-3xl font-bold text-[#F3C669] leading-tight text-balance"
+                    >
+                      {card.term}
+                    </p>
+                    {contextMeta && <p className="text-xs text-[#7D8FA3]">{contextMeta}</p>}
+                  </div>
+
+                  <button
+                    type="button"
+                    tabIndex={!isFlipped ? -1 : undefined}
+                    onClick={() => onSpeak(spokenTerm, bcp47)}
+                    aria-label="Listen to pronunciation"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#2E4054] bg-[#16202B] text-[#F3C669] hover:bg-[#1E2C3A] transition-colors shrink-0"
+                  >
+                    <Volume2 className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Clean Example Sentence */}
+                {card.contextSentence.trim() && (
+                  <p className="text-sm sm:text-[15px] text-[#CBD5E1] italic leading-relaxed">
+                    &ldquo;{card.contextSentence}&rdquo;
+                  </p>
                 )}
               </div>
 
-              {/* Focal Anchor: Target Expression + inline Listen button */}
-              <div className="flex items-start justify-between gap-3 pt-1">
-                <div className="min-w-0 space-y-1">
-                  <p
-                    data-testid="recall-revealed-term"
-                    className="font-display text-2xl sm:text-3xl font-bold text-[#F3C669] leading-tight text-balance"
-                  >
-                    {card.term}
-                  </p>
-                  {contextMeta && <p className="text-xs text-[#7D8FA3]">{contextMeta}</p>}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onSpeak(spokenTerm, bcp47)}
-                  aria-label="Listen to pronunciation"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#2E4054] bg-[#16202B] text-[#F3C669] hover:bg-[#1E2C3A] transition-colors shrink-0"
-                >
-                  <Volume2 className="w-5 h-5" aria-hidden="true" />
-                </button>
-              </div>
-
-              {/* Clean Example Sentence */}
-              {card.contextSentence.trim() && (
-                <p className="text-sm sm:text-[15px] text-[#CBD5E1] italic leading-relaxed">
-                  &ldquo;{card.contextSentence}&rdquo;
-                </p>
-              )}
-
               {/* Optional Collapsible Sentence Practice (Coach Check) */}
-              <div className="pt-3 border-t border-[#1D2835]">
+              <div data-no-flip="true" className="mt-4 pt-3 border-t border-[#1D2835] cursor-default">
                 <button
                   type="button"
+                  tabIndex={!isFlipped ? -1 : undefined}
                   data-testid="recall-toggle-sentence"
                   aria-expanded={showSentencePractice}
                   onClick={() => {
@@ -349,6 +443,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <button
                           type="button"
+                          tabIndex={!isFlipped ? -1 : undefined}
                           onClick={handleVoiceInput}
                           aria-label={stt.isListening ? 'Stop speaking sentence' : 'Speak sentence'}
                           className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border shrink-0 transition-colors ${
@@ -361,6 +456,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                         </button>
                         <input
                           ref={sentenceInputRef}
+                          tabIndex={!isFlipped ? -1 : undefined}
                           id="recall-sentence-input"
                           type="text"
                           value={usageSentence}
@@ -371,6 +467,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                       </div>
                       <button
                         type="submit"
+                        tabIndex={!isFlipped ? -1 : undefined}
                         data-testid="recall-coach-check-btn"
                         disabled={!usageSentence.trim() || evalLoading}
                         className="w-full sm:w-auto px-4 py-2 min-h-[44px] rounded-xl border border-[#2E4054] bg-[#16202B] text-xs font-semibold text-[#F8FAFC] hover:bg-[#1E2C3A] disabled:opacity-40 whitespace-nowrap shrink-0 transition-colors"
@@ -406,7 +503,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                 )}
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -416,18 +513,18 @@ export const RecallCard: React.FC<RecallCardProps> = ({
         className="shrink-0 border-t border-[#23303E] bg-[#0B1117]/95 backdrop-blur-md px-4 sm:px-6 pt-3 pb-[max(0.875rem,var(--safe-bottom))]"
       >
         <div className="max-w-xl mx-auto">
-          {!revealed ? (
+          {!hasRevealedOnce ? (
             <>
               <button
                 type="button"
                 data-testid="recall-show-answer"
-                onClick={handleRevealCard}
+                onClick={() => applyFlip('reveal')}
                 className="w-full min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] active:scale-[0.99] transition-all"
               >
                 {activeGuess ? 'Check Recall' : 'Show Answer'}
               </button>
               <p className="hidden sm:block text-center text-[11px] text-[#7D8FA3] mt-2">
-                Press Space to show answer · Esc to close
+                Tap card or press Space to flip · Esc to close
               </p>
             </>
           ) : (
@@ -482,7 +579,7 @@ export const RecallCard: React.FC<RecallCardProps> = ({
                 </button>
               </div>
               <p className="hidden sm:block text-center text-[11px] text-[#7D8FA3] mt-2">
-                Keys 1–4 to rate · Esc to close
+                Tap card or Space to flip · Keys 1–4 to rate · Esc to close
               </p>
             </>
           )}

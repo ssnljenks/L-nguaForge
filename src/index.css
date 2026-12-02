@@ -116,6 +116,26 @@ html[data-ios-top-cover='true'] {
   padding-bottom: calc(10.5rem + var(--safe-bottom));
 }
 
+@utility flashcard-scene {
+  perspective: 1200px;
+  -webkit-perspective: 1200px;
+}
+
+@utility flashcard-flipper {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+@utility flashcard-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@utility flashcard-flipped {
+  transform: rotateY(180deg);
+  -webkit-transform: rotateY(180deg);
+}
+
 /* Custom subtle scrollbars for dark tactical workspace */
 ::-webkit-scrollbar {
   width: 6px;

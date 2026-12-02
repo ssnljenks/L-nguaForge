@@ -174,3 +174,32 @@ export function shouldShowRecallMatch(submittedGuess: string, score: number | nu
   return submittedGuess.trim().length > 0 && score !== null;
 }
 
+export interface CardFlipState {
+  isFlipped: boolean;
+  hasRevealedOnce: boolean;
+}
+
+/**
+ * Pure state transition for flipping a 2-sided flashcard.
+ * - 'reveal' flips directly to the answer side and marks the card as revealed.
+ * - 'toggle' rotates between front and back while preserving hasRevealedOnce so FSRS rating controls stay available.
+ */
+export function nextCardFlipState(state: CardFlipState, action: 'toggle' | 'reveal'): CardFlipState {
+  if (action === 'reveal') {
+    return {isFlipped: true, hasRevealedOnce: true};
+  }
+  const nextFlipped = !state.isFlipped;
+  return {
+    isFlipped: nextFlipped,
+    hasRevealedOnce: state.hasRevealedOnce || nextFlipped,
+  };
+}
+
+/**
+ * Determines whether a click/tap on the flashcard surface should trigger a flip.
+ * Taps on inner interactive controls (buttons, inputs, forms) or text selections never flip the card.
+ */
+export function shouldFlipOnCardClick(opts: {blockedByInteractive: boolean; hasTextSelection: boolean}): boolean {
+  return !opts.blockedByInteractive && !opts.hasTextSelection;
+}
+

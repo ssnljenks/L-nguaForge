@@ -9,7 +9,9 @@ import {
   formatCardContextMeta,
   getDueQueueItems,
   getNextScheduledDue,
+  nextCardFlipState,
   orderDueQueueWithDeferred,
+  shouldFlipOnCardClick,
   shouldShowRecallMatch,
 } from './vocabQueue.ts';
 
@@ -260,5 +262,27 @@ test('shouldShowRecallMatch hides score on classic flip and shows it only after 
   assert.equal(shouldShowRecallMatch('re copado', null), false);
   assert.equal(shouldShowRecallMatch('re copado', 100), true);
   assert.equal(shouldShowRecallMatch('copado', 67), true);
+});
+
+test('nextCardFlipState rotates cleanly between front and back while preserving revealed status', () => {
+  const initial = {isFlipped: false, hasRevealedOnce: false};
+  const revealedByButton = nextCardFlipState(initial, 'reveal');
+  assert.deepEqual(revealedByButton, {isFlipped: true, hasRevealedOnce: true});
+
+  const flippedByTap = nextCardFlipState(initial, 'toggle');
+  assert.deepEqual(flippedByTap, {isFlipped: true, hasRevealedOnce: true});
+
+  const peekedFront = nextCardFlipState(flippedByTap, 'toggle');
+  assert.deepEqual(peekedFront, {isFlipped: false, hasRevealedOnce: true});
+
+  const flippedBackToAnswer = nextCardFlipState(peekedFront, 'toggle');
+  assert.deepEqual(flippedBackToAnswer, {isFlipped: true, hasRevealedOnce: true});
+});
+
+test('shouldFlipOnCardClick blocks flips when interacting with buttons/inputs or selecting text', () => {
+  assert.equal(shouldFlipOnCardClick({blockedByInteractive: false, hasTextSelection: false}), true);
+  assert.equal(shouldFlipOnCardClick({blockedByInteractive: true, hasTextSelection: false}), false);
+  assert.equal(shouldFlipOnCardClick({blockedByInteractive: false, hasTextSelection: true}), false);
+  assert.equal(shouldFlipOnCardClick({blockedByInteractive: true, hasTextSelection: true}), false);
 });
 

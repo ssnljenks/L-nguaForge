@@ -54,13 +54,25 @@ test('Vocab: focus study dialog flips cleanly without scrolling, hides graded ca
   await expect(dialog.getByTestId('recall-queue-meta')).toContainText('2 due cards left');
 
   // Front defaults to classic Anki flip (Type/Speak collapsed, Show Answer pinned).
+  const cardSurface = dialog.getByTestId('recall-card-surface');
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'false');
   await expect(dialog.getByTestId('recall-toggle-type')).toHaveAttribute('aria-expanded', 'false');
-  await dialog.getByTestId('recall-show-answer').click();
+
+  // Tapping directly on the card rotates it smoothly to the answer side.
+  await dialog.getByTestId('recall-english-prompt').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'true');
 
   // Back shows target term without noisy 0% recall match, and sentence Coach Check starts collapsed.
   await expect(dialog.getByTestId('recall-revealed-term')).toContainText('no obstante');
   await expect(dialog.getByTestId('recall-match-score')).toHaveCount(0);
   await expect(dialog.getByTestId('recall-toggle-sentence')).toHaveAttribute('aria-expanded', 'false');
+
+  // Tapping the revealed card flips back to front while keeping FSRS rating buttons pinned, then flips back to answer.
+  await dialog.getByTestId('recall-revealed-term').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'false');
+  await expect(dialog.getByTestId('recall-rate-easy')).toBeVisible();
+  await dialog.getByTestId('recall-english-prompt').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'true');
 
   // Verify revealed card + pinned rating dock fit cleanly in viewport with zero overflow.
   const layoutCheck = await page.evaluate(() => {
@@ -81,8 +93,9 @@ test('Vocab: focus study dialog flips cleanly without scrolling, hides graded ca
     noHorizontalOverflow: true,
   });
 
-  // Expanding optional "Practice in a sentence" stays cleanly inside the card width with no clipping.
+  // Expanding optional "Practice in a sentence" does NOT flip the card and stays inside the card width with no clipping.
   await dialog.getByTestId('recall-toggle-sentence').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'true');
   await expect(dialog.getByTestId('recall-coach-check-btn')).toBeVisible();
   const coachOverflow = await page.evaluate(() => {
     const card = document.querySelector('[data-testid="recall-card-surface"]');
@@ -95,11 +108,14 @@ test('Vocab: focus study dialog flips cleanly without scrolling, hides graded ca
   // Rate Easy -> card disappears immediately; only 1 due card remains.
   await dialog.getByTestId('recall-rate-easy').click();
   await expect(dialog.getByTestId('recall-queue-meta')).toContainText('1 due card left');
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'false');
 
-  // On card 2, use the optional Type or speak answer toggle and verify match score appears.
+  // On card 2, toggling Type/Speak does NOT flip the card; Show Answer / Check Recall button also flips cleanly.
   await dialog.getByTestId('recall-toggle-type').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'false');
   await dialog.locator('#recall-attempt-input').fill('ir al grano');
   await dialog.getByTestId('recall-show-answer').click();
+  await expect(cardSurface).toHaveAttribute('data-flipped', 'true');
   await expect(dialog.getByTestId('recall-match-score')).toContainText('100% match');
   await dialog.getByTestId('recall-rate-easy').click();
 
