@@ -14,6 +14,7 @@ import {
   loadPassageWithRetry,
   nextBackgroundTarget,
   type PassageLoadResult,
+  passageFailureResponse,
   plannedPassageCount,
   questionsForLevel,
   timeBudgetSeconds,
@@ -199,6 +200,9 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   const inFlight = useRef(new Map<string, Promise<PassageLoadResult>>());
   const prefetched = useRef(new Map<string, DlptPassagePayload>());
   const attachedLoads = useRef(new Set<string>());
+  // Non-permanent failures in a row (outage, timeout, offline), and background passages held back after the cap.
+  const unavailableStreak = useRef(0);
+  const heldBackground = useRef(new Set<string>());
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [showRules, setShowRules] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
@@ -240,11 +244,13 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
     [cacheKey, session.skill, source]
   );
 
-  // Load one lineup entry; transient failures retry once and permanent/exhausted failures silently swap passages.
+  // Load one lineup entry; transient failures retry once, a too-short passage is swapped silently, and an outage stops
+  // after MAX_UNAVAILABLE_STREAK passages in a row with Try again instead of walking the whole pool.
   const loadEntry = useCallback(
     (target: DlptLineupEntry | undefined, isCurrent: boolean) => {
       if (!target || target.payload || target.error) return;
       const key = cacheKey(target.item.id, target.targetLevel);
+      if (!isCurrent && heldBackground.current.has(key)) return;
       const cached = prefetched.current.get(key);
       if (cached) {
         dispatch({type: 'loaded', id: target.item.id, payload: cached});
@@ -256,11 +262,20 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
         .then((result) => {
           if (!mountedRef.current) return;
           if (result.ok) {
+            unavailableStreak.current = 0;
+            heldBackground.current.clear();
             dispatch({type: 'loaded', id: target.item.id, payload: result.payload});
-          } else if (result.kind === 'rate_limited') {
-            if (isCurrent) dispatch({type: 'loadFailed', id: target.item.id, error: result.error});
-          } else {
+            return;
+          }
+          const {action, streak} = passageFailureResponse(result, unavailableStreak.current);
+          unavailableStreak.current = streak;
+          if (action === 'replace') {
             dispatch({type: 'drop', id: target.item.id});
+          } else if (isCurrent) {
+            dispatch({type: 'loadFailed', id: target.item.id, error: result.error});
+          } else {
+            // Leave it in the lineup; it is tried again when the learner reaches it.
+            heldBackground.current.add(key);
           }
         })
         .finally(() => {
@@ -280,12 +295,18 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
       loadEntry(session.lineup[bg.index], false);
     } else {
       const key = cacheKey(bg.item.id, bg.targetLevel);
-      if (prefetched.current.has(key) || inFlight.current.has(key)) return;
+      if (prefetched.current.has(key) || inFlight.current.has(key) || heldBackground.current.has(key)) return;
       void ensureLoaded(bg.item, bg.targetLevel).then((result) => {
         if (!mountedRef.current) return;
-        if (!result.ok && result.kind === 'replace') {
-          dispatch({type: 'discardCandidate', id: bg.item.id});
+        if (result.ok) {
+          unavailableStreak.current = 0;
+          heldBackground.current.clear();
+          return;
         }
+        const {action, streak} = passageFailureResponse(result, unavailableStreak.current);
+        unavailableStreak.current = streak;
+        if (action === 'replace') dispatch({type: 'discardCandidate', id: bg.item.id});
+        else heldBackground.current.add(key);
       });
     }
   }, [cacheKey, ensureLoaded, loadEntry, session]);

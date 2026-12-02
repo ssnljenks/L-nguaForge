@@ -394,3 +394,33 @@ test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, paragr
   const afterHighlight = (await passageEl.textContent()) ?? '';
   expect(afterHighlight.split(/\n\s*\n/).filter(Boolean).length).toBeGreaterThanOrEqual(2);
 });
+
+test('DLPT: an outage stops after two passages with Try again instead of silently walking the whole pool', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+
+  let passageRequests = 0;
+  await page.route('**/api/dlpt/passage', async (route) => {
+    passageRequests += 1;
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({error: 'The AI service is unavailable right now. Please try again.'}),
+    });
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('The AI service is unavailable', {timeout: 15_000});
+  // Two passages, each tried twice; never the rest of the pool.
+  expect(passageRequests).toBeLessThanOrEqual(4);
+  await expect(page.getByTestId('dlpt-results')).toHaveCount(0);
+
+  await page.unroute('**/api/dlpt/passage');
+  await alert.getByRole('button', {name: 'Try again'}).click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  expect(passageRequests).toBeLessThanOrEqual(4);
+});
