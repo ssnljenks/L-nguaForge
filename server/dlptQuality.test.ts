@@ -33,20 +33,15 @@ test('question types fit the level: no inference at 1, tone or purpose from 2, n
   assert.ok(QUESTION_TYPES_BY_LEVEL['1+'].includes('inference'));
   assert.ok(!QUESTION_TYPES_BY_LEVEL['1+'].includes('speaker_attitude'));
   for (const lvl of ['2', '2+'] as const) assert.equal(QUESTION_TYPES_BY_LEVEL[lvl].length, 5);
-  assert.deepEqual([...QUESTION_TYPES_BY_LEVEL['3']], [
-    'inference',
-    'speaker_attitude',
-    'main_idea',
-    'vocabulary_in_context',
-  ]);
+  assert.deepEqual(
+    [...QUESTION_TYPES_BY_LEVEL['3']],
+    ['inference', 'speaker_attitude', 'main_idea', 'vocabulary_in_context']
+  );
   assert.equal(
     qualityProblem(q({questionType: 'speaker_attitude'}), PASSAGE, '1'),
     'type speaker_attitude does not fit level 1'
   );
-  assert.equal(
-    qualityProblem(q({questionType: 'detail'}), PASSAGE, '3'),
-    'type detail does not fit level 3'
-  );
+  assert.equal(qualityProblem(q({questionType: 'detail'}), PASSAGE, '3'), 'type detail does not fit level 3');
 });
 
 test('a good item passes; weak items are rejected with a reason', () => {

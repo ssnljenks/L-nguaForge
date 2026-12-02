@@ -107,16 +107,10 @@ export const VocabStudyDialog: React.FC<VocabStudyDialogProps> = ({
           </button>
 
           <div className="min-w-0 flex-1 text-center">
-            <h2
-              id="vocab-study-dialog-title"
-              className="font-display text-sm font-semibold text-[#F8FAFC] truncate"
-            >
+            <h2 id="vocab-study-dialog-title" className="font-display text-sm font-semibold text-[#F8FAFC] truncate">
               {title}
             </h2>
-            <p
-              data-testid="recall-queue-meta"
-              className="text-[11px] text-[#94A3B8] truncate tabular-nums"
-            >
+            <p data-testid="recall-queue-meta" className="text-[11px] text-[#94A3B8] truncate tabular-nums">
               {isCustom ? (
                 <>
                   Custom Study · {remainingCount} {remainingCount === 1 ? 'card left' : 'cards left'} ·{' '}

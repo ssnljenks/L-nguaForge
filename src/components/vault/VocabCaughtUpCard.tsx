@@ -63,8 +63,7 @@ export const VocabCaughtUpCard: React.FC<VocabCaughtUpCardProps> = ({
 
         {variant === 'custom' ? (
           <p className="text-sm text-[#CBD5E1] leading-relaxed">
-            Finished{' '}
-            <span className="font-mono tabular-nums text-[#F8FAFC]">{completedInSession}</span>{' '}
+            Finished <span className="font-mono tabular-nums text-[#F8FAFC]">{completedInSession}</span>{' '}
             {completedInSession === 1 ? 'card' : 'cards'} in your custom set.{' '}
             {customScheduleUpdated
               ? 'Your FSRS review dates were updated.'
@@ -81,15 +80,14 @@ export const VocabCaughtUpCard: React.FC<VocabCaughtUpCardProps> = ({
             <p>
               {completedInSession > 0 ? (
                 <>
-                  You reviewed{' '}
-                  <span className="font-mono tabular-nums text-[#F8FAFC]">{completedInSession}</span>{' '}
+                  You reviewed <span className="font-mono tabular-nums text-[#F8FAFC]">{completedInSession}</span>{' '}
                   {completedInSession === 1 ? 'card' : 'cards'} this session. Every scheduled{' '}
                   {LANGUAGE_LABELS[language]} word is safely tucked away until it is due again.
                 </>
               ) : (
                 <>
-                  No {LANGUAGE_LABELS[language]} words are due right now. Cards stay hidden here until their FSRS
-                  review date arrives.
+                  No {LANGUAGE_LABELS[language]} words are due right now. Cards stay hidden here until their FSRS review
+                  date arrives.
                 </>
               )}
             </p>

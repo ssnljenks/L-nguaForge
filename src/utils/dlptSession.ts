@@ -330,8 +330,7 @@ export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): D
       const planned = s.rules.adaptive
         ? Math.min(Math.max(0, s.planned - 1), lineup.length + unusedCount({...s, lineup, droppedIds}))
         : lineup.length;
-      const adjustedIndex =
-        at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
+      const adjustedIndex = at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
       const next: DlptSessionState = {
         ...s,
         lineup,
@@ -472,7 +471,42 @@ export function classifyPassageFailure(err: unknown, elapsedMs = 0): PassageFail
 
 export type PassageLoadResult =
   | {ok: true; payload: DlptPassagePayload; attempts: number}
-  | {ok: false; kind: 'rate_limited' | 'replace'; error: string; attempts: number};
+  | {
+      ok: false;
+      kind: 'rate_limited' | 'replace';
+      error: string;
+      attempts: number;
+      /** True when the passage itself is unusable (too short, gone, bad request); false for outages and timeouts. */
+      permanent: boolean;
+    };
+
+/** True when a failure belongs to this passage (too short, gone, bad request), not to the server or the network. */
+export function isPermanentPassageFailure(err: unknown): boolean {
+  const rec = err && typeof err === 'object' ? (err as {status?: unknown; code?: unknown}) : null;
+  const status = typeof rec?.status === 'number' ? rec.status : undefined;
+  return status === 422 || status === 404 || status === 400 || rec?.code === 'passage_too_short';
+}
+
+/**
+ * Passages in a row that may fail for a non-permanent reason (outage, timeout, offline) before the set stops swapping
+ * passages and shows the error with Try again. Without this cap an outage silently walks the whole pool, spending a
+ * Gemini attempt (and the daily call cap) on every candidate, and ends in an empty set.
+ */
+export const MAX_UNAVAILABLE_STREAK = 2;
+
+/**
+ * What to do after a passage failed to load: `replace` swaps in another candidate, `stop` keeps it and (for the
+ * passage on screen) shows the error. `streak` is the count of non-permanent failures in a row, reset by any success.
+ */
+export function passageFailureResponse(
+  result: Extract<PassageLoadResult, {ok: false}>,
+  streakBefore: number
+): {action: 'replace' | 'stop'; streak: number} {
+  if (result.kind === 'rate_limited') return {action: 'stop', streak: streakBefore};
+  if (result.permanent) return {action: 'replace', streak: streakBefore};
+  const streak = streakBefore + 1;
+  return {action: streak >= MAX_UNAVAILABLE_STREAK ? 'stop' : 'replace', streak};
+}
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -496,10 +530,10 @@ export async function loadPassageWithRetry(
     const firstKind = classifyPassageFailure(firstErr, now() - firstStart);
     const firstMsg = firstErr instanceof Error ? firstErr.message : 'This passage could not be prepared.';
     if (firstKind === 'rate_limited') {
-      return {ok: false, kind: 'rate_limited', error: firstMsg, attempts: 1};
+      return {ok: false, kind: 'rate_limited', error: firstMsg, attempts: 1, permanent: false};
     }
     if (firstKind === 'replace_immediately') {
-      return {ok: false, kind: 'replace', error: firstMsg, attempts: 1};
+      return {ok: false, kind: 'replace', error: firstMsg, attempts: 1, permanent: isPermanentPassageFailure(firstErr)};
     }
     if (retryDelayMs > 0) await sleep(retryDelayMs);
     try {
@@ -513,6 +547,7 @@ export async function loadPassageWithRetry(
         kind: secondKind === 'rate_limited' ? 'rate_limited' : 'replace',
         error: secondMsg,
         attempts: 2,
+        permanent: isPermanentPassageFailure(secondErr),
       };
     }
   }

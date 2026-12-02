@@ -95,7 +95,7 @@ const LEVEL_GUIDANCE: Record<DlptPracticeLevel, string> = {
   '1': 'ILR Level 1 focus: concrete, explicitly stated facts in everyday notices or short announcements, plus basic high-frequency words in context.',
   '1+': 'ILR Level 1+ focus: straightforward factual statements, clear central topic, simple cause-and-effect, and plain everyday expressions.',
   '2': 'ILR Level 2 focus: factual news reporting—concrete events, who did what and why, clear main idea, and straightforward inference directly anchored in stated facts.',
-  '2+': 'ILR Level 2+ focus: combining stated facts across paragraphs with emerging implicit meaning, contrasting viewpoints, and the writer\'s or speaker\'s purpose.',
+  '2+': "ILR Level 2+ focus: combining stated facts across paragraphs with emerging implicit meaning, contrasting viewpoints, and the writer's or speaker's purpose.",
   '3': 'ILR Level 3 focus (DLPT5 / GLOSS style): test NUANCE, IMPLICIT MEANING, AND CONTEXT—what the author or a quoted person actually means between the lines, their tone/attitude/skepticism/irony, rhetorical purpose (why an example, concession, or contrast is included), subtle idiomatic or figurative connotation in context, and synthesis across multiple paragraphs. Do NOT write simple literal fact-lookup questions (such as "According to the passage, what is happening in X?" or basic date/number recall).',
 };
 
@@ -358,7 +358,9 @@ export class DlptService {
    * silent replacement. Ready-now RSS items come first; if needed and allowed by the publisher, short snippets are
    * pre-checked in parallel within a tight cap so unusable items are filtered out before the set starts.
    */
-  public async preparePool(options: PreparePoolOptions): Promise<{items: StoredBriefItem[]; practiceFallback: boolean}> {
+  public async preparePool(
+    options: PreparePoolOptions
+  ): Promise<{items: StoredBriefItem[]; practiceFallback: boolean}> {
     const startedAt = this.now();
     const skill: DlptSkill = options.skill ?? 'reading';
     const initial = this.briefs.getDlptPool({
@@ -393,7 +395,10 @@ export class DlptService {
       }
 
       if (ready.length < desiredWithBuffer && needsFetch.length > 0) {
-        const toCheck = needsFetch.slice(0, Math.min(POOL_ARTICLE_CHECK_MAX_ITEMS, desiredWithBuffer - ready.length + 2));
+        const toCheck = needsFetch.slice(
+          0,
+          Math.min(POOL_ARTICLE_CHECK_MAX_ITEMS, desiredWithBuffer - ready.length + 2)
+        );
         articleCheckedCount = toCheck.length;
         const checked = await Promise.all(
           toCheck.map(async (candidate) => {

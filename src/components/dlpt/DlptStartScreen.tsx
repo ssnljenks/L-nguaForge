@@ -109,7 +109,11 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
           value={setup.skill}
           onChange={(skill) => onChange({skill})}
           options={[
-            {id: 'listening', label: SKILL_LABELS.listening, icon: <Headphones className="w-4 h-4" aria-hidden="true" />},
+            {
+              id: 'listening',
+              label: SKILL_LABELS.listening,
+              icon: <Headphones className="w-4 h-4" aria-hidden="true" />,
+            },
             {id: 'reading', label: SKILL_LABELS.reading, icon: <Newspaper className="w-4 h-4" aria-hidden="true" />},
           ]}
         />

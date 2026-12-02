@@ -202,4 +202,3 @@ export function nextCardFlipState(state: CardFlipState, action: 'toggle' | 'reve
 export function shouldFlipOnCardClick(opts: {blockedByInteractive: boolean; hasTextSelection: boolean}): boolean {
   return !opts.blockedByInteractive && !opts.hasTextSelection;
 }
-

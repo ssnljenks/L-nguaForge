@@ -10,8 +10,10 @@ import {
   type DlptSessionState,
   dlptSessionReducer,
   loadPassageWithRetry,
+  MAX_UNAVAILABLE_STREAK,
   nextAdaptiveLevel,
   nextBackgroundTarget,
+  passageFailureResponse,
   pickClosestItem,
   plannedPassageCount,
   predictNextAdaptiveTarget,
@@ -93,9 +95,11 @@ test('questions per passage grow with level, cap Level 3 at 3, and scale with pa
   assert.equal(questionsForPassage('3', 'reading', 'es', onePara), 2);
 
   // Multi-paragraph Level 3 reading passages get at most 3 questions (never 4).
-  const threeParas = ['uno '.repeat(80).trim() + '.', 'dos '.repeat(80).trim() + '.', 'tres '.repeat(80).trim() + '.'].join(
-    '\n\n'
-  );
+  const threeParas = [
+    'uno '.repeat(80).trim() + '.',
+    'dos '.repeat(80).trim() + '.',
+    'tres '.repeat(80).trim() + '.',
+  ].join('\n\n');
   assert.equal(questionsForPassage('3', 'reading', 'es', threeParas), 3);
   assert.equal(questionsForPassage('3', 'reading', 'pt', threeParas), 3);
   assert.equal(questionsForPassage('1', 'reading', 'es', 'Aviso corto del mercado municipal hoy.'), 1);
@@ -422,4 +426,56 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
   );
   assert.equal(limited.ok, false);
   if (!limited.ok) assert.equal(limited.kind, 'rate_limited');
+});
+
+test('an outage stops after MAX_UNAVAILABLE_STREAK passages instead of walking the whole pool; too-short passages still swap', async () => {
+  const noSleep = async () => {};
+  const outage = await loadPassageWithRetry(
+    async () => {
+      throw Object.assign(new Error('The AI took too long to respond.'), {status: 504});
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  const offline = await loadPassageWithRetry(
+    async () => {
+      throw new Error('You are offline.');
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  const tooShort = await loadPassageWithRetry(
+    async () => {
+      throw Object.assign(new Error('Too short'), {status: 422, code: 'passage_too_short'});
+    },
+    {retryDelayMs: 0, sleep: noSleep}
+  );
+  assert.ok(!outage.ok && !offline.ok && !tooShort.ok);
+  if (outage.ok || offline.ok || tooShort.ok) return;
+  assert.equal(outage.permanent, false);
+  assert.equal(offline.permanent, false);
+  assert.equal(tooShort.permanent, true);
+
+  // Walk a 40-passage pool through an outage: only MAX_UNAVAILABLE_STREAK passages are tried before stopping.
+  let streak = 0;
+  let replaced = 0;
+  let stopped = false;
+  for (let i = 0; i < 40 && !stopped; i++) {
+    const r = passageFailureResponse(i % 2 ? offline : outage, streak);
+    streak = r.streak;
+    if (r.action === 'replace') replaced += 1;
+    else stopped = true;
+  }
+  assert.equal(stopped, true);
+  assert.equal(replaced + 1, MAX_UNAVAILABLE_STREAK);
+
+  // Too-short passages never count toward the streak: a long run of them is still swapped silently.
+  streak = 0;
+  for (let i = 0; i < 10; i++) {
+    const r = passageFailureResponse(tooShort, streak);
+    assert.equal(r.action, 'replace');
+    streak = r.streak;
+  }
+  assert.equal(streak, 0);
+
+  // Rate limits never swap passages.
+  assert.equal(passageFailureResponse({...outage, kind: 'rate_limited'}, 0).action, 'stop');
 });
