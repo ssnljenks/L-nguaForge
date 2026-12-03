@@ -408,7 +408,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   };
 
   return (
-    <div hidden={hidden} className="max-w-3xl mx-auto space-y-4 pb-28 md:pb-8">
+    <div hidden={hidden} className="max-w-3xl mx-auto space-y-4 pb-0 md:pb-8">
       <TalkChatHeader
         selectedTutor={selectedTutor}
         activeSceneLabel={activeSceneLabel}

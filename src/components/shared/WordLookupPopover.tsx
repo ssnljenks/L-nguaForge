@@ -11,9 +11,11 @@ interface WordLookupPopoverProps {
   loadingLabel?: string;
   /** Compact sizing for the Free Chat caption pane. */
   compact?: boolean;
+  /** Rendered in a docked tray outside the scrolling transcript pane. */
+  docked?: boolean;
 }
 
-/** Inline card under a tapped message: meaning, register, retry / "ask AI", and save-to-vault. */
+/** Inline or docked card for a tapped word: meaning, register, retry / "ask AI", and save-to-vault. */
 export const WordLookupPopover: React.FC<WordLookupPopoverProps> = ({
   lookup,
   onClose,
@@ -21,16 +23,18 @@ export const WordLookupPopover: React.FC<WordLookupPopoverProps> = ({
   onSave,
   loadingLabel = 'Looking up meaning…',
   compact = false,
+  docked = false,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
 
-  // Keep the card fully visible inside the scrolling transcript pane.
+  // Keep inline cards visible inside scrolling transcript panes (docked cards are scrolled by their tray).
   useEffect(() => {
+    if (docked) return;
     const rafId = window.requestAnimationFrame(() => {
       ref.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [lookup.word, lookup.loading]);
+  }, [docked, lookup.word, lookup.loading]);
 
   const {result} = lookup;
   const meta = result
@@ -44,10 +48,14 @@ export const WordLookupPopover: React.FC<WordLookupPopoverProps> = ({
       role="region"
       aria-label={`Word lookup for ${lookup.word}`}
       aria-busy={lookup.loading}
-      className={`mt-2.5 w-full ${compact ? 'max-w-sm space-y-2' : 'max-w-md shadow-lg space-y-2.5'} rounded-xl border border-[#D99B26]/45 bg-[#0D141C] p-3.5`}
+      className={
+        docked
+          ? 'w-full space-y-2 rounded-xl border border-[#D99B26]/45 bg-[#111922] p-3.5'
+          : `mt-2.5 w-full ${compact ? 'max-w-sm space-y-2' : 'max-w-md shadow-lg space-y-2.5'} rounded-xl border border-[#D99B26]/45 bg-[#0D141C] p-3.5`
+      }
     >
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-semibold text-[#F8FAFC]">{lookup.word}</p>
           {meta && <p className={`${smallText} text-[#94A3B8]`}>{meta}</p>}
         </div>
@@ -55,7 +63,7 @@ export const WordLookupPopover: React.FC<WordLookupPopoverProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close word lookup"
-          className="p-1 text-[#94A3B8] hover:text-white"
+          className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 flex items-center justify-center rounded-lg text-[#94A3B8] hover:text-white shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -103,7 +111,7 @@ export const WordLookupPopover: React.FC<WordLookupPopoverProps> = ({
               type="button"
               onClick={onSave}
               disabled={lookup.saved}
-              className="min-h-[52px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] disabled:opacity-70 transition-colors"
+              className={`${docked ? 'min-h-[44px]' : 'min-h-[52px]'} flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] disabled:opacity-70 transition-colors`}
             >
               {lookup.saved ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
               <span>{lookup.saved ? 'Saved to Vocab' : 'Save to Vocab'}</span>

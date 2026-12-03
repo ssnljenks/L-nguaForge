@@ -63,3 +63,20 @@ test('App shell, OpiCallScreen, and Dialog honor dvh and iPhone top/bottom safe-
   assert.match(dialog, /--safe-top/);
   assert.match(dialog, /--safe-bottom/);
 });
+
+test('Talk conversation panel fills available mobile height and docks vocab lookups outside the scroll container', () => {
+  const talkScreen = fs.readFileSync(path.join(SRC, 'components/talk/TalkChatScreen.tsx'), 'utf8');
+  // Main already applies pb-mobile-shell; stacking pb-28 on mobile leaves a large dark gap above the live dock.
+  assert.doesNotMatch(talkScreen, /className="max-w-3xl mx-auto space-y-4 pb-28\b/);
+
+  const transcript = fs.readFileSync(path.join(SRC, 'components/talk/TalkTranscriptPanel.tsx'), 'utf8');
+  assert.doesNotMatch(transcript, /\bmax-h-\[360px\]/);
+  assert.match(transcript, /\b100dvh\b/);
+  assert.match(transcript, /data-testid="talk-lookup-tray"/);
+  const messagesIdx = transcript.indexOf('data-testid="talk-transcript-messages"');
+  const trayIdx = transcript.indexOf('data-testid="talk-lookup-tray"');
+  assert.ok(
+    messagesIdx > -1 && trayIdx > messagesIdx,
+    'lookup tray must render outside/after the scrollable messages pane'
+  );
+});
