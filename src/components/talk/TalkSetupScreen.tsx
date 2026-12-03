@@ -8,6 +8,7 @@ import {
   WORK_TALK_SCENE_ID,
 } from '../../data/tutors';
 import {getDialectInfo} from '../../data/dialects';
+import {describeRegisterForLearner} from '../../data/talkRegister';
 import type {MilitaryDomain, MissionConfig, TalkCorrectionMode} from '../../types';
 import {MILITARY_DOMAINS} from '../../utils/ilrLogic';
 import {clampSlangLevel, getSlangLevelSpec, TALK_CORRECTION_OPTIONS} from '../../utils/talkLogic';
@@ -314,10 +315,12 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
 
           <div className="flex items-center justify-between text-[11px] text-[#7D8FA3]">
             <span>0 · Textbook</span>
-            <span>2 · Everyday</span>
+            <span>2 · Casual</span>
             <span>4 · Street</span>
           </div>
-          <p className="text-xs text-[#CBD5E1]">{slangSpec.shortDesc}.</p>
+          <p className="text-xs text-[#CBD5E1]" data-testid="talk-register-summary">
+            {describeRegisterForLearner(clampedSlang, selectedTutor.dialectId)}
+          </p>
         </div>
 
         <div className="pt-4 border-t border-[#1D2835] space-y-2.5">

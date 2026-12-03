@@ -6,7 +6,8 @@ import {MODELS} from '../config.ts';
 import {buildErrorReportingInstruction, extractReportedErrors, REPORTED_ERRORS_SCHEMA} from '../errorReporting.ts';
 import {handleAsync, UserFacingError} from '../errors.ts';
 import {BUDGETS, ThinkingLevel} from '../gemini.ts';
-import {resolveTalkSessionContext} from '../talkPrompt.ts';
+import {buildRegisterBlock, resolveTalkSessionContext} from '../talkPrompt.ts';
+import {getRegisterLevel} from '../../src/data/talkRegister.ts';
 import {
   asRecordArray,
   assertUnclassifiedText,
@@ -35,7 +36,8 @@ export function registerTalkRoutes(router: Router, {generate}: RouteDeps): void 
       const systemInstruction = `${fence.notice}
 
 You are ${tutor.name} from ${tutor.city}, helping a learner speak natural ${tutor.regionTag} ${langName}.
-Given an English thought or phrase, provide 1 or 2 authentic ways locals in ${tutor.city} actually say this at slang level ${slangLevel}/4 (0 = textbook, 4 = full street slang).
+Given an English thought or phrase, provide 1 or 2 authentic ways locals in ${tutor.city} actually say this, at the register the learner chose:
+${buildRegisterBlock(slangLevel, tutor, langName)}
 ${
   workTalk && domainLabel
     ? `Keep context grounded in practical "${domainLabel}" work coordination if relevant, using natural ${tutor.city} phrasing.`
@@ -48,7 +50,7 @@ Rules:
 
       const data = await generate({
         model: MODELS.chat,
-        contents: `How would locals in ${tutor.city} say the following (Slang level ${slangLevel}/4)?\n${fence.wrap('ENGLISH_QUERY', englishQuery)}`,
+        contents: `How would locals in ${tutor.city} say the following (register ${slangLevel}/4, ${getRegisterLevel(slangLevel).label})?\n${fence.wrap('ENGLISH_QUERY', englishQuery)}`,
         systemInstruction,
         thinkingLevel: ThinkingLevel.LOW,
         responseSchema: {

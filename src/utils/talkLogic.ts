@@ -1,3 +1,4 @@
+import {clampRegisterLevel, REGISTER_LEVELS} from '../data/talkRegister.ts';
 import {getTutorById, type TutorPersona} from '../data/tutors.ts';
 import type {
   MilitaryDomain,
@@ -16,27 +17,19 @@ export interface SlangLevelSpec {
   shortDesc: string;
 }
 
-export const SLANG_LEVEL_SPECS: readonly SlangLevelSpec[] = [
-  {level: 0, label: 'Textbook', shortDesc: 'Clear, standard everyday phrasing without slang'},
-  {level: 1, label: 'Polite casual', shortDesc: 'Warm everyday speech with light local expressions'},
-  {level: 2, label: 'Everyday local', shortDesc: 'Natural neighborhood rhythm and common idioms'},
-  {level: 3, label: 'Colloquial', shortDesc: 'Frequent local slang, contractions, and fillers'},
-  {level: 4, label: 'Full street', shortDesc: 'Unfiltered street slang, local humor, and rapid rhythm'},
-];
+/** Slider positions; the definitions (and the prompt rules behind them) live in src/data/talkRegister.ts. */
+export const SLANG_LEVEL_SPECS: readonly SlangLevelSpec[] = REGISTER_LEVELS.map(({level, label, shortDesc}) => ({
+  level,
+  label,
+  shortDesc,
+}));
 
 export function clampSlangLevel(value: unknown): 0 | 1 | 2 | 3 | 4 {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 2;
-  const rounded = Math.round(value);
-  if (rounded <= 0) return 0;
-  if (rounded === 1) return 1;
-  if (rounded === 2) return 2;
-  if (rounded === 3) return 3;
-  return 4;
+  return clampRegisterLevel(value);
 }
 
 export function getSlangLevelSpec(level: unknown): SlangLevelSpec {
-  const clamped = clampSlangLevel(level);
-  return SLANG_LEVEL_SPECS[clamped];
+  return SLANG_LEVEL_SPECS[clampSlangLevel(level)];
 }
 
 export const TALK_CORRECTION_OPTIONS: readonly {
@@ -44,7 +37,7 @@ export const TALK_CORRECTION_OPTIONS: readonly {
   label: string;
   hint: string;
 }[] = [
-  {id: 'recast', label: 'Recast as I go', hint: 'Echoes the natural local form in conversation'},
+  {id: 'recast', label: 'Recast as I go', hint: 'Echoes the natural form in conversation (local from Casual up)'},
   {id: 'end_only', label: 'At the end only', hint: 'Flows uninterrupted; shares tips when wrapping up'},
   {id: 'off', label: 'Off', hint: 'Pure conversation with zero corrections'},
 ];

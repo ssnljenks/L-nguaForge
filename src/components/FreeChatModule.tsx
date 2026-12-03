@@ -408,8 +408,8 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
       setSceneId(activeThread.sceneId ?? DEFAULT_SCENE_ID);
       setWorkTalk(Boolean(config.workFocusEnabled && activeThread.workTalk));
       if (activeThread.domain) setSelectedDomain(activeThread.domain);
-      setSlangLevel(clampSlangLevel(activeThread.slangLevel ?? 2));
-      setCorrectionMode(activeThread.correctionMode ?? 'recast');
+      // The slider and corrections keep what the learner set on this screen (they start at the thread's saved values),
+      // so moving the slider and tapping "Keep talking" really changes how the partner speaks from the next reply on.
     }
     setScreenMode('chat');
   };
