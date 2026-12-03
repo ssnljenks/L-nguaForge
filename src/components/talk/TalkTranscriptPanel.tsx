@@ -146,6 +146,11 @@ export const TalkTranscriptPanel: React.FC<TalkTranscriptPanelProps> = ({
                           lang: dialectInfo.bcp47,
                           rate: config.speechRate,
                           voiceURI: config.voiceURI,
+                          natural: true,
+                          liveVoice: selectedTutor.voiceName,
+                          language: config.language,
+                          dialect: selectedTutor.dialectId,
+                          persona: 'sample',
                         })
                       }
                       aria-label={`Replay ${selectedTutor.name} message`}

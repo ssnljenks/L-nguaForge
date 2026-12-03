@@ -95,6 +95,10 @@ export type ModuleTab = 'today' | 'talk' | 'test_prep' | 'brief' | 'vocab';
 
 export type GeminiLiveVoice = 'Zephyr' | 'Puck' | 'Kore' | 'Fenrir' | 'Charon';
 
+export type VoiceGender = 'male' | 'female';
+
+export type LiveMicSensitivity = 'quiet' | 'balanced' | 'noisy';
+
 export type IlrGoalLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 
 export interface IlrGoals {
@@ -113,6 +117,7 @@ export interface MissionConfig {
   handsFreeMode: boolean;
   voiceURI: string;
   liveVoice: GeminiLiveVoice;
+  liveMicSensitivity?: LiveMicSensitivity;
   ilrGoals?: IlrGoals;
   /** Optional YYYY-MM-DD DLPT/OPI test date. */
   testDate?: string;

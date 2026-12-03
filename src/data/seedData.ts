@@ -10,6 +10,7 @@ export const DEFAULT_MISSION_CONFIG: MissionConfig = {
   handsFreeMode: false,
   voiceURI: '',
   liveVoice: 'Zephyr',
+  liveMicSensitivity: 'balanced',
   ilrGoals: {
     listening: '3',
     reading: '3',

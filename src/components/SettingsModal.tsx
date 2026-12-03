@@ -17,10 +17,12 @@ import type {
   DrillHistoryEntry,
   GeminiLiveVoice,
   IlrGoalLevel,
+  LiveMicSensitivity,
   MilitaryDomain,
   MissionConfig,
   TargetLanguage,
 } from '../types';
+import {LIVE_VOICE_OPTIONS} from '../data/tutors';
 import {
   BACKUP_TOO_LARGE_MESSAGE,
   MAX_BACKUP_BYTES,
@@ -39,7 +41,7 @@ import {
   LANGUAGE_LABELS,
   MILITARY_DOMAINS,
 } from '../utils/ilrLogic';
-import {GEMINI_LIVE_VOICES} from '../utils/storageSchemas';
+import {LIVE_MIC_SENSITIVITY_OPTIONS, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
 import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, ILR_GOAL_OPTIONS} from '../utils/todayPlan';
 import {clearWordCacheOnly, getLocalCacheStats, WORD_CACHE_EVENT} from '../utils/localDictionary';
 import {useSpeechSynthesis} from '../hooks/useSpeech';
@@ -538,7 +540,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label htmlFor="settings-live-voice" className="text-xs font-medium text-[#CBD5E1]">
-              AI Voice (Talk &amp; OPI prep)
+              AI Voice (OPI, Role-play &amp; Briefings)
             </label>
             <select
               id="settings-live-voice"
@@ -546,12 +548,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChange={(e) => onUpdateConfig({liveVoice: e.target.value as GeminiLiveVoice})}
               className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-xs text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
             >
-              {GEMINI_LIVE_VOICES.map((voice) => (
-                <option key={voice} value={voice}>
-                  {voice}
+              {LIVE_VOICE_OPTIONS.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label} ({v.gender === 'female' ? 'Female' : 'Male'}) — {v.hint}
                 </option>
               ))}
             </select>
+            <p className="text-[11px] text-[#94A3B8]">
+              Talk partners automatically use a voice matched to each partner.
+            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -568,6 +573,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {matchingVoices.map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>
                   {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2 space-y-1.5">
+            <label htmlFor="settings-live-mic-sensitivity" className="text-xs font-medium text-[#CBD5E1]">
+              Live Voice Mic Sensitivity (Talk)
+            </label>
+            <select
+              id="settings-live-mic-sensitivity"
+              data-testid="settings-live-mic-sensitivity"
+              value={normalizeLiveMicSensitivity(config.liveMicSensitivity)}
+              onChange={(e) => onUpdateConfig({liveMicSensitivity: e.target.value as LiveMicSensitivity})}
+              className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-xs text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
+            >
+              {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label} — {opt.hint}
                 </option>
               ))}
             </select>

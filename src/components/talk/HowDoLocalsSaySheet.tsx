@@ -316,6 +316,11 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
                         lang: dialectInfo.bcp47,
                         rate: speechRate,
                         voiceURI,
+                        natural: true,
+                        liveVoice: tutor.voiceName,
+                        language: tutor.language,
+                        dialect: tutor.dialectId,
+                        persona: 'sample',
                       })
                     }
                     aria-label={`Listen to ${opt.expression}`}

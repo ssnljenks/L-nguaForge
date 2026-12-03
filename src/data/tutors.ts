@@ -1,4 +1,31 @@
-import type {RoleplayRegister, TargetLanguage} from '../types.ts';
+import type {GeminiLiveVoice, RoleplayRegister, TargetLanguage, VoiceGender} from '../types.ts';
+
+export interface LiveVoiceOption {
+  id: GeminiLiveVoice;
+  label: string;
+  gender: VoiceGender;
+  hint: string;
+}
+
+/**
+ * Gemini prebuilt Live/TTS voices available in the app, paired with their verified voice gender
+ * so every named Talk persona and voice picker stays strictly consistent.
+ */
+export const LIVE_VOICE_OPTIONS: readonly LiveVoiceOption[] = [
+  {id: 'Zephyr', label: 'Zephyr', gender: 'female', hint: 'Bright'},
+  {id: 'Kore', label: 'Kore', gender: 'female', hint: 'Firm'},
+  {id: 'Puck', label: 'Puck', gender: 'male', hint: 'Upbeat'},
+  {id: 'Fenrir', label: 'Fenrir', gender: 'male', hint: 'Warm'},
+  {id: 'Charon', label: 'Charon', gender: 'male', hint: 'Steady'},
+];
+
+export const LIVE_VOICE_GENDER: Readonly<Record<GeminiLiveVoice, VoiceGender>> = {
+  Zephyr: 'female',
+  Kore: 'female',
+  Puck: 'male',
+  Fenrir: 'male',
+  Charon: 'male',
+};
 
 export interface TutorScene {
   id: string;
@@ -15,6 +42,8 @@ export interface TutorColloquialExample {
 export interface TutorPersona {
   id: string;
   name: string;
+  gender: VoiceGender;
+  voiceName: GeminiLiveVoice;
   city: string;
   regionTag: string;
   language: TargetLanguage;
@@ -33,6 +62,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'es-ba-mateo',
     name: 'Mateo',
+    gender: 'male',
+    voiceName: 'Fenrir',
     city: 'Buenos Aires',
     regionTag: 'Rioplatense',
     language: 'es',
@@ -84,6 +115,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'es-med-valeria',
     name: 'Valeria',
+    gender: 'female',
+    voiceName: 'Kore',
     city: 'Medellín',
     regionTag: 'Colombian Paisa',
     language: 'es',
@@ -139,6 +172,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'es-sj-carlos',
     name: 'Carlos',
+    gender: 'male',
+    voiceName: 'Puck',
     city: 'San Juan',
     regionTag: 'Caribbean',
     language: 'es',
@@ -190,6 +225,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'es-cdmx-sofia',
     name: 'Sofía',
+    gender: 'female',
+    voiceName: 'Zephyr',
     city: 'Mexico City',
     regionTag: 'Mexican (CDMX)',
     language: 'es',
@@ -241,6 +278,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'pt-rio-lucas',
     name: 'Lucas',
+    gender: 'male',
+    voiceName: 'Puck',
     city: 'Rio de Janeiro',
     regionTag: 'Carioca',
     language: 'pt',
@@ -292,6 +331,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'pt-ssa-camila',
     name: 'Camila',
+    gender: 'female',
+    voiceName: 'Zephyr',
     city: 'Salvador',
     regionTag: 'Bahian',
     language: 'pt',
@@ -342,6 +383,8 @@ export const TUTORS: readonly TutorPersona[] = [
   {
     id: 'pt-lis-tiago',
     name: 'Tiago',
+    gender: 'male',
+    voiceName: 'Charon',
     city: 'Lisbon',
     regionTag: 'Lisbon',
     language: 'pt',

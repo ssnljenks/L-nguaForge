@@ -23,6 +23,7 @@ import type {
   GeminiLiveVoice,
   IlrGoalLevel,
   IlrGoals,
+  LiveMicSensitivity,
   MilitaryDomain,
   MissionConfig,
   ModuleTab,
@@ -125,6 +126,7 @@ const LANGUAGES: readonly TargetLanguage[] = ['es', 'pt'];
 const DOMAIN_IDS = MILITARY_DOMAINS.map((d) => d.id) as readonly MilitaryDomain[];
 const MODULE_TABS: readonly ModuleTab[] = ['today', 'talk', 'test_prep', 'brief', 'vocab'];
 export const GEMINI_LIVE_VOICES: readonly GeminiLiveVoice[] = ['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon'];
+export const LIVE_MIC_SENSITIVITIES: readonly LiveMicSensitivity[] = ['quiet', 'balanced', 'noisy'];
 
 const LEGACY_TAB_MAP: Record<string, ModuleTab> = {
   chat: 'talk',
@@ -225,6 +227,11 @@ export function sanitizeMissionConfig(defaults: MissionConfig): Sanitizer<Missio
       handsFreeMode: bool(raw.handsFreeMode, defaults.handsFreeMode),
       voiceURI: str(raw.voiceURI, defaults.voiceURI),
       liveVoice: oneOf(raw.liveVoice, GEMINI_LIVE_VOICES, defaults.liveVoice),
+      liveMicSensitivity: oneOf(
+        raw.liveMicSensitivity,
+        LIVE_MIC_SENSITIVITIES,
+        defaults.liveMicSensitivity ?? 'balanced'
+      ),
       ilrGoals: sanitizeIlrGoals(raw.ilrGoals, defaults.ilrGoals ?? DEFAULT_ILR_GOALS),
       ...(testDate ? {testDate} : {}),
     };

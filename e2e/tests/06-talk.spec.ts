@@ -21,6 +21,14 @@ test('Talk: tutor + scene, live and typed turns, save a dotted word, wrap up int
 
   const transcript = page.getByTestId('talk-transcript-panel');
 
+  // Verify Mic sensitivity selector defaults to Balanced and switches cleanly to Outdoors.
+  await expect(page.getByTestId('talk-mic-sensitivity')).toBeVisible();
+  await expect(page.getByTestId('talk-mic-sensitivity-balanced')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('talk-mic-sensitivity-noisy').click();
+  await expect(page.getByTestId('talk-mic-sensitivity-noisy')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('talk-mic-sensitivity-balanced').click();
+  await expect(page.getByTestId('talk-mic-sensitivity-balanced')).toHaveAttribute('aria-pressed', 'true');
+
   // Live voice over /ws/live (canned exchange) with Chromium's fake microphone.
   if (!isWebKit(testInfo)) {
     await page.getByRole('button', {name: 'Start Live Voice'}).filter({visible: true}).first().click();

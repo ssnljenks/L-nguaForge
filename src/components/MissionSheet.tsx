@@ -1,5 +1,6 @@
 import React from 'react';
 import {Volume2, X} from 'lucide-react';
+import {LIVE_VOICE_OPTIONS} from '../data/tutors';
 import type {GeminiLiveVoice, MilitaryDomain, MissionConfig, TargetLanguage} from '../types';
 import {
   DIALECTS_BY_LANGUAGE,
@@ -18,14 +19,6 @@ interface MissionSheetProps {
   config: MissionConfig;
   onUpdateConfig: (patch: Partial<MissionConfig>) => void;
 }
-
-const LIVE_VOICE_OPTIONS: {id: GeminiLiveVoice; label: string; hint: string}[] = [
-  {id: 'Zephyr', label: 'Zephyr', hint: 'Bright'},
-  {id: 'Kore', label: 'Kore', hint: 'Firm'},
-  {id: 'Puck', label: 'Puck', hint: 'Upbeat'},
-  {id: 'Fenrir', label: 'Fenrir', hint: 'Warm'},
-  {id: 'Charon', label: 'Charon', hint: 'Steady'},
-];
 
 export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config, onUpdateConfig}) => {
   const tts = useSpeechSynthesis();
@@ -181,11 +174,11 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           )}
         </div>
 
-        {/* Natural AI Voice (Talk & OPI prep) */}
+        {/* Natural AI Voice (OPI, Role-play & Briefings) */}
         <div className="space-y-2 pt-3 border-t border-[#23303E]">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="mission-sheet-live-voice" className="text-xs font-medium text-[#CBD5E1]">
-              AI Voice (Talk &amp; OPI prep)
+              AI Voice (OPI, Role-play &amp; Briefings)
             </label>
             <button
               type="button"
@@ -215,10 +208,13 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           >
             {LIVE_VOICE_OPTIONS.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.label} — {v.hint}
+                {v.label} ({v.gender === 'female' ? 'Female' : 'Male'}) — {v.hint}
               </option>
             ))}
           </select>
+          <p className="text-[11px] text-[#94A3B8] leading-snug">
+            Used for OPI, Role-play &amp; Briefings. Talk partners automatically use a voice matched to each partner.
+          </p>
         </div>
 
         {/* Browser TTS Fallback Voice (used offline & for instant single-word Vocab taps) */}

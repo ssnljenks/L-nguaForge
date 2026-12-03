@@ -57,6 +57,7 @@ test('mission config repairs invalid fields individually and migrates missing li
     autoSpeakExaminer: 'yes',
     handsFreeMode: true,
     liveVoice: 'UnknownVoice',
+    liveMicSensitivity: 'hyper',
   });
   assert.ok(repaired);
   assert.equal(repaired.language, 'pt');
@@ -67,9 +68,11 @@ test('mission config repairs invalid fields individually and migrates missing li
   assert.equal(repaired.handsFreeMode, true);
   assert.equal(repaired.voiceURI, '');
   assert.equal(repaired.liveVoice, DEFAULT_MISSION_CONFIG.liveVoice);
+  assert.equal(repaired.liveMicSensitivity, 'balanced');
 
-  const keptVoice = sanitizeConfig({...DEFAULT_MISSION_CONFIG, liveVoice: 'Kore'});
+  const keptVoice = sanitizeConfig({...DEFAULT_MISSION_CONFIG, liveVoice: 'Kore', liveMicSensitivity: 'noisy'});
   assert.equal(keptVoice?.liveVoice, 'Kore');
+  assert.equal(keptVoice?.liveMicSensitivity, 'noisy');
 });
 
 test('vocab: corrupt entries are dropped, salvageable ones repaired, the rest kept', () => {

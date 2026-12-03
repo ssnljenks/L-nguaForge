@@ -1,8 +1,9 @@
 import React, {useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
-import {Captions, Keyboard, Loader2, Mic, MicOff, PhoneOff, Send, X} from 'lucide-react';
+import {Captions, Keyboard, Loader2, Mic, MicOff, PhoneOff, Send, SlidersHorizontal, X} from 'lucide-react';
 import {type TutorPersona, WORK_TALK_SCENE_ID} from '../../data/tutors';
 import type {
   FreeChatThread,
+  LiveMicSensitivity,
   MilitaryDomain,
   MissionConfig,
   ModuleTab,
@@ -11,6 +12,11 @@ import type {
   VocabItem,
 } from '../../types';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
+import {
+  getLiveMicSensitivityOption,
+  LIVE_MIC_SENSITIVITY_OPTIONS,
+  normalizeLiveMicSensitivity,
+} from '../../utils/liveMicGate';
 import {
   buildRegionalCandidates,
   buildTalkVocabSaveInput,
@@ -62,6 +68,7 @@ interface TalkChatScreenProps {
   ) => void;
   applyTalkNoteToThread: (note: TalkNotePayload) => void;
   onSaveVocab: SaveVocabFn;
+  onUpdateConfig: (patch: Partial<MissionConfig>) => void;
   onNavigateTab: (tab: ModuleTab) => void;
   onOpenTabHelp: () => void;
   onOpenPermissions?: () => void;
@@ -88,6 +95,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   appendMessageToThread,
   applyTalkNoteToThread,
   onSaveVocab,
+  onUpdateConfig,
   onNavigateTab,
   onOpenTabHelp,
   onOpenPermissions,
@@ -119,7 +127,9 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   const tts = useSpeechSynthesis();
 
   const dialectInfo = getDialectInfo(config.language, selectedTutor.dialectId);
-  const voiceName = config.liveVoice;
+  const voiceName = selectedTutor.voiceName;
+  const micSensitivity = normalizeLiveMicSensitivity(config.liveMicSensitivity);
+  const micSensitivitySpec = getLiveMicSensitivityOption(micSensitivity);
   const slangSpec = getSlangLevelSpec(slangLevel);
 
   const wordLookup = useWordLookup({
@@ -143,6 +153,10 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       applyTalkNoteToThread(note);
     },
   });
+
+  useEffect(() => {
+    live.setMicSensitivity(micSensitivity);
+  }, [live, micSensitivity]);
 
   useScreenWakeLock(live.isLive);
 
@@ -193,12 +207,18 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       dialect: selectedTutor.dialectId,
       ...(effectiveWorkTalk ? {domain: selectedDomain} : {}),
       voiceName,
+      micSensitivity,
       tutorId: selectedTutor.id,
       sceneId: effectiveWorkTalk ? WORK_TALK_SCENE_ID : sceneId,
       workTalk: effectiveWorkTalk,
       slangLevel,
       correctionMode,
     });
+  };
+
+  const handleSelectMicSensitivity = (next: LiveMicSensitivity) => {
+    onUpdateConfig({liveMicSensitivity: next});
+    live.setMicSensitivity(next);
   };
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -310,7 +330,9 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
     live.status === 'connecting'
       ? `Connecting to ${selectedTutor.name}…`
       : live.status === 'speaking'
-        ? `${selectedTutor.name} is speaking — jump in anytime`
+        ? micSensitivity === 'noisy'
+          ? `${selectedTutor.name} is speaking — noise shield active`
+          : `${selectedTutor.name} is speaking — jump in anytime`
         : live.status === 'listening'
           ? live.isMuted
             ? 'Microphone muted'
@@ -495,6 +517,42 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
             </button>
           </div>
         )}
+
+        {/* Microphone Sensitivity / Ambient Noise Shield */}
+        <div
+          data-testid="talk-mic-sensitivity"
+          className="w-full max-w-md pt-3 border-t border-[#1D2835] space-y-2 text-left"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#CBD5E1]">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#D99B26]" aria-hidden="true" />
+              <span>Mic sensitivity</span>
+            </span>
+            <span className="text-[11px] font-medium text-[#7DD3FC]">{micSensitivitySpec.label}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Microphone sensitivity">
+            {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => {
+              const active = micSensitivity === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`talk-mic-sensitivity-${opt.id}`}
+                  onClick={() => handleSelectMicSensitivity(opt.id)}
+                  aria-pressed={active}
+                  className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[#D99B26] bg-[#1B2531] text-[#F8FAFC] font-semibold'
+                      : 'border-[#23303E] bg-[#0D141C] text-[#94A3B8] hover:border-[#35495E] hover:text-white'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-[#94A3B8] leading-snug">{micSensitivitySpec.hint}</p>
+        </div>
       </section>
 
       {/* Optional Compact Text Composer */}

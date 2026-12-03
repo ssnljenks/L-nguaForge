@@ -2,13 +2,27 @@ import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'http';
 import type {AddressInfo} from 'net';
-import type {GoogleGenAI} from '@google/genai';
+import {ActivityHandling, type GoogleGenAI, StartSensitivity} from '@google/genai';
 import {WebSocket} from 'ws';
 import {loadConfig, type ServerConfig} from './config.ts';
 import {attachLiveBridge, type LiveBridgeDeps, TALK_NOTE_LIMITS, TalkNoteBudget} from './live.ts';
 
+interface FakeLiveConnectConfig {
+  systemInstruction?: string;
+  speechConfig?: {voiceConfig?: {prebuiltVoiceConfig?: {voiceName?: string}}};
+  realtimeInputConfig?: {
+    automaticActivityDetection?: {
+      startOfSpeechSensitivity?: string;
+      endOfSpeechSensitivity?: string;
+      prefixPaddingMs?: number;
+      silenceDurationMs?: number;
+    };
+    activityHandling?: string;
+  };
+}
+
 interface FakeLive {
-  connectCalls: Array<{config: {systemInstruction?: string}}>;
+  connectCalls: Array<{config: FakeLiveConnectConfig}>;
   sentAudio: string[];
   sentText: string[];
   emit: (message: unknown) => void;
@@ -21,7 +35,7 @@ async function startBridge(overrides: Partial<ServerConfig> = {}, analyzeTalkTur
   const fake: FakeLive = {connectCalls: [], sentAudio: [], sentText: [], emit: () => {}};
   const client = {
     live: {
-      connect: async (params: {config: {systemInstruction?: string}; callbacks: {onmessage: (m: unknown) => void}}) => {
+      connect: async (params: {config: FakeLiveConnectConfig; callbacks: {onmessage: (m: unknown) => void}}) => {
         fake.connectCalls.push(params);
         fake.emit = params.callbacks.onmessage;
         return {
@@ -240,4 +254,72 @@ test('Talk notes are capped per connection, with one in flight at a time (REVIEW
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls, TALK_NOTE_LIMITS.burst);
   ws.close();
+});
+
+test('Talk live session enforces tutor gender-matched voice, strict language lock, and noisy VAD config', async () => {
+  const {fake, url, origin} = await startBridge({maxLiveSessionsPerIp: 6});
+
+  // Mateo (male) must get male voice Fenrir even if client sends female voice Zephyr.
+  const mateoConn = await connect(url, origin);
+  mateoConn.ws.send(
+    JSON.stringify({
+      type: 'start',
+      language: 'es',
+      dialect: 'rioplatense',
+      tutorId: 'es-ba-mateo',
+      voiceName: 'Zephyr',
+      micSensitivity: 'noisy',
+    })
+  );
+  await waitFor(() => mateoConn.received.json.some((m) => m.type === 'ready'), 'mateo ready');
+  const mateoCfg = fake.connectCalls[0].config;
+  assert.equal(mateoCfg.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'Fenrir');
+  assert.equal(mateoConn.received.json[0]?.voiceName, 'Fenrir');
+  assert.equal(mateoConn.received.json[0]?.micSensitivity, 'noisy');
+  assert.equal(
+    mateoCfg.realtimeInputConfig?.automaticActivityDetection?.startOfSpeechSensitivity,
+    StartSensitivity.START_SENSITIVITY_LOW
+  );
+  assert.equal(mateoCfg.realtimeInputConfig?.activityHandling, ActivityHandling.NO_INTERRUPTION);
+  assert.match(mateoCfg.systemInstruction ?? '', /STRICT LANGUAGE LOCK/);
+  assert.match(mateoCfg.systemInstruction ?? '', /NEVER switch to French/);
+  assert.match(mateoCfg.systemInstruction ?? '', /BACKGROUND NOISE RULE/);
+  assert.match(mateoCfg.systemInstruction ?? '', /male local tutor/);
+  mateoConn.ws.close();
+
+  // Valeria (female) must get female voice Kore even if client sends male voice Fenrir.
+  const valeriaConn = await connect(url, origin);
+  valeriaConn.ws.send(
+    JSON.stringify({
+      type: 'start',
+      language: 'es',
+      dialect: 'colombian_andean',
+      tutorId: 'es-med-valeria',
+      voiceName: 'Fenrir',
+      micSensitivity: 'balanced',
+    })
+  );
+  await waitFor(() => valeriaConn.received.json.some((m) => m.type === 'ready'), 'valeria ready');
+  const valeriaCfg = fake.connectCalls[1].config;
+  assert.equal(valeriaCfg.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'Kore');
+  assert.equal(valeriaCfg.realtimeInputConfig?.activityHandling, ActivityHandling.START_OF_ACTIVITY_INTERRUPTS);
+  assert.match(valeriaCfg.systemInstruction ?? '', /female local tutor/);
+  valeriaConn.ws.close();
+
+  // Tiago (male, Portuguese) must get male voice Charon even if client sends female voice Zephyr.
+  const tiagoConn = await connect(url, origin);
+  tiagoConn.ws.send(
+    JSON.stringify({
+      type: 'start',
+      language: 'pt',
+      dialect: 'eu_portuguese',
+      tutorId: 'pt-lis-tiago',
+      voiceName: 'Zephyr',
+    })
+  );
+  await waitFor(() => tiagoConn.received.json.some((m) => m.type === 'ready'), 'tiago ready');
+  const tiagoCfg = fake.connectCalls[2].config;
+  assert.equal(tiagoCfg.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'Charon');
+  assert.match(tiagoCfg.systemInstruction ?? '', /ONLY Portuguese/);
+  tiagoConn.ws.close();
 });

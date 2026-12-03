@@ -1,6 +1,14 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import type {GeminiLiveVoice, MilitaryDomain, TalkCorrectionMode, TalkPickedUpItem, TargetLanguage} from '../types';
+import type {
+  GeminiLiveVoice,
+  LiveMicSensitivity,
+  MilitaryDomain,
+  TalkCorrectionMode,
+  TalkPickedUpItem,
+  TargetLanguage,
+} from '../types';
 import {base64PcmToFloat32, computeRmsLevel, mergeTranscriptChunk, pcm16BytesToFloat32} from '../utils/liveAudio';
+import {LiveMicGate, MIC_GATE_PROFILES, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
 import {describeMicError, getBrowserEnv} from '../audio/capabilities';
 import {type MicCapture, startMicCapture} from '../audio/micCapture';
 import {reportClientError, reportClientEvent} from '../services/errorReporter';
@@ -14,6 +22,7 @@ export interface LiveSessionStartOptions {
   dialect: string;
   domain?: MilitaryDomain;
   voiceName: GeminiLiveVoice;
+  micSensitivity?: LiveMicSensitivity;
   tutorId?: string;
   sceneId?: string;
   workTalk?: boolean;
@@ -87,8 +96,16 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
   const userDraftRef = useRef('');
   const partnerDraftRef = useRef('');
+  const micGateRef = useRef<LiveMicGate>(new LiveMicGate('balanced'));
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
+
+  const setMicSensitivity = useCallback((next: LiveMicSensitivity) => {
+    const normalized = normalizeLiveMicSensitivity(next);
+    if (micGateRef.current.getSensitivity() !== normalized) {
+      micGateRef.current.setSensitivity(normalized);
+    }
+  }, []);
 
   const updateStatus = useCallback((next: GeminiLiveStatus | ((prev: GeminiLiveStatus) => GeminiLiveStatus)) => {
     setStatus((prev) => {
@@ -289,13 +306,17 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         outputAudioCtxRef.current = outputCtx;
         const unlocking = Promise.all([inputCtx.resume(), outputCtx.resume()]).catch(() => {});
 
-        // 2. Capture microphone with echo cancellation so speaker output doesn't barge-in falsely
+        const sensitivity = normalizeLiveMicSensitivity(options.micSensitivity);
+        micGateRef.current.setSensitivity(sensitivity);
+
+        // 2. Capture microphone with echo cancellation so speaker output doesn't barge-in falsely.
+        //    Disable autoGainControl in noisy/outdoors mode so the phone doesn't boost distant birdsong during pauses.
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
             echoCancellation: true,
             noiseSuppression: true,
-            autoGainControl: true,
+            autoGainControl: MIC_GATE_PROFILES[sensitivity].autoGainControl,
           },
         });
         streamRef.current = stream;
@@ -360,6 +381,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               dialect: options.dialect,
               ...(options.domain ? {domain: options.domain} : {}),
               voiceName: options.voiceName,
+              micSensitivity: sensitivity,
               ...(options.tutorId ? {tutorId: options.tutorId} : {}),
               ...(options.sceneId ? {sceneId: options.sceneId} : {}),
               ...(typeof options.workTalk === 'boolean' ? {workTalk: options.workTalk} : {}),
@@ -512,17 +534,19 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         const source = inputCtx.createMediaStreamSource(stream);
         const capture = await startMicCapture(inputCtx, source, (pcm, rms) => {
           if (isMutedRef.current) return;
+          const aiSpeaking = statusRef.current === 'speaking' || activeSourcesRef.current.size > 0;
+          const {output, passed} = micGateRef.current.processFrame(pcm, rms, aiSpeaking);
           const nowMs = performance.now();
           if (nowMs - lastMicEmitAtRef.current >= 100) {
             lastMicEmitAtRef.current = nowMs;
-            setMicLevel(rms);
+            setMicLevel(passed ? rms : 0);
           }
-          if (!isReadyRef.current || pcm.length === 0) return;
+          if (!isReadyRef.current || output.length === 0) return;
           const activeWs = wsRef.current;
           if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
           // Drop audio rather than queue it if the network can't keep up (keeps latency bounded).
           if (activeWs.bufferedAmount > 256 * 1024) return;
-          activeWs.send(pcm as Int16Array<ArrayBuffer>);
+          activeWs.send(output as Int16Array<ArrayBuffer>);
         });
         // The session may have been ended while the worklet module was loading.
         if (inputAudioCtxRef.current !== inputCtx) {
@@ -634,6 +658,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       startSession,
       endSession,
       toggleMute,
+      setMicSensitivity,
       sendLiveText,
     }),
     [
@@ -646,6 +671,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       liveUserTranscript,
       micLevel,
       sendLiveText,
+      setMicSensitivity,
       startSession,
       status,
       toggleMute,

@@ -483,6 +483,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
         appendMessageToThread={appendMessageToThread}
         applyTalkNoteToThread={applyTalkNoteToThread}
         onSaveVocab={onSaveVocab}
+        onUpdateConfig={onUpdateConfig}
         onNavigateTab={onNavigateTab}
         onOpenTabHelp={onOpenTabHelp}
         onOpenPermissions={onOpenPermissions}

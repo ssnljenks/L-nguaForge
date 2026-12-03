@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getTutorById, TUTORS} from '../data/tutors.ts';
+import {getTutorById, LIVE_VOICE_GENDER, TUTORS} from '../data/tutors.ts';
 import type {VocabItem} from '../types.ts';
 import {
   annotateWrapUpItems,
@@ -38,6 +38,28 @@ test('tutors cover expected ES and PT cities mapped to valid dialect IDs', () =>
     assert.ok(tutor.scenes.length >= 4 && tutor.scenes.length <= 5);
     assert.ok(tutor.signatureFeatures.length >= 3);
     assert.ok(tutor.slangExamples.length >= 5);
+  }
+});
+
+test('every Spanish and Portuguese Talk tutor uses a Gemini voice matching their gender', () => {
+  const expectedGenders: Record<string, 'male' | 'female'> = {
+    'es-ba-mateo': 'male',
+    'es-med-valeria': 'female',
+    'es-sj-carlos': 'male',
+    'es-cdmx-sofia': 'female',
+    'pt-rio-lucas': 'male',
+    'pt-ssa-camila': 'female',
+    'pt-lis-tiago': 'male',
+  };
+
+  assert.equal(TUTORS.length, Object.keys(expectedGenders).length);
+  for (const tutor of TUTORS) {
+    assert.equal(tutor.gender, expectedGenders[tutor.id], `${tutor.name} gender mismatch`);
+    assert.equal(
+      LIVE_VOICE_GENDER[tutor.voiceName],
+      tutor.gender,
+      `${tutor.name} (${tutor.gender}) was assigned ${tutor.voiceName} (${LIVE_VOICE_GENDER[tutor.voiceName]})`
+    );
   }
 });
 
