@@ -18,10 +18,15 @@ export async function ask(
     contents: string;
     schema: Schema;
     thinking?: ThinkingLevel;
+    /**
+     * Override the judge model, e.g. MODELS.standard when the output under test came from MODELS.chat (Talk), so the
+     * judge is a different model from the generator. Must be an id from server/config.ts.
+     */
+    model?: string;
   }
 ): Promise<Record<string, unknown>> {
   return generate({
-    model: options.role === 'judge' ? MODELS.chat : MODELS.fastLookup,
+    model: options.model ?? (options.role === 'judge' ? MODELS.chat : MODELS.fastLookup),
     contents: options.contents,
     systemInstruction: options.system,
     thinkingLevel: options.thinking ?? (options.role === 'judge' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL),

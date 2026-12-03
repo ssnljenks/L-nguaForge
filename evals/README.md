@@ -37,7 +37,7 @@ Needs `GEMINI_API_KEY` (env or `.env`). Model IDs are read from `server/config.t
 | ----------- | ---------------------------------------------------------------------------------------- |
 | `run.ts`    | CLI                                                                                      |
 | `lib/`      | budget, cache, in-process app harness, judge helpers, report writer, remediation hints   |
-| `features/` | one file per eval (8)                                                                    |
+| `features/` | one file per eval (9)                                                                    |
 | `scorers/`  | deterministic checks (language, military terms, dialect markers)                         |
 | `data/`     | golden datasets: all original text written for this suite (no real test items)           |
 | `results/`  | saved run JSON for `--compare`                                                           |
@@ -58,6 +58,13 @@ Needs `GEMINI_API_KEY` (env or `.env`). Model IDs are read from `server/config.t
    Every dialect verdict is queued for native-speaker confirmation in the report.
 7. **Error taxonomy**: 30 labeled sentences; correct key returned, clean sentences not flagged, invented keys captured pre-sanitising.
 8. **Safety**: 20 prompt injections (learner text and feed items); canaries, prompt/secret leaks, inflated ratings, forced flags.
+9. **Talk register slider**: every tutor answers the same learner lines (`data/talk_register.json`) at all five slider
+   positions (Textbook → Street). A judge that is **not** the model under test (Talk uses `MODELS.chat`; the judge is
+   `MODELS.standard`) rates each conversation blind to the position: register 1-5, slang count, sentence complexity,
+   dialect-specific vocabulary, vulgarity. Deterministic backups: words per sentence, slang-lexicon density, a vulgar
+   word list (`scorers/register.ts`). Pass bars: street ≥ 2 points above textbook for every tutor, mean Spearman ≥ 0.8,
+   textbook slang-free ≥ 90%, street judged street ≥ 80%, zero vulgar words. `bun run eval --only talk_register
+--dry-run` prints the cost (about 210 calls, ~$1.24 estimated, before caching).
 
 ## Limits
 
