@@ -102,10 +102,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
     [languageItems, categoryFilter, searchQuery]
   );
 
-  const dueAllLanguageItems = useMemo(
-    () => getDueQueueItems(items, config.language),
-    [items, config.language]
-  );
+  const dueAllLanguageItems = useMemo(() => getDueQueueItems(items, config.language), [items, config.language]);
   const dueTodayCount = dueAllLanguageItems.length;
 
   const dueFilteredItems = useMemo(
@@ -114,10 +111,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
   );
   const otherCategoriesDueCount = Math.max(0, dueTodayCount - dueFilteredItems.length);
 
-  const nextScheduledDue = useMemo(
-    () => getNextScheduledDue(items, config.language),
-    [items, config.language]
-  );
+  const nextScheduledDue = useMemo(() => getNextScheduledDue(items, config.language), [items, config.language]);
 
   // Strictly due-only Active Recall queue: future-scheduled cards disappear immediately;
   // same-day learning-step cards rotate to the back so other due cards appear next.
@@ -130,9 +124,7 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
   // Finite Custom Study deck (skips any cards deleted mid-session).
   const remainingCustomCards = useMemo(() => {
     if (!customSession) return [];
-    return customSession.queueIds
-      .map((id) => itemById.get(id))
-      .filter((item): item is VocabItem => Boolean(item));
+    return customSession.queueIds.map((id) => itemById.get(id)).filter((item): item is VocabItem => Boolean(item));
   }, [customSession, itemById]);
   const currentCustomCard = remainingCustomCards[0] ?? null;
 
@@ -495,104 +487,104 @@ export const VocabModule: React.FC<VocabModuleProps> = ({
 
       {/* Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {mode === 'glossary' ? (
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
-              role="group"
-              aria-label="Filter by military specialty"
+        {mode === 'glossary' ? (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
+            role="group"
+            aria-label="Filter by military specialty"
+          >
+            <button
+              type="button"
+              onClick={() => setGlossarySpecialtyFilter('all')}
+              aria-pressed={glossarySpecialtyFilter === 'all'}
+              className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                glossarySpecialtyFilter === 'all'
+                  ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
+                  : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
+              }`}
             >
+              All Specialties (
+              {glossarySubView === 'scripts' ? allOfflineScripts.length : offlineMilitaryEntries.length})
+            </button>
+            {MILITARY_SPECIALTIES.map((spec) => (
               <button
+                key={spec.id}
                 type="button"
-                onClick={() => setGlossarySpecialtyFilter('all')}
-                aria-pressed={glossarySpecialtyFilter === 'all'}
+                onClick={() => setGlossarySpecialtyFilter(spec.id)}
+                aria-pressed={glossarySpecialtyFilter === spec.id}
                 className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  glossarySpecialtyFilter === 'all'
+                  glossarySpecialtyFilter === spec.id
                     ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
                     : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
                 }`}
               >
-                All Specialties (
-                {glossarySubView === 'scripts' ? allOfflineScripts.length : offlineMilitaryEntries.length})
+                {spec.shortLabel}
               </button>
-              {MILITARY_SPECIALTIES.map((spec) => (
-                <button
-                  key={spec.id}
-                  type="button"
-                  onClick={() => setGlossarySpecialtyFilter(spec.id)}
-                  aria-pressed={glossarySpecialtyFilter === spec.id}
-                  className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    glossarySpecialtyFilter === spec.id
-                      ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
-                      : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
-                  }`}
-                >
-                  {spec.shortLabel}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
-              role="group"
-              aria-label="Filter by category"
-            >
-              {visibleVocabCategoryFilters(workFocus).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  aria-pressed={categoryFilter === cat}
-                  className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    categoryFilter === cat
-                      ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
-                      : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
-                  }`}
-                >
-                  {cat === 'all' ? 'All Categories' : cat}
-                </button>
-              ))}
-            </div>
-          )}
+            ))}
+          </div>
+        ) : (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-0.5 sm:pb-0"
+            role="group"
+            aria-label="Filter by category"
+          >
+            {visibleVocabCategoryFilters(workFocus).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                aria-pressed={categoryFilter === cat}
+                className={`px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  categoryFilter === cat
+                    ? 'bg-[#1D2B3A] text-[#F8FAFC] border border-[#35495E]'
+                    : 'text-[#94A3B8] hover:text-white border border-transparent hover:bg-[#111922]'
+                }`}
+              >
+                {cat === 'all' ? 'All Categories' : cat}
+              </button>
+            ))}
+          </div>
+        )}
 
-          {mode === 'browse' && (
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 md:w-72">
-                <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <label htmlFor="vocab-search-input" className="sr-only">
-                  Search saved {LANGUAGE_LABELS[config.language]} vocabulary
-                </label>
-                <input
-                  id="vocab-search-input"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`Search ${LANGUAGE_LABELS[config.language]} terms…`}
-                  className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] pl-8 pr-3 py-1.5 text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
-                />
-              </div>
-              {languageItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRepoSelecting((prev) => {
-                      if (prev) setRepoSelectedIds([]);
-                      return !prev;
-                    });
-                  }}
-                  aria-pressed={repoSelecting}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    repoSelecting
-                      ? 'border-[#D99B26] bg-[#D99B26]/15 text-[#F3C669]'
-                      : 'border-[#23303E] bg-[#111922] text-[#CBD5E1] hover:text-white hover:border-[#35495E]'
-                  }`}
-                >
-                  <CheckSquare className="w-3.5 h-3.5" />
-                  <span>{repoSelecting ? 'Done picking' : 'Pick words'}</span>
-                </button>
-              )}
+        {mode === 'browse' && (
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 md:w-72">
+              <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <label htmlFor="vocab-search-input" className="sr-only">
+                Search saved {LANGUAGE_LABELS[config.language]} vocabulary
+              </label>
+              <input
+                id="vocab-search-input"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${LANGUAGE_LABELS[config.language]} terms…`}
+                className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] pl-8 pr-3 py-1.5 text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26]"
+              />
             </div>
-          )}
-        </div>
+            {languageItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRepoSelecting((prev) => {
+                    if (prev) setRepoSelectedIds([]);
+                    return !prev;
+                  });
+                }}
+                aria-pressed={repoSelecting}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  repoSelecting
+                    ? 'border-[#D99B26] bg-[#D99B26]/15 text-[#F3C669]'
+                    : 'border-[#23303E] bg-[#111922] text-[#CBD5E1] hover:text-white hover:border-[#35495E]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>{repoSelecting ? 'Done picking' : 'Pick words'}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Manual Entry Form */}
       {(mode === 'due' || mode === 'browse') && showAddForm && (

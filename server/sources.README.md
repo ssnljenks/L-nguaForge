@@ -25,9 +25,20 @@ Each entry in `sources.json` has the following format:
   "language": "es" | "pt",
   "dialectId": "neutral_latam" | "rioplatense" | "caribbean" | "colombian_andean" | "br_standard" | "br_bahian" | "br_southern" | "eu_portuguese",
   "mediaType": "text" | "audio",
-  "allowArticleFetch": false
+  "enabled": true,
+  "allowArticleFetch": false,
+  "licenseName": "CC BY 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
 }
 ```
+
+`licenseName` and `licenseUrl` (optional strings): when set, the app displays the publisher's license name (linked to `licenseUrl` if valid `https://`) alongside the parsed RSS author (`<dc:creator>` / `<author>`) and original article link on every passage and drill source line.
+
+`enabled` (optional boolean, default `true`): when `false`, `BriefService` skips the feed on refresh so it stays documented without being fetched.
+
+- **Global Voices en Español (`es-globalvoices-text`) and Global Voices em Português (`pt-globalvoices-text`)**: **enabled** under **CC BY 3.0** (`https://creativecommons.org/licenses/by/3.0/`). `server/feedParser.ts` extracts `<dc:creator>` / `<author>` and the UI displays the publisher link, author credit (falling back to the publisher name if an item omits the author tag), and clickable CC BY 3.0 license link on every passage, results review, offline cache entry, and Today drill. Third-party images/media are stripped from feed HTML.
+- **Agência Brasil (`pt-agenciabrasil-text`)** _(disabled)_: EBC's terms authorize reproduction for media outlets for journalistic purposes (post-Feb 2017 content is not under the old CC BY 3.0 BR license) and exclude partner-agency stories. Obtain written confirmation/permission from EBC covering non-commercial educational language-learning use before enabling.
+- **Noticias ONU (`es-un-news-text`)** _(disabled)_: UN News terms of use and attribution requirements have not been reviewed yet. Review UN terms (excluding third-party syndications) and verify required attribution before enabling.
 
 `allowArticleFetch` (text feeds only, default `false`): many feeds carry only a one- or two-sentence snippet. When this
 is `true` and a learner opens a DLPT drill on a short item, the server fetches **that one article page** on demand and

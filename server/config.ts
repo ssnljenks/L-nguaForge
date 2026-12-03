@@ -4,7 +4,10 @@
  */
 
 export const MODELS = {
-  /** Examiner turns, debriefs, PREP/interpretation generation and grading. */
+  /**
+   * Examiner turns, debriefs, PREP/interpretation generation and grading, and DLPT question writing.
+   * Keep DLPT question writing on standard (gemini-3.8-flash) rather than chat (gemini-4-hydrogen) for latency and cost.
+   */
   standard: 'gemini-3.8-flash',
   /** Free conversation and sentence coaching. */
   chat: 'gemini-4-hydrogen',

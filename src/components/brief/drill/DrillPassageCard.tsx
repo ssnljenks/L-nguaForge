@@ -226,17 +226,34 @@ export const DrillPassageCard: React.FC<DrillPassageCardProps> = ({
   );
 };
 
+function safeExternalUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Every drill names its source and links to it. Practice passages say plainly that they are not real news; article
  * excerpts say they are the opening paragraphs of the linked article.
  */
 export const DrillSourceLine: React.FC<{
-  passage: Pick<BriefItem, 'sourceName' | 'sourceUrl' | 'lengthLabel' | 'sourceKind'>;
+  passage: Pick<
+    BriefItem,
+    'sourceName' | 'sourceUrl' | 'author' | 'licenseName' | 'licenseUrl' | 'lengthLabel' | 'sourceKind'
+  >;
   passageSource?: BriefDrill['passageSource'];
 }> = ({passage, passageSource}) => {
   const isPractice = passage.sourceKind === 'practice' || passageSource === 'practice';
+  const sourceHref = safeExternalUrl(passage.sourceUrl);
+  const licenseHref = safeExternalUrl(passage.licenseUrl);
+  const author = passage.author?.trim();
+  const licenseName = passage.licenseName?.trim();
   return (
-    <div data-testid="drill-source" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#94A3B8]">
+    <div data-testid="drill-source" className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-[#94A3B8]">
       {isPractice ? (
         <span
           data-testid="drill-practice-badge"
@@ -244,18 +261,39 @@ export const DrillSourceLine: React.FC<{
         >
           Practice passage · written for LinguaForge, not real news
         </span>
-      ) : passage.sourceUrl ? (
+      ) : sourceHref ? (
         <a
-          href={passage.sourceUrl}
+          href={sourceHref}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 min-h-[44px] text-[#7DD3FC] underline underline-offset-2 hover:text-white"
         >
           <span>Source: {passage.sourceName}</span>
           <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span className="sr-only">(opens in a new tab)</span>
         </a>
       ) : (
         <span>Source: {passage.sourceName}</span>
+      )}
+      {!isPractice && author && <span>· By {author}</span>}
+      {!isPractice && licenseName && (
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true">·</span>
+          {licenseHref ? (
+            <a
+              href={licenseHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 min-h-[44px] text-[#7DD3FC] underline underline-offset-2 hover:text-white"
+            >
+              <span>{licenseName}</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          ) : (
+            <span>{licenseName}</span>
+          )}
+        </span>
       )}
       <span aria-hidden="true">·</span>
       <span>{passage.lengthLabel}</span>

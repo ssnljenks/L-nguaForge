@@ -49,11 +49,17 @@ export interface SourceFeedConfig {
   language: TargetLanguage;
   dialectId: string;
   mediaType: BriefMediaType;
+  /** Set to false to keep a source documented in sources.json without fetching or ingesting it. Default true. */
+  enabled?: boolean;
   /**
    * Text feeds only: when the RSS item is just a snippet, a drill may fetch the article page on demand (robots.txt
    * permitting) and use its opening paragraphs. Set true only after checking the publisher's terms allow it.
    */
   allowArticleFetch?: boolean;
+  /** Optional content license label displayed inline on passages (e.g. "CC BY 3.0"). */
+  licenseName?: string;
+  /** Optional link to the content license deed (must be http/https). */
+  licenseUrl?: string;
 }
 
 export interface StoredBriefItem extends BriefItem {
@@ -73,6 +79,8 @@ export const DLPT_MIN_SOURCE_WORDS = 15;
 /** Output caps for feed-derived and model-written fields (REVIEW M-4). */
 export const BRIEF_FIELD_LIMITS = {
   title: 200,
+  author: 120,
+  licenseName: 48,
   orientationLine: 220,
   summary: 400,
   questionStem: 300,
@@ -489,6 +497,7 @@ export class BriefService {
         if (Array.isArray(parsed)) {
           this.sources = parsed.filter(
             (s) =>
+              s?.enabled !== false &&
               typeof s?.id === 'string' &&
               typeof s?.name === 'string' &&
               typeof s?.url === 'string' &&
@@ -533,6 +542,9 @@ export class BriefService {
       title: item.title,
       sourceName: item.sourceName,
       sourceUrl: item.sourceUrl,
+      ...(item.author ? {author: item.author} : {}),
+      ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+      ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
       audioUrl: item.audioUrl,
       mediaType: item.mediaType,
       language: item.language,
@@ -638,6 +650,9 @@ export class BriefService {
       title: item.title,
       sourceName: item.sourceName,
       sourceUrl: item.sourceUrl,
+      ...(item.author ? {author: item.author} : {}),
+      ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+      ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
       sourceKind: item.sourceKind ?? 'feed',
       language: item.language,
       dialectId: item.dialectId,
@@ -796,6 +811,9 @@ STRICT DLPT5 ITEM REQUIREMENTS:
       mediaType: item.mediaType,
       sourceName: item.sourceName,
       sourceUrl: item.sourceUrl,
+      ...(item.author ? {author: item.author} : {}),
+      ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+      ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
       audioUrl: item.audioUrl,
       targetIlrLevel: item.ilrLevel,
       ilrLevel: item.ilrLevel,
@@ -1080,10 +1098,9 @@ GRADING RULES (STRICT FIDELITY):
     const pending: Array<{rawItem: RawFeedItem; source: SourceFeedConfig; hashId: string}> = [];
     for (const {source, items} of fetchedBySource) {
       fetchedCount += items.length;
-      // Full-article feeds (e.g., Global Voices, Agência Brasil) supply multi-paragraph Level 2+/3 passages,
+      // Full-article feeds (>= 150 words in RSS text) supply multi-paragraph Level 2+/3 passages,
       // so ingest up to 12 items from them while keeping short-teaser feeds capped at 6 and audio at 3.
-      const hasFullArticles =
-        source.mediaType === 'text' && items.some((it) => countWords(it.description) >= 150);
+      const hasFullArticles = source.mediaType === 'text' && items.some((it) => countWords(it.description) >= 150);
       const maxPerFeed = source.mediaType === 'audio' ? 3 : hasFullArticles ? 12 : 6;
       for (const rawItem of items.slice(0, maxPerFeed)) {
         const hashId = `${source.language}-${source.mediaType}-${this.hashUrl(rawItem.link).slice(0, 16)}`;
@@ -1153,11 +1170,20 @@ GRADING RULES (STRICT FIDELITY):
         ? Math.max(1, Math.min(3, Math.round(raw.durationSeconds / 60)))
         : 2;
 
+    const author = raw.author ? clampText(raw.author, BRIEF_FIELD_LIMITS.author) || undefined : undefined;
+    const licenseName = source.licenseName
+      ? clampText(source.licenseName, BRIEF_FIELD_LIMITS.licenseName) || undefined
+      : undefined;
+    const licenseUrl = source.licenseUrl && isSafeFeedUrl(source.licenseUrl) ? source.licenseUrl.trim() : undefined;
+
     const fallbackItem: StoredBriefItem = {
       id,
       title,
       sourceName: source.name,
       sourceUrl: raw.link,
+      ...(author ? {author} : {}),
+      ...(licenseName ? {licenseName} : {}),
+      ...(licenseUrl ? {licenseUrl} : {}),
       audioUrl: raw.audioUrl,
       mediaType: source.mediaType,
       language: source.language,

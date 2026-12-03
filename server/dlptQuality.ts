@@ -7,10 +7,10 @@ import {type GenerateStructured, type RetryBudget, ThinkingLevel} from './gemini
 import {log} from './logger.ts';
 import {createUntrustedFence} from './untrustedContent.ts';
 
-/** Tight budget for the independent second-model answer check so it never pushes a passage past the client timeout. */
+/** Budget for the independent second-model answer check (~15 s attempt cap, bounded so it fits inside client timeout). */
 export const DLPT_VERIFY_BUDGET: RetryBudget = {
-  attemptTimeoutMs: 9_000,
-  totalBudgetMs: 14_000,
+  attemptTimeoutMs: 15_000,
+  totalBudgetMs: 17_000,
   maxAttempts: 2,
 };
 

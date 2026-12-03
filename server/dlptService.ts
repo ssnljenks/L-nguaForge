@@ -47,8 +47,12 @@ export const DLPT_REGENERATE_BUDGET: RetryBudget = {
 /** Maximum time spent pre-checking on-demand article candidates when building a pool. */
 const POOL_ARTICLE_CHECK_TIMEOUT_MS = 3_000;
 const POOL_ARTICLE_CHECK_MAX_ITEMS = 6;
-/** Only attempt a regeneration pass when the first pass finished with enough time left. */
-const REGENERATE_IF_ELAPSED_UNDER_MS = 24_000;
+/** Hard cap on Gemini generate calls per passage (generate + verify, plus at most one regen). */
+const MAX_DLPT_GEMINI_CALLS = 3;
+/** Only regenerate before verifyAnswers if enough wall time remains for both regen (16s) and verify (17s) inside 60s. */
+const REGENERATE_BEFORE_VERIFY_UNDER_MS = 22_000;
+/** Only regenerate after verifyAnswers if enough wall time remains for regen (16s) inside the 60s client timeout. */
+const REGENERATE_AFTER_VERIFY_UNDER_MS = 34_000;
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 300;
@@ -95,7 +99,7 @@ const LEVEL_GUIDANCE: Record<DlptPracticeLevel, string> = {
   '1': 'ILR Level 1 focus: concrete, explicitly stated facts in everyday notices or short announcements, plus basic high-frequency words in context.',
   '1+': 'ILR Level 1+ focus: straightforward factual statements, clear central topic, simple cause-and-effect, and plain everyday expressions.',
   '2': 'ILR Level 2 focus: factual news reporting—concrete events, who did what and why, clear main idea, and straightforward inference directly anchored in stated facts.',
-  '2+': 'ILR Level 2+ focus: combining stated facts across paragraphs with emerging implicit meaning, contrasting viewpoints, and the writer\'s or speaker\'s purpose.',
+  '2+': "ILR Level 2+ focus: combining stated facts across paragraphs with emerging implicit meaning, contrasting viewpoints, and the writer's or speaker's purpose.",
   '3': 'ILR Level 3 focus (DLPT5 / GLOSS style): test NUANCE, IMPLICIT MEANING, AND CONTEXT—what the author or a quoted person actually means between the lines, their tone/attitude/skepticism/irony, rhetorical purpose (why an example, concession, or contrast is included), subtle idiomatic or figurative connotation in context, and synthesis across multiple paragraphs. Do NOT write simple literal fact-lookup questions (such as "According to the passage, what is happening in X?" or basic date/number recall).',
 };
 
@@ -161,12 +165,46 @@ function runDeterministicChecks(
 }
 
 /**
+ * Selects up to `count` questions, always taking verified items first (preferring verified when enough exist)
+ * and filling remaining slots with diverse deterministically valid items only when needed.
+ */
+function selectPreferredQuestions(
+  verified: BriefDrillQuestion[],
+  unverified: BriefDrillQuestion[],
+  count: number
+): BriefDrillQuestion[] {
+  if (verified.length >= count) {
+    return pickDiverse(verified, count);
+  }
+  const chosenVerified = pickDiverse(verified, count);
+  const needed = count - chosenVerified.length;
+  if (needed <= 0 || unverified.length === 0) return chosenVerified;
+  const seenTypes = new Set(chosenVerified.map((q) => q.questionType ?? ''));
+  const fill: BriefDrillQuestion[] = [];
+  for (const q of unverified) {
+    if (fill.length >= needed) break;
+    if (!seenTypes.has(q.questionType ?? '')) {
+      fill.push(q);
+      seenTypes.add(q.questionType ?? '');
+    }
+  }
+  for (const q of unverified) {
+    if (fill.length >= needed) break;
+    if (!fill.includes(q)) fill.push(q);
+  }
+  return [...chosenVerified, ...fill];
+}
+
+/**
  * Internal implementation that returns both the verified questions and per-step timing metrics (no passage content).
- * Order of operations:
- *   1. Generate count + 1 candidate items (capped output tokens for speed, 18s per attempt + 1 automatic retry).
+ * Order of operations (hard-capped at 3 Gemini calls per passage):
+ *   1. Generate count + 1 candidate items on MODELS.standard (gemini-3.8-flash).
  *   2. Run cheap deterministic quality checks FIRST (schema, verbatim sourceQuote, length/giveaway, duplicates, vocab).
- *   3. Cap to at most count + 2 diverse passing items and run the independent second-model answer check (verifyAnswers).
- *   4. If fewer than `req.count` survive and time remains, discard the bad ones and run one targeted regeneration pass.
+ *   3. If deterministic checks already leave fewer than `req.count` and budget allows, regenerate once before running
+ *      the second-model answer check so all candidates can be verified in one call (total: 3 calls).
+ *   4. Run the independent answer check (verifyAnswers) on diverse passing candidates. If deterministic items were
+ *      enough (`>= req.count`) yet verify rejected too many and a 3rd call + time remain, regenerate missing slots
+ *      (total: 3 calls, preferring verified items first).
  */
 async function generateDlptQuestionsWithMetrics(
   req: DlptQuestionRequest,
@@ -176,10 +214,18 @@ async function generateDlptQuestionsWithMetrics(
   const overallStart = now();
   const asked = Math.max(req.count + 1, 2);
   const seenStems = new Set<string>();
+  let geminiCalls = 0;
+  const runGenerate: GenerateStructured = (promptReq) => {
+    if (geminiCalls >= MAX_DLPT_GEMINI_CALLS) {
+      throw new Error('DLPT passage Gemini call limit reached');
+    }
+    geminiCalls += 1;
+    return generate(promptReq);
+  };
 
   const genStart = now();
-  const response = await generate({
-    model: MODELS.chat,
+  const response = await runGenerate({
+    model: MODELS.standard,
     contents: buildQuestionPrompt(req, asked),
     thinkingLevel: ThinkingLevel.LOW,
     responseSchema: QUESTIONS_SCHEMA,
@@ -190,32 +236,29 @@ async function generateDlptQuestionsWithMetrics(
 
   const returnedFirst = Array.isArray(response.questions) ? response.questions.length : 0;
   const firstDet = runDeterministicChecks(response.questions, req, asked + 4, seenStems);
-  // Only send diverse, deterministically valid candidates (capped at count + 2) to the second-model answer check.
-  const toVerify = pickDiverse(firstDet.good, Math.min(firstDet.good.length, req.count + 2));
-  const checked = await verifyAnswers(toVerify, req.passageText, generate);
 
-  let pool = checked.kept;
   let totalAsked = asked;
   let totalReturned = returnedFirst;
   let totalPassedChecks = firstDet.good.length;
-  let totalRejected = firstDet.rejected + (toVerify.length - checked.kept.length);
+  let totalRejected = firstDet.rejected;
   let totalDeterministicMs = firstDet.durationMs;
-  let totalVerifyMs = checked.durationMs;
-  let answerCheckRan = checked.verified;
+  let totalVerifyMs = 0;
   let regenerated = false;
   let regenerateMs = 0;
+  let answerCheckRan = false;
+  let verifiedPool: BriefDrillQuestion[] = [];
+  let unverifiedPool: BriefDrillQuestion[] = [];
 
-  // If quality checks rejected too many items and we still have budget, regenerate the missing ones once.
-  if (pool.length < req.count && now() - overallStart < REGENERATE_IF_ELAPSED_UNDER_MS) {
-    const missing = req.count - pool.length;
+  const runRegen = async (candidatesSoFar: BriefDrillQuestion[]): Promise<BriefDrillQuestion[]> => {
+    const missing = Math.max(1, req.count - candidatesSoFar.length);
     const regenAsked = Math.max(missing + 1, 2);
-    const avoidStems = pool.map((q) => q.questionEnglish || q.question);
+    const avoidStems = candidatesSoFar.map((q) => q.questionEnglish || q.question);
     const regenStart = now();
     try {
       regenerated = true;
       totalAsked += regenAsked;
-      const regenResponse = await generate({
-        model: MODELS.chat,
+      const regenResponse = await runGenerate({
+        model: MODELS.standard,
         contents: buildQuestionPrompt(req, regenAsked, avoidStems),
         thinkingLevel: ThinkingLevel.LOW,
         responseSchema: QUESTIONS_SCHEMA,
@@ -227,12 +270,8 @@ async function generateDlptQuestionsWithMetrics(
       const secondDet = runDeterministicChecks(regenResponse.questions, req, regenAsked + 4, seenStems, '-r');
       totalDeterministicMs += secondDet.durationMs;
       totalPassedChecks += secondDet.good.length;
-      const secondToVerify = pickDiverse(secondDet.good, Math.min(secondDet.good.length, missing + 1));
-      const secondChecked = await verifyAnswers(secondToVerify, req.passageText, generate);
-      totalVerifyMs += secondChecked.durationMs;
-      answerCheckRan = answerCheckRan && secondChecked.verified;
-      totalRejected += secondDet.rejected + (secondToVerify.length - secondChecked.kept.length);
-      pool = [...pool, ...secondChecked.kept];
+      totalRejected += secondDet.rejected;
+      return secondDet.good;
     } catch (err) {
       regenerateMs = now() - regenStart;
       log.warn('dlpt_regenerate_failed', {
@@ -240,19 +279,66 @@ async function generateDlptQuestionsWithMetrics(
         level: req.level,
         skill: req.skill,
         regenerateMs,
-        existingKept: pool.length,
+        existingKept: candidatesSoFar.length,
         message: err instanceof Error ? err.message : 'unknown',
       });
+      return [];
+    }
+  };
+
+  if (
+    firstDet.good.length < req.count &&
+    now() - overallStart < REGENERATE_BEFORE_VERIFY_UNDER_MS &&
+    geminiCalls < MAX_DLPT_GEMINI_CALLS - 1
+  ) {
+    // Deterministic checks left us short: regenerate first, then run one combined verifyAnswers (3 calls max).
+    const regenGood = await runRegen(firstDet.good);
+    const combined = [...firstDet.good, ...regenGood];
+    const toVerify = pickDiverse(combined, Math.min(combined.length, req.count + 2));
+    if (toVerify.length > 0 && geminiCalls < MAX_DLPT_GEMINI_CALLS) {
+      const checked = await verifyAnswers(toVerify, req.passageText, runGenerate);
+      totalVerifyMs += checked.durationMs;
+      answerCheckRan = checked.verified;
+      if (checked.verified) {
+        totalRejected += toVerify.length - checked.kept.length;
+        verifiedPool = checked.kept;
+      } else {
+        unverifiedPool = checked.kept;
+      }
+    }
+  } else {
+    const toVerify = pickDiverse(firstDet.good, Math.min(firstDet.good.length, req.count + 2));
+    if (toVerify.length > 0 && geminiCalls < MAX_DLPT_GEMINI_CALLS) {
+      const checked = await verifyAnswers(toVerify, req.passageText, runGenerate);
+      totalVerifyMs += checked.durationMs;
+      answerCheckRan = checked.verified;
+      if (checked.verified) {
+        totalRejected += toVerify.length - checked.kept.length;
+        verifiedPool = checked.kept;
+      } else {
+        unverifiedPool = checked.kept;
+      }
+    }
+
+    // If the answer check itself dropped too many verified items and the 3rd call + time budget remain, recover
+    // remaining slots via one regen pass (never exceeding the 3-call cap; verified items remain preferred).
+    if (
+      verifiedPool.length + unverifiedPool.length < req.count &&
+      geminiCalls < MAX_DLPT_GEMINI_CALLS &&
+      now() - overallStart < REGENERATE_AFTER_VERIFY_UNDER_MS
+    ) {
+      const regenGood = await runRegen([...verifiedPool, ...unverifiedPool]);
+      unverifiedPool = [...unverifiedPool, ...regenGood];
     }
   }
 
-  const kept = pickDiverse(pool, req.count);
+  const kept = selectPreferredQuestions(verifiedPool, unverifiedPool, req.count);
   const metrics: DlptQuestionGenerationMetrics = {
     asked: totalAsked,
     returned: totalReturned,
     passedChecks: totalPassedChecks,
-    passedAnswerCheck: pool.length,
-    answerCheckRan,
+    passedAnswerCheck: verifiedPool.length,
+    answerCheckRan: answerCheckRan && kept.every((q) => verifiedPool.includes(q)),
     kept: kept.length,
     rejected: totalRejected,
     regenerated,
@@ -358,7 +444,9 @@ export class DlptService {
    * silent replacement. Ready-now RSS items come first; if needed and allowed by the publisher, short snippets are
    * pre-checked in parallel within a tight cap so unusable items are filtered out before the set starts.
    */
-  public async preparePool(options: PreparePoolOptions): Promise<{items: StoredBriefItem[]; practiceFallback: boolean}> {
+  public async preparePool(
+    options: PreparePoolOptions
+  ): Promise<{items: StoredBriefItem[]; practiceFallback: boolean}> {
     const startedAt = this.now();
     const skill: DlptSkill = options.skill ?? 'reading';
     const initial = this.briefs.getDlptPool({
@@ -393,7 +481,10 @@ export class DlptService {
       }
 
       if (ready.length < desiredWithBuffer && needsFetch.length > 0) {
-        const toCheck = needsFetch.slice(0, Math.min(POOL_ARTICLE_CHECK_MAX_ITEMS, desiredWithBuffer - ready.length + 2));
+        const toCheck = needsFetch.slice(
+          0,
+          Math.min(POOL_ARTICLE_CHECK_MAX_ITEMS, desiredWithBuffer - ready.length + 2)
+        );
         articleCheckedCount = toCheck.length;
         const checked = await Promise.all(
           toCheck.map(async (candidate) => {
@@ -624,6 +715,9 @@ export class DlptService {
         title: item.title,
         sourceName: item.sourceName,
         sourceUrl: item.sourceUrl,
+        ...(item.author ? {author: item.author} : {}),
+        ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+        ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
         sourceKind: item.sourceKind ?? 'feed',
         passageSource: source.source,
         language: item.language,

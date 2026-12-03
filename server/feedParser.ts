@@ -14,6 +14,7 @@ export interface RawFeedItem {
   title: string;
   link: string;
   description: string;
+  author?: string;
   pubDate?: string;
   audioUrl?: string;
   durationSeconds?: number;
@@ -305,6 +306,50 @@ export function capWordsPreservingParagraphs(text: string, maxWords: number): st
   return out.join('\n\n');
 }
 
+/** Extracts a clean author display name from an RSS/Atom author value, dropping bare email addresses. */
+function cleanAuthorValue(raw: string): string {
+  let text = htmlToText(raw);
+  if (!text) return '';
+  // Standard RSS 2.0 `<author>` syntax: "user@example.com (Display Name)"
+  const rssEmailName = text.match(/^[^\s@]+@[^\s@]+\.[^\s@]+\s*\(([^)]+)\)$/);
+  if (rssEmailName) {
+    text = rssEmailName[1].trim();
+  } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
+    // Bare email without a display name — omit so we fall back cleanly to the publisher name.
+    return '';
+  }
+  return text.replace(/^(by|por)\s+/i, '').trim();
+}
+
+function authorOf(item: Node): string | undefined {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string) => {
+    const cleaned = cleanAuthorValue(raw);
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    names.push(cleaned);
+  };
+
+  for (const field of [item['dc:creator'], item.author, item['itunes:author']]) {
+    for (const entry of asList(field)) {
+      if (typeof entry === 'string' || typeof entry === 'number') {
+        add(String(entry));
+      } else {
+        const node = asNode(entry);
+        const atomName = textOf(node.name);
+        if (atomName) add(atomName);
+        else add(textOf(entry));
+      }
+    }
+    if (names.length > 0) break;
+  }
+
+  return names.length > 0 ? names.join(', ') : undefined;
+}
+
 /** Parses an RSS 2.0, RSS 1.0 (RDF) or Atom document. Invalid XML yields no items. */
 export function parseFeedXml(xml: string, mediaType: BriefMediaType): RawFeedItem[] {
   let doc: Node;
@@ -331,11 +376,13 @@ export function parseFeedXml(xml: string, mediaType: BriefMediaType): RawFeedIte
       .map((field) => htmlToParagraphText(textOf(field)))
       .filter(Boolean);
     const cleanestText = candidates.reduce((best, next) => (next.length > best.length ? next : best), '');
+    const author = authorOf(item);
     const pubDate = [item.pubDate, item.published, item.updated, item['dc:date']].map(textOf).find(Boolean);
     results.push({
       title,
       link,
       description: capWordsPreservingParagraphs(cleanestText, 500),
+      ...(author ? {author} : {}),
       pubDate: pubDate || undefined,
       audioUrl: audioUrl || (mediaType === 'audio' ? link : undefined),
       durationSeconds: parseDurationSeconds(textOf(item['itunes:duration'])),

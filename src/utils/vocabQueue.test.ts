@@ -285,4 +285,3 @@ test('shouldFlipOnCardClick blocks flips when interacting with buttons/inputs or
   assert.equal(shouldFlipOnCardClick({blockedByInteractive: false, hasTextSelection: true}), false);
   assert.equal(shouldFlipOnCardClick({blockedByInteractive: true, hasTextSelection: true}), false);
 });
-

@@ -33,11 +33,25 @@ export function splitOnQuote(text: string, quote: string | undefined): [string, 
   return [text.slice(0, start), text.slice(start, end), text.slice(end)];
 }
 
-/** Source name and link, and what the text is. Shown on every passage. */
+function safeExternalUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Source name, optional author and license credit, and link. Shown on every passage. */
 export const DlptSourceLine: React.FC<{passage: DlptPassage; listening: boolean}> = ({passage, listening}) => {
   const practice = passage.sourceKind === 'practice' || passage.passageSource === 'practice';
+  const sourceHref = safeExternalUrl(passage.sourceUrl);
+  const licenseHref = safeExternalUrl(passage.licenseUrl);
+  const author = passage.author?.trim();
+  const licenseName = passage.licenseName?.trim();
   return (
-    <div data-testid="dlpt-source" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#94A3B8]">
+    <div data-testid="dlpt-source" className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-[#94A3B8]">
       {practice ? (
         <span
           data-testid="dlpt-practice-badge"
@@ -45,9 +59,9 @@ export const DlptSourceLine: React.FC<{passage: DlptPassage; listening: boolean}
         >
           Practice passage (not real news)
         </span>
-      ) : passage.sourceUrl ? (
+      ) : sourceHref ? (
         <a
-          href={passage.sourceUrl}
+          href={sourceHref}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 min-h-[44px] text-[#7DD3FC] underline underline-offset-2 hover:text-white"
@@ -58,6 +72,27 @@ export const DlptSourceLine: React.FC<{passage: DlptPassage; listening: boolean}
         </a>
       ) : (
         <span>Source: {passage.sourceName}</span>
+      )}
+      {!practice && author && <span data-testid="dlpt-source-author">· By {author}</span>}
+      {!practice && licenseName && (
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true">·</span>
+          {licenseHref ? (
+            <a
+              href={licenseHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="dlpt-source-license"
+              className="inline-flex items-center gap-1 min-h-[44px] text-[#7DD3FC] underline underline-offset-2 hover:text-white"
+            >
+              <span>{licenseName}</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          ) : (
+            <span data-testid="dlpt-source-license">{licenseName}</span>
+          )}
+        </span>
       )}
       {!practice && (
         <span>
@@ -89,7 +124,10 @@ interface DlptPassagePanelProps {
   audioPlays: number | null;
   tone: boolean;
   naturalVoice: boolean;
+  audioDone?: boolean;
+  hasAnswers?: boolean;
   onAudioDone: () => void;
+  onContinueWithoutAudio?: () => void;
   onAudioBroken: () => void;
   allowFlag: boolean;
   flagged: boolean;
@@ -105,7 +143,10 @@ export const DlptPassagePanel: React.FC<DlptPassagePanelProps> = ({
   audioPlays,
   tone,
   naturalVoice,
+  audioDone = false,
+  hasAnswers = false,
   onAudioDone,
+  onContinueWithoutAudio,
   onAudioBroken,
   allowFlag,
   flagged,
@@ -129,7 +170,10 @@ export const DlptPassagePanel: React.FC<DlptPassagePanelProps> = ({
           plays={audioPlays}
           tone={tone}
           naturalVoice={naturalVoice}
+          audioDone={audioDone}
+          hasAnswers={hasAnswers}
           onDone={onAudioDone}
+          onContinueWithoutAudio={onContinueWithoutAudio}
           onBroken={onAudioBroken}
         />
       )}

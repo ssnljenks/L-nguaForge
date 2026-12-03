@@ -56,13 +56,18 @@ export function usePassageAudio() {
   });
   const runRef = useRef(0);
   const resumeRef = useRef<(() => void) | null>(null);
+  const playsDoneRef = useRef<Record<string, number>>({});
 
   const stop = useCallback(() => {
     runRef.current += 1;
     resumeRef.current = null;
     stopNaturalAudio();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-    setState((prev) => ({...prev, status: prev.status === 'error' ? 'error' : 'idle'}));
+    setState((prev) => ({...prev, status: 'idle', error: null}));
+  }, []);
+
+  const clearError = useCallback(() => {
+    setState((prev) => (prev.status === 'error' ? {...prev, status: 'idle', error: null} : prev));
   }, []);
 
   useEffect(() => {
@@ -82,7 +87,14 @@ export function usePassageAudio() {
     const chunks = splitIntoSpeechChunks(req.text, 1100);
     const lang = speechLangFor(req.language, req.dialect);
     const hasDeviceVoice = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    setState((prev) => ({...prev, passageId: req.passageId, status: 'loading', playNumber: 1, error: null}));
+    const baseDone = playsDoneRef.current[req.passageId] ?? 0;
+    setState((prev) => ({
+      ...prev,
+      passageId: req.passageId,
+      status: 'loading',
+      playNumber: baseDone + 1,
+      error: null,
+    }));
 
     const fail = (message: string) => {
       if (!alive()) return;
@@ -161,12 +173,13 @@ export function usePassageAudio() {
       }
 
       for (let n = 1; n <= req.times; n++) {
+        const currentPlayNumber = baseDone + n;
         if (n > 1 && req.tone) {
-          setState((prev) => ({...prev, status: 'tone', playNumber: n}));
+          setState((prev) => ({...prev, status: 'tone', playNumber: currentPlayNumber}));
           await playTone();
           if (!alive()) return;
         }
-        setState((prev) => ({...prev, status: 'playing', playNumber: n}));
+        setState((prev) => ({...prev, status: 'playing', playNumber: currentPlayNumber}));
         for (let i = 0; i < chunks.length; i++) {
           let result: 'ended' | 'blocked' | 'error';
           let voice: 'natural' | 'device';
@@ -200,9 +213,11 @@ export function usePassageAudio() {
           }
           setState((prev) => ({...prev, voice}));
         }
+        const completed = baseDone + n;
+        playsDoneRef.current = {...playsDoneRef.current, [req.passageId]: completed};
         setState((prev) => ({
           ...prev,
-          playsDone: {...prev.playsDone, [req.passageId]: (prev.playsDone[req.passageId] ?? 0) + 1},
+          playsDone: {...prev.playsDone, [req.passageId]: completed},
         }));
       }
       if (!alive()) return;
@@ -219,7 +234,7 @@ export function usePassageAudio() {
     r?.();
   }, []);
 
-  return {state, play, stop, resume};
+  return {state, play, stop, resume, clearError};
 }
 
 export type PassageAudio = ReturnType<typeof usePassageAudio>;

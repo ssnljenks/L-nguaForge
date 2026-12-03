@@ -11,7 +11,12 @@ interface DlptListeningPlayerProps {
   tone: boolean;
   /** Use Gemini's natural voice when available (else the device voice). */
   naturalVoice: boolean;
+  /** True once the session considers this passage's audio finished (including Continue without audio). */
+  audioDone?: boolean;
+  /** True when the learner has already answered at least one question on this passage. */
+  hasAnswers?: boolean;
   onDone: () => void;
+  onContinueWithoutAudio?: () => void;
   onBroken: () => void;
 }
 
@@ -25,7 +30,10 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
   plays,
   tone,
   naturalVoice,
+  audioDone = false,
+  hasAnswers = false,
   onDone,
+  onContinueWithoutAudio,
   onBroken,
 }) => {
   const {state} = audio;
@@ -33,8 +41,10 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
   const busy = mine && (state.status === 'loading' || state.status === 'playing' || state.status === 'tone');
   const done = state.playsDone[passage.id] ?? 0;
   const limit = plays ?? Infinity;
-  const exhausted = done >= limit;
   const testLike = plays !== null;
+  const exhausted = testLike && (done >= limit || audioDone);
+  const hasError = mine && state.status === 'error';
+  const canContinueWithoutAudio = testLike && !exhausted && (done > 0 || hasAnswers);
 
   const start = () => {
     if (busy || exhausted) return;
@@ -55,8 +65,12 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
   else if (mine && state.status === 'tone') label = 'Tone… second play next';
   else if (mine && state.status === 'playing')
     label = testLike ? `Playing (${state.playNumber} of ${limit})…` : 'Playing…';
-  else if (exhausted) label = `Played ${limit === 2 ? 'twice' : `${limit} times`} · no more replays`;
-  else if (done > 0) label = 'Replay';
+  else if (exhausted)
+    label =
+      done >= limit
+        ? `Played ${limit === 2 ? 'twice' : `${limit} times`} · no more replays`
+        : 'Continuing without audio';
+  else if (done > 0) label = testLike ? `Play again (${done + 1} of ${limit})` : 'Replay';
   else label = testLike ? `Play audio (plays ${limit === 2 ? 'twice' : `${limit} times`})` : 'Play audio';
 
   return (
@@ -73,7 +87,9 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
               ? 'bg-[#16202B] text-[#94A3B8] border border-[#23303E] cursor-not-allowed'
               : busy
                 ? 'bg-[#7DD3FC]/15 text-[#7DD3FC] border border-[#7DD3FC]/40 cursor-wait'
-                : 'bg-[#D99B26] text-[#0B1117] hover:bg-[#E5AE42]'
+                : hasError
+                  ? 'bg-[#16202B] text-[#CBD5E1] border border-[#23303E] hover:border-[#D99B26]/50'
+                  : 'bg-[#D99B26] text-[#0B1117] hover:bg-[#E5AE42]'
           }`}
         >
           {mine && state.status === 'loading' ? (
@@ -89,7 +105,7 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
           )}
           <span>{label}</span>
         </button>
-        {!exhausted && !busy && (
+        {!exhausted && !busy && !hasError && (
           <span className="text-xs text-[#94A3B8]">
             {testLike ? 'You can answer while it plays. Next appears when it ends.' : 'Replay as often as you like.'}
           </span>
@@ -108,19 +124,54 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
         </button>
       )}
 
-      {mine && state.status === 'error' && (
-        <div role="alert" className="rounded-lg border border-[#F87171]/40 bg-red-950/30 p-3 space-y-2">
+      {hasError && (
+        <div
+          role="alert"
+          data-testid="dlpt-audio-error"
+          className="rounded-lg border border-[#F87171]/40 bg-red-950/30 p-3 space-y-2.5"
+        >
           <p className="text-xs sm:text-sm text-red-200">
-            {state.error ?? 'The audio could not play.'} This passage can't be used for listening here.
+            {state.error ?? 'The audio could not play.'}{' '}
+            {canContinueWithoutAudio
+              ? 'You can retry the remaining audio, continue without audio, or skip this passage.'
+              : 'Try playing the audio again, or skip this passage.'}
           </p>
-          <button
-            type="button"
-            data-testid="dlpt-audio-skip"
-            onClick={onBroken}
-            className="inline-flex items-center px-4 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-semibold text-[#E2E8F0]"
-          >
-            Skip this passage
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!exhausted && (
+              <button
+                type="button"
+                data-testid="dlpt-audio-retry"
+                onClick={start}
+                className="inline-flex items-center px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-sm font-semibold text-[#0B1117] hover:bg-[#E5AE42] transition-colors"
+              >
+                Try audio again
+              </button>
+            )}
+            {canContinueWithoutAudio && onContinueWithoutAudio && (
+              <button
+                type="button"
+                data-testid="dlpt-audio-continue"
+                onClick={() => {
+                  audio.clearError();
+                  onContinueWithoutAudio();
+                }}
+                className="inline-flex items-center px-4 min-h-[52px] rounded-xl border border-[#23303E] bg-[#111922] text-sm font-semibold text-[#E2E8F0] hover:border-[#7DD3FC]/50 transition-colors"
+              >
+                Continue without audio
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="dlpt-audio-skip"
+              onClick={() => {
+                audio.stop();
+                onBroken();
+              }}
+              className="inline-flex items-center px-4 min-h-[52px] rounded-xl border border-[#23303E] bg-[#111922] text-sm font-semibold text-[#E2E8F0] hover:border-[#F87171]/50 transition-colors"
+            >
+              Skip this passage
+            </button>
+          </div>
         </div>
       )}
 

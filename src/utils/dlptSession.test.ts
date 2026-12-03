@@ -93,9 +93,11 @@ test('questions per passage grow with level, cap Level 3 at 3, and scale with pa
   assert.equal(questionsForPassage('3', 'reading', 'es', onePara), 2);
 
   // Multi-paragraph Level 3 reading passages get at most 3 questions (never 4).
-  const threeParas = ['uno '.repeat(80).trim() + '.', 'dos '.repeat(80).trim() + '.', 'tres '.repeat(80).trim() + '.'].join(
-    '\n\n'
-  );
+  const threeParas = [
+    'uno '.repeat(80).trim() + '.',
+    'dos '.repeat(80).trim() + '.',
+    'tres '.repeat(80).trim() + '.',
+  ].join('\n\n');
   assert.equal(questionsForPassage('3', 'reading', 'es', threeParas), 3);
   assert.equal(questionsForPassage('3', 'reading', 'pt', threeParas), 3);
   assert.equal(questionsForPassage('1', 'reading', 'es', 'Aviso corto del mercado municipal hoy.'), 1);
@@ -262,6 +264,97 @@ test('Test-like time-up ends the set; a passage that fails is replaced, or the s
   assert.equal(s.endedEarly, 'pool_exhausted');
 });
 
+test('drop protects answered passages by default, while force: true clears partial answers and swaps a fresh passage', () => {
+  let s = createDlptSession({
+    language: 'pt',
+    skill: 'listening',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  s = loadAll(s, 2);
+  const p0 = s.lineup[0].item.id;
+  const p1 = s.lineup[1].item.id;
+  // Complete passage 0 and move to passage 1.
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p0}-q1`, choice: 0});
+  s = dlptSessionReducer(s, {type: 'audioDone', id: p0});
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(s.index, 1);
+
+  // Answer Q1 and flag passage 1 before audio fails mid-passage.
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p1}-q1`, choice: 2});
+  s = dlptSessionReducer(s, {type: 'flag', id: p1, flagged: true});
+
+  // Automatic (non-forced) drop refuses to discard an answered passage.
+  assert.equal(dlptSessionReducer(s, {type: 'drop', id: p1}), s);
+
+  // Explicit user skip (force: true) clears passage 1's partial answer and flag, keeps passage 0's answer, and swaps.
+  const skipped = dlptSessionReducer(s, {type: 'drop', id: p1, force: true});
+  assert.notEqual(skipped.lineup[1].item.id, p1);
+  assert.equal(skipped.lineup.length, 3);
+  assert.ok(skipped.droppedIds.includes(p1));
+  assert.equal(skipped.answers[`${p1}-q1`], undefined);
+  assert.equal(skipped.flagged[p1], undefined);
+  assert.equal(skipped.audioDone[p1], undefined);
+  assert.equal(skipped.answers[`${p0}-q1`], 0, 'earlier passage answers stay intact');
+  assert.equal(skipped.audioDone[p0], true);
+});
+
+test('forced skip with no unused replacement left clears partial answers and finishes/reviews cleanly when on the last passage', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'listening',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL.slice(0, 2),
+  });
+  // Adaptive Spanish starts with 1 passage in lineup and 1 unused in pool.
+  const p0 = s.lineup[0].item.id;
+  s = dlptSessionReducer(s, {type: 'loaded', id: p0, payload: payload(p0, 2)});
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p0}-q1`, choice: 0});
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p0}-q2`, choice: 0});
+  s = dlptSessionReducer(s, {type: 'audioDone', id: p0});
+  s = dlptSessionReducer(s, {type: 'next'});
+  assert.equal(s.index, 1);
+
+  // Now on passage 2 of 2 with no unused passages left in pool; answer Q1 then force-skip.
+  const p1 = s.lineup[1].item.id;
+  s = dlptSessionReducer(s, {type: 'loaded', id: p1, payload: payload(p1, 2)});
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p1}-q1`, choice: 1});
+  const afterSkip = dlptSessionReducer(s, {type: 'drop', id: p1, force: true});
+  assert.equal(afterSkip.stage, 'finished');
+  assert.equal(afterSkip.endedEarly, 'pool_exhausted');
+  assert.equal(afterSkip.lineup.length, 1);
+  assert.equal(afterSkip.answers[`${p1}-q1`], undefined);
+  assert.equal(afterSkip.answers[`${p0}-q1`], 0);
+  assert.equal(afterSkip.answers[`${p0}-q2`], 0);
+});
+
+test('Spanish Test-like listening: marking audioDone (Continue without audio) still requires all answers before Next', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'listening',
+    mode: 'test',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  const p0 = s.lineup[0].item.id;
+  s = dlptSessionReducer(s, {type: 'loaded', id: p0, payload: payload(p0, 2)});
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p0}-q1`, choice: 0});
+  assert.equal(canAdvance(s), false);
+  // Continue without audio marks audioDone, but CA still requires Q2 to be answered.
+  s = dlptSessionReducer(s, {type: 'audioDone', id: p0});
+  assert.equal(canAdvance(s), false);
+  s = dlptSessionReducer(s, {type: 'answer', questionId: `${p0}-q2`, choice: 0});
+  assert.equal(canAdvance(s), true);
+});
+
 test('an empty pool finishes at once and says why', () => {
   const s = createDlptSession({
     language: 'es',
@@ -312,7 +405,7 @@ test('dropping a background next passage with no replacement shortens the set wi
   assert.equal(s.endedEarly, 'pool_exhausted');
 });
 
-test('background preparation targets the next lineup passage in fixed sets and predicts the next adaptive passage once answered', () => {
+test('background preparation targets the next lineup passage in fixed sets and stays off for Spanish adaptive sets', () => {
   // Fixed lineup: waits until current passage loads, then targets index + 1.
   let fixed = createDlptSession({
     language: 'es',
@@ -333,7 +426,7 @@ test('background preparation targets the next lineup passage in fixed sets and p
   assert.ok(bgFixed && bgFixed.kind === 'lineup' && bgFixed.index === 1);
   assert.equal(bgFixed.item.id, fixed.lineup[1].item.id);
 
-  // Adaptive lineup (Spanish Test-like): predicts exact next item once all questions on current passage are answered.
+  // Adaptive lineup (Spanish Test-like): never preloads before Next is tapped, so changing an answer cannot fire speculative calls.
   let adaptive = createDlptSession({
     language: 'es',
     skill: 'reading',
@@ -351,16 +444,68 @@ test('background preparation targets the next lineup passage in fixed sets and p
   assert.equal(predictNextAdaptiveTarget(adaptive), null, 'waits until current passage questions are answered');
   adaptive = dlptSessionReducer(adaptive, {type: 'answer', questionId: `${adaptive.lineup[0].item.id}-q1`, choice: 0});
   adaptive = dlptSessionReducer(adaptive, {type: 'answer', questionId: `${adaptive.lineup[0].item.id}-q2`, choice: 0});
-  const bgAdaptive = nextBackgroundTarget(adaptive);
-  assert.ok(bgAdaptive && bgAdaptive.kind === 'adaptive');
-  assert.equal(bgAdaptive.targetLevel, '2+');
-  assert.equal(bgAdaptive.item.id, 'd2p');
+  assert.ok(predictNextAdaptiveTarget(adaptive));
+  assert.equal(nextBackgroundTarget(adaptive), null);
 
-  // Discarding a failed background adaptive candidate moves to the next closest unused item cleanly.
-  adaptive = dlptSessionReducer(adaptive, {type: 'discardCandidate', id: 'd2p'});
-  const afterDiscard = nextBackgroundTarget(adaptive);
-  assert.ok(afterDiscard && afterDiscard.kind === 'adaptive');
-  assert.notEqual(afterDiscard.item.id, 'd2p');
+  // Changing an answer in Spanish Test-like also stays free of background preloading.
+  adaptive = dlptSessionReducer(adaptive, {type: 'answer', questionId: `${adaptive.lineup[0].item.id}-q2`, choice: 1});
+  assert.equal(nextBackgroundTarget(adaptive), null);
+});
+
+test('outage loop protection: stops after 2 failed passages in a row with Try again, resets on Retry/Loaded, and still swaps 422 silently', () => {
+  let s = createDlptSession({
+    language: 'es',
+    skill: 'reading',
+    mode: 'practice',
+    level: '2',
+    length: 'short',
+    topic: 'all',
+    pool: POOL,
+  });
+  const firstId = s.lineup[0].item.id;
+  // Too-short (422) swaps silently without tripping the outage counter.
+  s = dlptSessionReducer(s, {type: 'drop', id: firstId});
+  assert.notEqual(s.lineup[0].item.id, firstId);
+  assert.equal(s.consecutiveOutageFailures, 0);
+
+  // 1st outage failure swaps once to another passage in the pool.
+  const secondId = s.lineup[0].item.id;
+  s = dlptSessionReducer(s, {type: 'outageFailure', id: secondId, error: 'AI service down', isCurrent: true});
+  const thirdId = s.lineup[0].item.id;
+  assert.notEqual(thirdId, secondId);
+  assert.equal(s.consecutiveOutageFailures, 1);
+  assert.equal(s.lineup[0].error, undefined);
+
+  // 2nd consecutive outage failure stops swapping, keeps the entry, pauses background prep, and shows Try again.
+  s = dlptSessionReducer(s, {type: 'outageFailure', id: thirdId, error: 'AI service down', isCurrent: true});
+  assert.equal(s.lineup[0].item.id, thirdId);
+  assert.equal(s.consecutiveOutageFailures, 2);
+  assert.equal(s.backgroundPrepPaused, true);
+  assert.equal(s.lineup[0].error, 'AI service down');
+  assert.equal(s.stage, 'running');
+
+  // Clicking Try again resets the counter and allows background prep after recovery.
+  s = dlptSessionReducer(s, {type: 'retry', id: thirdId});
+  assert.equal(s.consecutiveOutageFailures, 0);
+  assert.equal(s.backgroundPrepPaused, false);
+  assert.equal(s.lineup[0].error, undefined);
+
+  // Successful load clears any prior single outage failure count.
+  s = dlptSessionReducer(s, {type: 'outageFailure', id: thirdId, error: 'blip', isCurrent: true});
+  assert.equal(s.consecutiveOutageFailures, 1);
+  const fourthId = s.lineup[0].item.id;
+  s = dlptSessionReducer(s, {type: 'loaded', id: fourthId, payload: payload(fourthId, 2)});
+  assert.equal(s.consecutiveOutageFailures, 0);
+  assert.equal(s.backgroundPrepPaused, false);
+
+  // Background (!isCurrent) outage pauses further background prep without discarding pool candidates.
+  const bgTarget = nextBackgroundTarget(s);
+  assert.ok(bgTarget && bgTarget.kind === 'lineup');
+  const bgId = bgTarget.item.id;
+  s = dlptSessionReducer(s, {type: 'outageFailure', id: bgId, error: 'AI busy', isCurrent: false});
+  assert.equal(s.backgroundPrepPaused, true);
+  assert.equal(nextBackgroundTarget(s), null);
+  assert.equal(s.lineup[bgTarget.index].error, 'AI busy');
 });
 
 test('failure classification and loadPassageWithRetry: retry once on transient errors, replace immediately on 422/slow timeout', async () => {
@@ -386,7 +531,7 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
   assert.equal(recovered.ok, true);
   assert.equal(recovered.attempts, 2);
 
-  // Two transient errors fall back to silent replacement.
+  // Two transient errors fall back to silent replacement flagged as an outage.
   let failCalls = 0;
   const exhausted = await loadPassageWithRetry(
     async () => {
@@ -396,11 +541,28 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
     {retryDelayMs: 0, sleep: noSleep}
   );
   assert.equal(exhausted.ok, false);
-  if (!exhausted.ok) assert.equal(exhausted.kind, 'replace');
+  if (!exhausted.ok) {
+    assert.equal(exhausted.kind, 'replace');
+    assert.equal(exhausted.isOutage, true);
+  }
   assert.equal(exhausted.attempts, 2);
   assert.equal(failCalls, 2);
 
-  // 422 too short does not waste a retry; it immediately requests replacement.
+  // Slow >= 20s 504 skips the extra retry AND still reports isOutage: true so the outage counter advances.
+  const slowTicks = [0, 25_000];
+  let slowCalls = 0;
+  const slowOutage = await loadPassageWithRetry(
+    async () => {
+      slowCalls += 1;
+      throw Object.assign(new Error('Timed out'), {status: 504});
+    },
+    {retryDelayMs: 0, sleep: noSleep, now: () => slowTicks.shift() ?? 25_000}
+  );
+  assert.equal(slowOutage.ok, false);
+  assert.equal(slowCalls, 1);
+  if (!slowOutage.ok) assert.equal(slowOutage.isOutage, true);
+
+  // 422 too short does not waste a retry; it immediately requests silent replacement with isOutage: false.
   let shortCalls = 0;
   const shortRes = await loadPassageWithRetry(
     async () => {
@@ -410,7 +572,10 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
     {retryDelayMs: 0, sleep: noSleep}
   );
   assert.equal(shortRes.ok, false);
-  if (!shortRes.ok) assert.equal(shortRes.kind, 'replace');
+  if (!shortRes.ok) {
+    assert.equal(shortRes.kind, 'replace');
+    assert.equal(shortRes.isOutage, false);
+  }
   assert.equal(shortCalls, 1);
 
   // 429 rate limit stops immediately without burning through the pool.
@@ -421,5 +586,8 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
     {retryDelayMs: 0, sleep: noSleep}
   );
   assert.equal(limited.ok, false);
-  if (!limited.ok) assert.equal(limited.kind, 'rate_limited');
+  if (!limited.ok) {
+    assert.equal(limited.kind, 'rate_limited');
+    assert.equal(limited.isOutage, true);
+  }
 });

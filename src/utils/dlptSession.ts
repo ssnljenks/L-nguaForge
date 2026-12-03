@@ -179,6 +179,10 @@ export interface DlptSessionState {
   endedEarly?: 'pool_exhausted' | 'time_up';
   /** Passages dropped because they could not be loaded or played (never picked again). */
   droppedIds: string[];
+  /** Consecutive service/AI load failures (stops looping with "Try again" once it reaches 2). */
+  consecutiveOutageFailures: number;
+  /** Paused background preloading after an outage or rate limit until a foreground load succeeds or retries. */
+  backgroundPrepPaused?: boolean;
 }
 
 export function createDlptSession(params: {
@@ -215,16 +219,24 @@ export function createDlptSession(params: {
     fromReview: false,
     endedEarly: actualPlanned < planned ? 'pool_exhausted' : undefined,
     droppedIds: [],
+    consecutiveOutageFailures: 0,
+    backgroundPrepPaused: false,
   };
 }
 
 export type DlptSessionAction =
   | {type: 'loaded'; id: string; payload: DlptPassagePayload}
   | {type: 'loadFailed'; id: string; error: string}
-  /** Clear a rate-limit error on a lineup entry so it can be retried. */
+  /** Record a service/AI outage failure: swaps once on the 1st failure, stops with Try again on the 2nd in a row. */
+  | {type: 'outageFailure'; id: string; error: string; isCurrent: boolean}
+  /** Clear an error on a lineup entry so it can be retried. */
   | {type: 'retry'; id: string}
-  /** Drop a passage in the lineup (it can't load or play) and silently take the next candidate. */
-  | {type: 'drop'; id: string}
+  /**
+   * Drop a passage in the lineup (it can't load or play) and silently take the next candidate.
+   * When `force` is true (explicit user skip on broken audio), any partial answers, flag, and audioDone
+   * state for this passage are cleared so they are excluded from scoring.
+   */
+  | {type: 'drop'; id: string; force?: boolean}
   /** Discard a pool candidate that failed during adaptive background preparation before entering the lineup. */
   | {type: 'discardCandidate'; id: string}
   | {type: 'answer'; questionId: string; choice: number}
@@ -294,27 +306,107 @@ function finishOrReview(s: DlptSessionState): DlptSessionState {
   return {...s, stage: 'finished'};
 }
 
+function clearEntryState(
+  s: DlptSessionState,
+  entry: DlptLineupEntry
+): Pick<DlptSessionState, 'answers' | 'flagged' | 'audioDone'> {
+  const qIds = questionIds(entry);
+  let answers = s.answers;
+  if (qIds.some((id) => id in s.answers)) {
+    answers = {...s.answers};
+    for (const id of qIds) delete answers[id];
+  }
+  let flagged = s.flagged;
+  if (entry.item.id in s.flagged) {
+    flagged = {...s.flagged};
+    delete flagged[entry.item.id];
+  }
+  let audioDone = s.audioDone;
+  if (entry.item.id in s.audioDone) {
+    audioDone = {...s.audioDone};
+    delete audioDone[entry.item.id];
+  }
+  return {answers, flagged, audioDone};
+}
+
 export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): DlptSessionState {
   switch (a.type) {
     case 'loaded':
       return {
         ...s,
+        consecutiveOutageFailures: 0,
+        backgroundPrepPaused: false,
         lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, payload: a.payload, error: undefined} : e)),
       };
     case 'loadFailed':
-      return {...s, lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: a.error} : e))};
-    case 'retry':
-      return {...s, lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: undefined} : e))};
-    case 'drop': {
+      return {
+        ...s,
+        backgroundPrepPaused: true,
+        lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: a.error} : e)),
+      };
+    case 'outageFailure': {
+      if (!a.isCurrent) {
+        return {
+          ...s,
+          consecutiveOutageFailures: s.consecutiveOutageFailures + 1,
+          backgroundPrepPaused: true,
+          lineup: s.lineup.map((e) => (e.item.id === a.id && !e.payload ? {...e, error: a.error} : e)),
+        };
+      }
+      const nextCount = s.consecutiveOutageFailures + 1;
       const at = s.lineup.findIndex((e) => e.item.id === a.id);
       if (at < 0 || s.lineup[at].payload?.questions.some((q) => typeof s.answers[q.id] === 'number')) return s;
       const entry = s.lineup[at];
+      const droppedIds = s.droppedIds.includes(a.id) ? s.droppedIds : [...s.droppedIds, a.id];
+      const replacement = nextCount < 2 ? replacementFor({...s, droppedIds}, entry.targetLevel) : null;
+      if (replacement) {
+        const lineup = [...s.lineup];
+        lineup[at] = {item: replacement, targetLevel: entry.targetLevel};
+        const updated: DlptSessionState = {
+          ...s,
+          lineup,
+          droppedIds,
+          consecutiveOutageFailures: nextCount,
+        };
+        if (s.rules.adaptive) {
+          const maxPossible = lineup.length + unusedCount(updated);
+          const planned = Math.min(s.planned, maxPossible);
+          return {
+            ...updated,
+            planned,
+            endedEarly: planned < s.intended ? 'pool_exhausted' : s.endedEarly,
+          };
+        }
+        return updated;
+      }
+      // Second failed passage in a row (or no unused replacement left): stop looping and show Try again.
+      return {
+        ...s,
+        consecutiveOutageFailures: nextCount,
+        backgroundPrepPaused: true,
+        lineup: s.lineup.map((e, i) => (i === at ? {...e, error: a.error} : e)),
+      };
+    }
+    case 'retry':
+      return {
+        ...s,
+        consecutiveOutageFailures: 0,
+        backgroundPrepPaused: false,
+        lineup: s.lineup.map((e) => (e.item.id === a.id ? {...e, error: undefined} : e)),
+      };
+    case 'drop': {
+      const at = s.lineup.findIndex((e) => e.item.id === a.id);
+      if (at < 0) return s;
+      const entry = s.lineup[at];
+      const hasAnswers = entry.payload?.questions.some((q) => typeof s.answers[q.id] === 'number') ?? false;
+      if (hasAnswers && !a.force) return s;
+      const cleared = clearEntryState(s, entry);
       const droppedIds = s.droppedIds.includes(a.id) ? s.droppedIds : [...s.droppedIds, a.id];
       const replacement = replacementFor({...s, droppedIds}, entry.targetLevel);
       if (replacement) {
         const lineup = [...s.lineup];
         lineup[at] = {item: replacement, targetLevel: entry.targetLevel};
-        const updated: DlptSessionState = {...s, lineup, droppedIds};
+        const updated: DlptSessionState = {...s, ...cleared, lineup, droppedIds};
         if (s.rules.adaptive) {
           const maxPossible = lineup.length + unusedCount(updated);
           const planned = Math.min(s.planned, maxPossible);
@@ -330,10 +422,10 @@ export function dlptSessionReducer(s: DlptSessionState, a: DlptSessionAction): D
       const planned = s.rules.adaptive
         ? Math.min(Math.max(0, s.planned - 1), lineup.length + unusedCount({...s, lineup, droppedIds}))
         : lineup.length;
-      const adjustedIndex =
-        at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
+      const adjustedIndex = at < s.index ? Math.max(0, s.index - 1) : Math.min(s.index, Math.max(0, lineup.length - 1));
       const next: DlptSessionState = {
         ...s,
+        ...cleared,
         lineup,
         planned,
         droppedIds,
@@ -436,34 +528,40 @@ export function predictNextAdaptiveTarget(
  * Waits until the current passage has loaded so background work never competes with the passage on screen.
  */
 export function nextBackgroundTarget(s: DlptSessionState): BackgroundPrepTarget | null {
-  if (s.stage !== 'running') return null;
+  if (s.stage !== 'running' || s.backgroundPrepPaused) return null;
   const current = currentEntry(s);
   if (!current?.payload) return null;
-  if (!s.rules.adaptive) {
-    const nextIdx = s.index + 1;
-    const next = s.lineup[nextIdx];
-    if (!next || next.payload || next.error) return null;
-    return {kind: 'lineup', index: nextIdx, item: next.item, targetLevel: next.targetLevel};
-  }
-  const predicted = predictNextAdaptiveTarget(s);
-  return predicted ? {kind: 'adaptive', ...predicted} : null;
+  // Adaptive sets (Spanish Test-like) pick the next passage from the final answers when Next is tapped;
+  // preloading before then would fire speculative Gemini calls whenever the learner changes an answer.
+  if (s.rules.adaptive) return null;
+  const nextIdx = s.index + 1;
+  const next = s.lineup[nextIdx];
+  if (!next || next.payload || next.error) return null;
+  return {kind: 'lineup', index: nextIdx, item: next.item, targetLevel: next.targetLevel};
 }
 
 export type PassageFailureKind = 'rate_limited' | 'replace_immediately' | 'retry_then_replace';
+
+/** True when a failure belongs strictly to one passage (e.g. too short, missing, invalid), not a service outage. */
+export function isPassageSpecificFailure(err: unknown): boolean {
+  const rec = err && typeof err === 'object' ? (err as {status?: unknown; code?: unknown}) : null;
+  const status = typeof rec?.status === 'number' ? rec.status : undefined;
+  const code = typeof rec?.code === 'string' ? rec.code : undefined;
+  return status === 422 || status === 404 || status === 400 || code === 'passage_too_short';
+}
 
 /**
  * Decides how the DLPT session should recover from a failed passage load:
  * - 429 rate limits stop and inform the learner instead of burning through the pool.
  * - 422 (too short), 404 (gone) and 400 are permanent for this passage: silently switch to another passage at once.
- * - Transient failures (504/502/503/network/timeout) retry once automatically unless the server already spent >= 20 s
- *   timing out on its own retries, in which case we switch straight to another passage.
+ * - Transient/service failures (500/502/503/504/network/timeout) retry once automatically unless the server already
+ *   spent >= 20 s timing out on its own retries.
  */
 export function classifyPassageFailure(err: unknown, elapsedMs = 0): PassageFailureKind {
-  const rec = err && typeof err === 'object' ? (err as {status?: unknown; code?: unknown}) : null;
+  const rec = err && typeof err === 'object' ? (err as {status?: unknown}) : null;
   const status = typeof rec?.status === 'number' ? rec.status : undefined;
-  const code = typeof rec?.code === 'string' ? rec.code : undefined;
   if (status === 429) return 'rate_limited';
-  if (status === 422 || status === 404 || status === 400 || code === 'passage_too_short') {
+  if (isPassageSpecificFailure(err)) {
     return 'replace_immediately';
   }
   if (elapsedMs >= 20_000) return 'replace_immediately';
@@ -472,13 +570,13 @@ export function classifyPassageFailure(err: unknown, elapsedMs = 0): PassageFail
 
 export type PassageLoadResult =
   | {ok: true; payload: DlptPassagePayload; attempts: number}
-  | {ok: false; kind: 'rate_limited' | 'replace'; error: string; attempts: number};
+  | {ok: false; kind: 'rate_limited' | 'replace'; error: string; attempts: number; isOutage?: boolean};
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Loads one passage with at most one automatic retry for transient failures. Permanent per-passage failures (such as
- * a short snippet) return `kind: 'replace'` immediately so the session can silently swap in another candidate.
+ * a short snippet) return `kind: 'replace'` immediately with `isOutage: false` so they swap silently.
  */
 export async function loadPassageWithRetry(
   loader: () => Promise<DlptPassagePayload>,
@@ -496,10 +594,16 @@ export async function loadPassageWithRetry(
     const firstKind = classifyPassageFailure(firstErr, now() - firstStart);
     const firstMsg = firstErr instanceof Error ? firstErr.message : 'This passage could not be prepared.';
     if (firstKind === 'rate_limited') {
-      return {ok: false, kind: 'rate_limited', error: firstMsg, attempts: 1};
+      return {ok: false, kind: 'rate_limited', isOutage: true, error: firstMsg, attempts: 1};
     }
     if (firstKind === 'replace_immediately') {
-      return {ok: false, kind: 'replace', error: firstMsg, attempts: 1};
+      return {
+        ok: false,
+        kind: 'replace',
+        isOutage: !isPassageSpecificFailure(firstErr),
+        error: firstMsg,
+        attempts: 1,
+      };
     }
     if (retryDelayMs > 0) await sleep(retryDelayMs);
     try {
@@ -511,6 +615,7 @@ export async function loadPassageWithRetry(
       return {
         ok: false,
         kind: secondKind === 'rate_limited' ? 'rate_limited' : 'replace',
+        isOutage: secondKind === 'rate_limited' || !isPassageSpecificFailure(secondErr),
         error: secondMsg,
         attempts: 2,
       };

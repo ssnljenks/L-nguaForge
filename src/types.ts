@@ -373,6 +373,12 @@ export interface BriefItem {
   title: string;
   sourceName: string;
   sourceUrl: string;
+  /** Feed author byline when provided by the publisher's RSS/Atom item. */
+  author?: string;
+  /** Content license name when configured for the publisher (e.g. "CC BY 3.0"). */
+  licenseName?: string;
+  /** Link to the license deed (e.g. "https://creativecommons.org/licenses/by/3.0/"). */
+  licenseUrl?: string;
   audioUrl?: string;
   mediaType: BriefMediaType;
   language: TargetLanguage;
@@ -432,6 +438,9 @@ export interface DlptPoolItem {
   title: string;
   sourceName: string;
   sourceUrl: string;
+  author?: string;
+  licenseName?: string;
+  licenseUrl?: string;
   sourceKind: BriefSourceKind;
   language: TargetLanguage;
   dialectId: string;
@@ -456,6 +465,9 @@ export interface DlptPassage {
   title: string;
   sourceName: string;
   sourceUrl: string;
+  author?: string;
+  licenseName?: string;
+  licenseUrl?: string;
   sourceKind: BriefSourceKind;
   /** rss = the publisher's feed text; article = opening of the linked article (fetched on demand); practice = not real news. */
   passageSource: 'rss' | 'article' | 'practice' | 'transcript';
@@ -509,6 +521,9 @@ export interface BriefDrill {
   mediaType?: BriefMediaType;
   sourceName?: string;
   sourceUrl?: string;
+  author?: string;
+  licenseName?: string;
+  licenseUrl?: string;
   audioUrl?: string;
   questions: BriefDrillQuestion[];
   keyVocabulary?: Array<{term: string; meaning: string}>;

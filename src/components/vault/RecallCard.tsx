@@ -228,7 +228,11 @@ export const RecallCard: React.FC<RecallCardProps> = ({
           <div
             role="button"
             tabIndex={0}
-            aria-label={isFlipped ? 'Flashcard answer side, tap to flip to prompt' : 'Flashcard prompt side, tap to flip to answer'}
+            aria-label={
+              isFlipped
+                ? 'Flashcard answer side, tap to flip to prompt'
+                : 'Flashcard prompt side, tap to flip to answer'
+            }
             data-testid="recall-card-surface"
             data-flipped={isFlipped ? 'true' : 'false'}
             onClick={handleCardSurfaceClick}

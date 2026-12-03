@@ -207,17 +207,24 @@ test('routes: pool returns metadata only; passage validates input and returns te
     item({
       id: 'short-for-2',
       rawContent: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
-      studyExcerpt: 'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
+      studyExcerpt:
+        'El mercado abre hoy a las siete de la mañana con precios nuevos para todos los vecinos del barrio.',
     }),
   ]);
   const poolL1 = (await (await fetch(`${base}/dlpt/pool?language=es&level=1&skill=reading&count=3`)).json()) as {
     items: {id: string}[];
   };
-  assert.ok(poolL1.items.some((i) => i.id === 'short-for-2'), '19 words is usable at level 1');
+  assert.ok(
+    poolL1.items.some((i) => i.id === 'short-for-2'),
+    '19 words is usable at level 1'
+  );
   const poolL2 = (await (await fetch(`${base}/dlpt/pool?language=es&level=2&skill=reading&count=3`)).json()) as {
     items: {id: string}[];
   };
-  assert.ok(!poolL2.items.some((i) => i.id === 'short-for-2'), '19 words is filtered out before building a level 2 set');
+  assert.ok(
+    !poolL2.items.some((i) => i.id === 'short-for-2'),
+    '19 words is filtered out before building a level 2 set'
+  );
   assert.ok(poolL2.items.some((i) => i.id === 'long-for-2'));
 });
 
@@ -234,8 +241,10 @@ test('preparePool filters by level, pre-checks fetchable articles in parallel, a
     item({id: 'ready-1', publishedAt: '2026-11-30T10:00:00.000Z'}),
     item({
       id: 'too-short-no-fetch',
-      rawContent: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
-      studyExcerpt: 'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+      rawContent:
+        'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
+      studyExcerpt:
+        'Veinte palabras cortas que no alcanzan para nivel dos en una lectura de práctica del sistema de noticias locales hoy.',
     }),
     item({
       id: 'good-article',
@@ -284,7 +293,11 @@ test('bad questions are discarded and regenerated once when quality checks drop 
             sourceQuote: quote,
             choices: [
               {text: 'An expansion of public libraries', justification: 'Stated in the opening.', trapType: 'none'},
-              {text: 'A closure of public libraries', justification: 'Opposite of the passage.', trapType: 'wrong_detail'},
+              {
+                text: 'A closure of public libraries',
+                justification: 'Opposite of the passage.',
+                trapType: 'wrong_detail',
+              },
               {text: 'A new metro line in town', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
               {text: 'A rise in municipal taxes', justification: 'Not mentioned in text.', trapType: 'not_in_passage'},
             ],
@@ -317,9 +330,21 @@ test('bad questions are discarded and regenerated once when quality checks drop 
           sourceQuote: quote,
           choices: [
             {text: 'In neighborhoods across the city', justification: 'Directly stated in text.', trapType: 'none'},
-            {text: 'Only in rural farming villages', justification: 'Contradicts city neighborhoods.', trapType: 'wrong_detail'},
-            {text: 'Inside university laboratories', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
-            {text: 'In neighboring foreign capitals', justification: 'Not mentioned at all.', trapType: 'not_in_passage'},
+            {
+              text: 'Only in rural farming villages',
+              justification: 'Contradicts city neighborhoods.',
+              trapType: 'wrong_detail',
+            },
+            {
+              text: 'Inside university laboratories',
+              justification: 'Not mentioned at all.',
+              trapType: 'not_in_passage',
+            },
+            {
+              text: 'In neighboring foreign capitals',
+              justification: 'Not mentioned at all.',
+              trapType: 'not_in_passage',
+            },
           ],
           targetVocabulary: [{term: 'barrios', english: 'neighborhoods'}],
         },
@@ -432,4 +457,137 @@ test('Level 3 reading rejects 1-paragraph snippets, caps multi-paragraph passage
     'literal detail items are rejected at Level 3'
   );
   assert.match(prompts[0].contents, /NUANCE, IMPLICIT MEANING/i);
+});
+
+test('uses MODELS.standard (gemini-3.8-flash), caps a passage at 3 Gemini calls, and prefers verified items', async () => {
+  const {MODELS} = await import('./config.ts');
+  const svc = new BriefService();
+  svc.useFixtureItems([item({id: 'cap-test', ilrLevel: '2'})]);
+  const dlpt = new DlptService(svc);
+
+  // Case 1: pass 1 passes deterministic checks (>= count=2), verify drops 1, regen runs as call 3; no 4th call!
+  const modelsUsed: string[] = [];
+  let totalGeminiCalls = 0;
+  let verifyCalls = 0;
+  let genCalls = 0;
+  const capModel: GenerateStructured = async (req) => {
+    totalGeminiCalls += 1;
+    modelsUsed.push(req.model);
+    if (req.emptyMessage === DLPT_VERIFY_EMPTY_MESSAGE) {
+      verifyCalls += 1;
+      // Keep only question 1 (type: inference), reject question 2 so regen is triggered within the 3-call cap.
+      return {
+        answers: [
+          {question: 1, answer: 'A', alsoDefensible: []},
+          {question: 2, answer: 'B', alsoDefensible: []},
+        ],
+      };
+    }
+    genCalls += 1;
+    const block = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n([\s\S]*?)\n<<<END SOURCE_PASSAGE/.exec(req.contents)?.[1] ?? '';
+    const quote = block.split(/\s+/).slice(0, 8).join(' ');
+    const makeItem = (n: number, qType: string, stem: string) => ({
+      questionEnglish: stem,
+      questionType: qType,
+      correctIndex: 0,
+      sourceQuote: quote,
+      choices: [
+        {text: `Verified answer concept ${n}`, justification: 'Supported directly.', trapType: 'none'},
+        {text: `Unmentioned district plan ${n}`, justification: 'Not in passage.', trapType: 'not_in_passage'},
+        {text: `Different budget target ${n}`, justification: 'Wrong detail.', trapType: 'wrong_detail'},
+        {text: `Unsupported claim about schools ${n}`, justification: 'Not in passage.', trapType: 'not_in_passage'},
+      ],
+      targetVocabulary: [{term: 'bibliotecas', english: 'libraries'}],
+    });
+    if (genCalls === 1) {
+      return {
+        questions: [
+          makeItem(1, 'inference', 'What does the passage imply about city libraries?'),
+          makeItem(2, 'main_idea', 'What is the main focus of the municipal announcement?'),
+        ],
+      };
+    }
+    return {
+      questions: [
+        makeItem(3, 'detail', 'Where will the new plan be implemented across town?'),
+        makeItem(4, 'inference', 'What can be concluded about public access to books?'),
+      ],
+    };
+  };
+
+  const res = await dlpt.buildPassage(svc.getItemById('cap-test')!, 'reading', '2', capModel);
+  assert.equal(totalGeminiCalls, 3, 'never exceeds 3 Gemini calls per passage');
+  assert.equal(verifyCalls, 1, 'does not make a 4th verify call after regen when 2 calls were already spent');
+  assert.equal(genCalls, 2);
+  assert.equal(modelsUsed[0], MODELS.standard, 'initial question generation uses gemini-3.8-flash');
+  assert.equal(modelsUsed[2], MODELS.standard, 'regeneration uses gemini-3.8-flash');
+  assert.equal(res.questions.length, 2);
+  // Verified item from pass 1 must always be kept ahead of unverified regen fill items.
+  assert.equal(res.questions[0].question, 'What does the passage imply about city libraries?');
+
+  // Case 2: deterministic shortfall on pass 1 regenerates BEFORE verifyAnswers so all items verify in 3 calls.
+  const svc2 = new BriefService();
+  svc2.useFixtureItems([item({id: 'det-short', ilrLevel: '2'})]);
+  const dlpt2 = new DlptService(svc2);
+  const callOrder: string[] = [];
+  let gen2 = 0;
+  const detShortModel: GenerateStructured = async (req) => {
+    if (req.emptyMessage === DLPT_VERIFY_EMPTY_MESSAGE) {
+      callOrder.push('verify');
+      return {answers: [1, 2, 3].map((question) => ({question, answer: 'A', alsoDefensible: []}))};
+    }
+    gen2 += 1;
+    callOrder.push(`gen${gen2}`);
+    assert.equal(req.model, MODELS.standard);
+    const block = /<<<BEGIN SOURCE_PASSAGE \w+>>>\n([\s\S]*?)\n<<<END SOURCE_PASSAGE/.exec(req.contents)?.[1] ?? '';
+    const quote = block.split(/\s+/).slice(0, 8).join(' ');
+    const mk = (id: number, stem: string, qQuote = quote) => ({
+      questionEnglish: stem,
+      questionType: id === 1 ? 'main_idea' : 'detail',
+      correctIndex: 0,
+      sourceQuote: qQuote,
+      choices: [
+        {text: `Plan choice alpha ${id}`, justification: 'Stated clearly.', trapType: 'none'},
+        {text: `Unrelated transit policy ${id}`, justification: 'Not mentioned.', trapType: 'not_in_passage'},
+        {text: `Hospital privatization effort ${id}`, justification: 'Not mentioned.', trapType: 'not_in_passage'},
+        {text: `Foreign trade tariff rule ${id}`, justification: 'Not mentioned.', trapType: 'not_in_passage'},
+      ],
+      targetVocabulary: [{term: 'bibliotecas', english: 'libraries'}],
+    });
+    if (gen2 === 1) {
+      return {
+        questions: [
+          mk(1, 'What is the main focus of the report?'),
+          mk(2, 'Broken quote question', 'palabras totalmente inventadas fuera del texto'),
+        ],
+      };
+    }
+    return {questions: [mk(3, 'According to the report, what does the government announce?')]};
+  };
+
+  const res2 = await dlpt2.buildPassage(svc2.getItemById('det-short')!, 'reading', '2', detShortModel);
+  assert.deepEqual(
+    callOrder,
+    ['gen1', 'gen2', 'verify'],
+    'regenerates before verify so total stays at 3 verified calls'
+  );
+  assert.equal(res2.questions.length, 2);
+});
+
+test('DlptService.buildPassage forwards author and CC BY 3.0 license attribution onto the passage payload', async () => {
+  const svc = new BriefService();
+  svc.useFixtureItems([
+    item({
+      id: 'gv-attr',
+      sourceName: 'Global Voices en Español',
+      author: 'Laura Vidal',
+      licenseName: 'CC BY 3.0',
+      licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    }),
+  ]);
+  const dlpt = new DlptService(svc);
+  const built = await dlpt.buildPassage(svc.getItemById('gv-attr')!, 'reading', '2', questionModel());
+  assert.equal(built.passage.author, 'Laura Vidal');
+  assert.equal(built.passage.licenseName, 'CC BY 3.0');
+  assert.equal(built.passage.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
 });

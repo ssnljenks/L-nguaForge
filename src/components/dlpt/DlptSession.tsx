@@ -258,7 +258,9 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
           if (result.ok) {
             dispatch({type: 'loaded', id: target.item.id, payload: result.payload});
           } else if (result.kind === 'rate_limited') {
-            if (isCurrent) dispatch({type: 'loadFailed', id: target.item.id, error: result.error});
+            dispatch({type: 'loadFailed', id: target.item.id, error: result.error});
+          } else if (result.isOutage) {
+            dispatch({type: 'outageFailure', id: target.item.id, error: result.error, isCurrent});
           } else {
             dispatch({type: 'drop', id: target.item.id});
           }
@@ -278,17 +280,8 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
     if (!bg) return;
     if (bg.kind === 'lineup') {
       loadEntry(session.lineup[bg.index], false);
-    } else {
-      const key = cacheKey(bg.item.id, bg.targetLevel);
-      if (prefetched.current.has(key) || inFlight.current.has(key)) return;
-      void ensureLoaded(bg.item, bg.targetLevel).then((result) => {
-        if (!mountedRef.current) return;
-        if (!result.ok && result.kind === 'replace') {
-          dispatch({type: 'discardCandidate', id: bg.item.id});
-        }
-      });
     }
-  }, [cacheKey, ensureLoaded, loadEntry, session]);
+  }, [loadEntry, session]);
 
   // New passage: stop audio, move focus and scroll to the top of the passage.
   const entryId = entry?.item.id;
@@ -337,6 +330,7 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
 
   const payload = entry?.payload;
   const questions = payload?.questions ?? [];
+  const hasAnswers = questions.some((q) => typeof session.answers[q.id] === 'number');
   const allAnswered = questions.length > 0 && questions.every((q) => typeof session.answers[q.id] === 'number');
   const showText = !listening || (rules.instantFeedback && allAnswered);
   const nextAllowed = canAdvance(session);
@@ -492,7 +486,11 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
           )}
 
           {entry?.error ? (
-            <div role="alert" className="rounded-xl border border-[#F87171]/40 bg-red-950/30 p-4 space-y-3">
+            <div
+              role="alert"
+              data-testid="dlpt-passage-error"
+              className="rounded-xl border border-[#F87171]/40 bg-red-950/30 p-4 space-y-3"
+            >
               <p className="text-sm text-red-200">{entry.error}</p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -535,8 +533,11 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
                 audioPlays={rules.audioPlays}
                 tone={rules.toneBeforeSecondPlay}
                 naturalVoice={naturalVoice}
+                audioDone={Boolean(session.audioDone[payload.passage.id])}
+                hasAnswers={hasAnswers}
                 onAudioDone={() => dispatch({type: 'audioDone', id: payload.passage.id})}
-                onAudioBroken={() => dispatch({type: 'drop', id: payload.passage.id})}
+                onContinueWithoutAudio={() => dispatch({type: 'audioDone', id: payload.passage.id})}
+                onAudioBroken={() => dispatch({type: 'drop', id: payload.passage.id, force: true})}
                 allowFlag={rules.allowFlag}
                 flagged={Boolean(session.flagged[payload.passage.id])}
                 onFlag={(flagged) => dispatch({type: 'flag', id: payload.passage.id, flagged})}

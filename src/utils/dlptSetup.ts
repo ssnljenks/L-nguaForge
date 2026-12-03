@@ -99,7 +99,7 @@ export function describeSkill(skill: DlptSkill, language: TargetLanguage): strin
   if (language === 'es') {
     return skill === 'listening'
       ? 'Spanish DLPT5-CA Listening: spoken passages up to ~2.5 min, up to 3 questions each, 3-hour test (at least 30 questions).'
-      : 'Spanish DLPT5-CA Reading: written passages up to ~500 words, up to 5 questions each, 3-hour test (at least 35 questions).';
+      : 'Spanish DLPT5-CA Reading: written passages up to ~500 words, up to 3 questions each here (up to 5 questions on the real 3-hour test, at least 35 questions).';
   }
   return skill === 'listening'
     ? 'Portuguese DLPT5 Lower-Range Listening: spoken passages up to ~2 min, up to 2 questions each, 3-hour test (about 60 questions across ~37 passages).'

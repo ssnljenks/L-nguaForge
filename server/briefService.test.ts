@@ -344,11 +344,20 @@ test('unparseable feed dates fall back to now instead of dropping the feed (REVI
   assert.ok(titles.includes('Fecha rota') && titles.includes('Fecha buena'));
 });
 
-test('server/sources.json lists only real, fetchable feeds (REVIEW L-7)', () => {
+test('server/sources.json lists only real, fetchable feeds and excludes disabled ones (REVIEW L-7)', () => {
   const sources = new BriefService().getSources();
-  assert.ok(sources.length >= 6);
+  assert.ok(sources.length >= 8);
   assert.equal(new Set(sources.map((s) => s.id)).size, sources.length, 'unique ids');
+  const disabledIds = new Set(['es-un-news-text', 'pt-agenciabrasil-text']);
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  for (const gvId of ['es-globalvoices-text', 'pt-globalvoices-text']) {
+    const gv = byId.get(gvId);
+    assert.ok(gv, `${gvId} should be enabled now that author and CC BY 3.0 attribution are displayed`);
+    assert.equal(gv.licenseName, 'CC BY 3.0');
+    assert.equal(gv.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
+  }
   for (const source of sources) {
+    assert.ok(!disabledIds.has(source.id), `disabled source ${source.id} should not be loaded`);
     assert.ok(!/example\.(com|org|net)|placeholder/i.test(source.url), `placeholder feed ${source.id}`);
     assert.ok(isSafeFeedUrl(source.url), `${source.id} passes the URL check`);
     assert.ok(source.url.startsWith('https://'), `${source.id} uses https`);
@@ -535,4 +544,43 @@ test('practice passages stay drillable as a labelled fallback, never presented a
   const drill = await svc.generateDrill(practice.id, quotingDrillModel([]));
   assert.equal(drill.passageSource, 'practice');
   assert.equal(drill.sourceKind, 'practice');
+});
+
+test('CC BY 3.0 author and license metadata flow from RSS into feed, DLPT pool, and drills, with publisher fallback when author is absent', async () => {
+  const ccSource: SourceFeedConfig = {
+    ...textSource,
+    id: 'gv-test',
+    name: 'Global Voices Test',
+    licenseName: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+  };
+  const xml =
+    `<?xml version="1.0"?><rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>` +
+    `<item><title>Con autor</title><link>https://news.test/with-author</link><dc:creator><![CDATA[Laura Vidal]]></dc:creator><description>${PUBLISHER_TEXT}</description></item>` +
+    `<item><title>Sin autor</title><link>https://news.test/no-author</link><description>${PUBLISHER_TEXT}</description></item>` +
+    `</channel></rss>`;
+  const svc = serviceWith([ccSource], {[ccSource.url]: xml});
+  await svc.refreshFeeds(generate);
+
+  const items = svc
+    .getFeed({language: 'es', mediaType: 'text'})
+    .items.filter((i) => i.sourceName === 'Global Voices Test');
+  const withAuthor = items.find((i) => i.title === 'Con autor');
+  const withoutAuthor = items.find((i) => i.title === 'Sin autor');
+  assert.ok(withAuthor && withoutAuthor);
+  assert.equal(withAuthor.author, 'Laura Vidal');
+  assert.equal(withAuthor.licenseName, 'CC BY 3.0');
+  assert.equal(withAuthor.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
+  assert.equal(withoutAuthor.author, undefined, 'falls back to publisher name only when author tag is absent');
+  assert.equal(withoutAuthor.licenseName, 'CC BY 3.0');
+
+  const poolItem = svc.toDlptPoolItem(svc.getItemById(withAuthor.id)!);
+  assert.equal(poolItem.author, 'Laura Vidal');
+  assert.equal(poolItem.licenseName, 'CC BY 3.0');
+  assert.equal(poolItem.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
+
+  const drill = await svc.generateDrill(withAuthor.id, quotingDrillModel([]));
+  assert.equal(drill.author, 'Laura Vidal');
+  assert.equal(drill.licenseName, 'CC BY 3.0');
+  assert.equal(drill.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
 });

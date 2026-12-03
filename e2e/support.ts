@@ -55,6 +55,12 @@ function installSpeechStubs(utterances: string[]) {
   Object.defineProperty(window, 'SpeechRecognition', {value: FakeRecognition, configurable: true});
   Object.defineProperty(window, 'webkitSpeechRecognition', {value: FakeRecognition, configurable: true});
 
+  const audioControl = {
+    refuse: false,
+    plan: [] as Array<'ok' | 'fail'>,
+    plays: 0,
+    failDeviceVoice: false,
+  };
   const synth = {
     speaking: false,
     pending: false,
@@ -64,7 +70,11 @@ function installSpeechStubs(utterances: string[]) {
     cancel() {},
     pause() {},
     resume() {},
-    speak(utterance: {onstart?: Listener; onend?: Listener}) {
+    speak(utterance: {onstart?: Listener; onend?: Listener; onerror?: Listener}) {
+      if (audioControl.failDeviceVoice) {
+        setTimeout(() => utterance.onerror?.({error: 'synthesis-failed'}), 0);
+        return;
+      }
       setTimeout(() => utterance.onstart?.(), 0);
       setTimeout(() => utterance.onend?.(), 50);
     },
@@ -77,10 +87,19 @@ function installSpeechStubs(utterances: string[]) {
   // Like browser speech, they are stubbed: the clip "plays" for ~60 ms and ends, without the media backend.
   // Playwright's WebKit on Linux stalls its media stack after many real clips in one browser (CI: the page froze
   // right after the TTS response, and the retry in a fresh browser passed). `window.e2eAudio.refuse(true)` makes
-  // play() reject like an autoplay refusal. Audio created with a URL (OPI clip replay) and <audio> elements in the
-  // page (Brief) stay real.
-  const audioControl = {refuse: false};
-  (window as unknown as {e2eAudio: unknown}).e2eAudio = {refuse: (on: boolean) => (audioControl.refuse = on)};
+  // play() reject like an autoplay refusal, and `window.e2eAudio.setPlan(['ok', 'fail'])` scripts playback failures.
+  // Audio created with a URL (OPI clip replay) and <audio> elements in the page (Brief) stay real.
+  (window as unknown as {e2eAudio: unknown}).e2eAudio = {
+    refuse: (on: boolean) => (audioControl.refuse = on),
+    setPlan: (plan: Array<'ok' | 'fail'>) => {
+      audioControl.plan = [...plan];
+      audioControl.failDeviceVoice = false;
+    },
+    plays: () => audioControl.plays,
+    resetPlays: () => {
+      audioControl.plays = 0;
+    },
+  };
   const RealAudio = window.Audio;
   class StubAudio extends EventTarget {
     src = '';
@@ -97,6 +116,15 @@ function installSpeechStubs(utterances: string[]) {
     play() {
       if (audioControl.refuse) {
         return Promise.reject(new DOMException('play() can only be initiated by a user gesture.', 'NotAllowedError'));
+      }
+      if (!this.muted) {
+        const next = audioControl.plan.length > 0 ? audioControl.plan.shift() : 'ok';
+        if (next === 'fail') {
+          audioControl.failDeviceVoice = true;
+          return Promise.reject(new DOMException('Simulated audio failure', 'EncodingError'));
+        }
+        audioControl.failDeviceVoice = false;
+        audioControl.plays += 1;
       }
       this.paused = false;
       this.ended = false;

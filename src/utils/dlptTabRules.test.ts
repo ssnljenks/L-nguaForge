@@ -76,3 +76,13 @@ test('Reading rules never mention audio or replay; Listening rules describe spok
     }
   }
 });
+
+test('Reading rules notes reflect the 3-question cap in this app while citing the real-test guide max', () => {
+  for (const language of ['es', 'pt'] as const) {
+    for (const mode of ['practice', 'test'] as const) {
+      const notesText = getDlptTabRules(language, 'reading', mode).notes.join(' ');
+      assert.match(notesText, /Up to 3 questions per passage here/);
+      assert.ok(!/Up to 5 questions per passage\./i.test(notesText));
+    }
+  }
+});

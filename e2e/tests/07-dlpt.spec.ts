@@ -370,9 +370,9 @@ test('DLPT: when fewer usable passages exist, a smaller set finishes gracefully 
   await expect(results.getByTestId('dlpt-shortened-note')).toContainText('Only 2 passages were available');
 });
 
-test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, paragraph breaks preserved after feedback', async ({
+test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, inline CC BY 3.0 attribution, and paragraph breaks preserved', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.goto('/');
   await gotoTab(page, 'DLPT');
   await setUp(page, {skill: 'Reading', level: '3', mode: 'Practice'});
@@ -382,6 +382,16 @@ test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, paragr
   const qCount = await questions(page).count();
   expect(qCount).toBeGreaterThanOrEqual(1);
   expect(qCount).toBeLessThanOrEqual(3);
+
+  // Passage 1 has author + CC BY 3.0 license metadata rendered inline on the source line.
+  const source = page.getByTestId('dlpt-source');
+  await expect(source.getByTestId('dlpt-source-author')).toContainText('By Laura Vidal');
+  await expect(source.getByTestId('dlpt-source-license')).toContainText('CC BY 3.0');
+  await expect(source.getByTestId('dlpt-source-license')).toHaveAttribute(
+    'href',
+    'https://creativecommons.org/licenses/by/3.0/'
+  );
+  await checkScreen(page, testInfo, '20-dlpt-level3-attribution');
 
   const passageEl = page.getByTestId('dlpt-passage-text');
   const rawText = (await passageEl.textContent()) ?? '';
@@ -393,4 +403,122 @@ test('DLPT Level 3 reading: multi-paragraph passage, at most 3 questions, paragr
   await expect(passageEl.locator('mark')).toBeVisible();
   const afterHighlight = (await passageEl.textContent()) ?? '';
   expect(afterHighlight.split(/\n\s*\n/).filter(Boolean).length).toBeGreaterThanOrEqual(2);
+
+  // Passage 2 has CC BY 3.0 license metadata without an author tag: falls back cleanly to publisher + license.
+  await page.getByTestId('dlpt-next').click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(source.getByTestId('dlpt-source-author')).toHaveCount(0);
+  await expect(source.getByTestId('dlpt-source-license')).toContainText('CC BY 3.0');
+});
+
+test('DLPT: persistent AI/server outage stops after 2 passages with Try again instead of burning the pool', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+
+  let passageRequests = 0;
+  await page.route('**/api/dlpt/passage', async (route) => {
+    passageRequests += 1;
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({error: 'The AI service is temporarily unavailable.'}),
+    });
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  const errorBox = page.getByTestId('dlpt-passage-error');
+  await expect(errorBox).toBeVisible({timeout: 15_000});
+  await expect(errorBox).toContainText('temporarily unavailable');
+  // At most 2 passages attempted (up to 2 attempts each = 4 HTTP calls), never the whole pool.
+  expect(passageRequests).toBeLessThanOrEqual(4);
+  expect(passageRequests).toBeGreaterThanOrEqual(2);
+
+  await page.unroute('**/api/dlpt/passage');
+  await errorBox.getByRole('button', {name: 'Try again'}).click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3');
+});
+
+test('DLPT Test-like listening: mid-passage audio failure recovers via Try audio again, Continue without audio, or Skip after answering', async ({
+  page,
+}, testInfo) => {
+  type E2EAudioWin = {
+    e2eAudio: {
+      setPlan: (plan: Array<'ok' | 'fail'>) => void;
+      plays: () => number;
+      resetPlays: () => void;
+    };
+  };
+
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Test-like'});
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+
+  // 1) Failure before any play finishes: only Try audio again and Skip this passage appear (no Continue without audio).
+  await page.evaluate(() => (window as unknown as E2EAudioWin).e2eAudio.setPlan(['fail']));
+  await page.getByTestId('dlpt-play-btn').click();
+  const errorAlert = page.getByTestId('dlpt-audio-error');
+  await expect(errorAlert).toBeVisible({timeout: 10_000});
+  await expect(errorAlert.getByTestId('dlpt-audio-retry')).toBeVisible();
+  await expect(errorAlert.getByTestId('dlpt-audio-skip')).toBeVisible();
+  await expect(errorAlert.getByTestId('dlpt-audio-continue')).toHaveCount(0);
+
+  // 2) Retry -> Play 1 succeeds, Play 2 fails -> answer Q1 -> all three recovery buttons appear.
+  await page.evaluate(() => (window as unknown as E2EAudioWin).e2eAudio.setPlan(['ok', 'fail']));
+  await errorAlert.getByTestId('dlpt-audio-retry').click();
+  await expect(errorAlert).toBeVisible({timeout: 15_000});
+  await questions(page).first().getByRole('radio').first().check();
+  await expect(questions(page).first().getByRole('radio').first()).toBeChecked();
+  await expect(errorAlert.getByTestId('dlpt-audio-retry')).toBeVisible();
+  await expect(errorAlert.getByTestId('dlpt-audio-continue')).toBeVisible();
+  await expect(errorAlert.getByTestId('dlpt-audio-skip')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await checkScreen(page, testInfo, '21-dlpt-audio-recovery');
+
+  // 3) Skip this passage after answering clears partial answers and swaps in a fresh passage in slot 1.
+  await errorAlert.getByTestId('dlpt-audio-skip').click();
+  await expect(errorAlert).toHaveCount(0);
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3');
+  await expect(questions(page).first().getByRole('radio').first()).not.toBeChecked();
+
+  // 4) On the fresh Passage 1: Play 1 succeeds, Play 2 fails, then Try audio again plays ONLY the remaining 1 play.
+  await page.evaluate(() => {
+    const ctrl = (window as unknown as E2EAudioWin).e2eAudio;
+    ctrl.resetPlays();
+    ctrl.setPlan(['ok', 'fail', 'ok']);
+  });
+  await page.getByTestId('dlpt-play-btn').click();
+  await expect(errorAlert).toBeVisible({timeout: 15_000});
+  await errorAlert.getByTestId('dlpt-audio-retry').click();
+  await expect(page.getByTestId('dlpt-play-btn')).toHaveText(/Played twice · no more replays/, {timeout: 15_000});
+  await expect(page.getByTestId('dlpt-play-btn')).toBeDisabled();
+  const totalPlays = await page.evaluate(() => (window as unknown as E2EAudioWin).e2eAudio.plays());
+  expect(totalPlays).toBe(2);
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 2 of 3');
+
+  // 5) On Passage 2: Play 1 succeeds, Play 2 fails, learner answers Q1 and chooses Continue without audio.
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await page.evaluate(() => (window as unknown as E2EAudioWin).e2eAudio.setPlan(['ok', 'fail']));
+  await page.getByTestId('dlpt-play-btn').click();
+  await expect(errorAlert).toBeVisible({timeout: 15_000});
+  await questions(page).first().getByRole('radio').first().check();
+  await errorAlert.getByTestId('dlpt-audio-continue').click();
+  await expect(errorAlert).toHaveCount(0);
+  await expect(page.getByTestId('dlpt-play-btn')).toBeDisabled();
+  await expect(page.getByTestId('dlpt-play-btn')).toHaveText(/Continuing without audio/);
+  await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
+  await expect(questions(page).first().getByRole('radio').first()).toBeChecked();
+  // Spanish CA still requires all questions on the passage to be answered before Next appears.
+  await answerAll(page);
+  await expect(page.getByTestId('dlpt-next')).toBeVisible();
+  await page.getByTestId('dlpt-next').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 3 of 3');
 });

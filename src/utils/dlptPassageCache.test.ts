@@ -65,3 +65,22 @@ test('entries expire after 7 days, the cache is capped, and invalid data is igno
   store.setItem(DLPT_PASSAGE_CACHE_KEY, '{not json');
   assert.deepEqual(readPassageCache(2, store), []);
 });
+
+test('offline passage cache preserves author and CC BY 3.0 license attribution', () => {
+  const store = memoryStore();
+  const attributed = payload('gv1');
+  attributed.passage.author = 'Laura Vidal';
+  attributed.passage.licenseName = 'CC BY 3.0';
+  attributed.passage.licenseUrl = 'https://creativecommons.org/licenses/by/3.0/';
+  savePassage(attributed, 'reading', '3', 1000, store);
+
+  const restored = findCachedPassage('gv1', 'reading', '3', 2000, store);
+  assert.equal(restored?.passage.author, 'Laura Vidal');
+  assert.equal(restored?.passage.licenseName, 'CC BY 3.0');
+  assert.equal(restored?.passage.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
+
+  const offlineItem = cachedPool('es', 'reading', 2000, store)[0];
+  assert.equal(offlineItem.author, 'Laura Vidal');
+  assert.equal(offlineItem.licenseName, 'CC BY 3.0');
+  assert.equal(offlineItem.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
+});

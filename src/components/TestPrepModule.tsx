@@ -243,10 +243,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
 
       {/* Secondary Entries: Standalone Role-play + PREP & Interp Lab + Past Sessions */}
       {!isOpiCallActive && (
-        <section
-          aria-label="Additional OPI prep tools"
-          className="grid grid-cols-1 md:grid-cols-3 gap-3 pb-24 md:pb-0"
-        >
+        <section aria-label="Additional OPI prep tools" className="grid grid-cols-1 md:grid-cols-3 gap-3 pb-24 md:pb-0">
           {/* Standalone Role-play card with inline 1 / 2 / 3 level picker */}
           <div
             data-testid="test-prep-roleplay-card"

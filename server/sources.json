@@ -41,6 +41,7 @@
     "language": "es",
     "dialectId": "neutral_latam",
     "mediaType": "text",
+    "enabled": false,
     "allowArticleFetch": false
   },
   {
@@ -50,7 +51,10 @@
     "language": "es",
     "dialectId": "neutral_latam",
     "mediaType": "text",
-    "allowArticleFetch": false
+    "enabled": true,
+    "allowArticleFetch": false,
+    "licenseName": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
   },
   {
     "id": "pt-agenciabrasil-text",
@@ -59,6 +63,7 @@
     "language": "pt",
     "dialectId": "br_standard",
     "mediaType": "text",
+    "enabled": false,
     "allowArticleFetch": false
   },
   {
@@ -68,7 +73,10 @@
     "language": "pt",
     "dialectId": "br_standard",
     "mediaType": "text",
-    "allowArticleFetch": false
+    "enabled": true,
+    "allowArticleFetch": false,
+    "licenseName": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
   },
   {
     "id": "pt-bbc-brasil-text",
