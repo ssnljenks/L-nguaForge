@@ -176,6 +176,17 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
 
   useScreenWakeLock(live.isLive);
 
+  // The Live prompt and voice are fixed when a call starts. If the partner changes underneath a running call
+  // (dialect changed in the mission chip or Settings), end it so the old tutor doesn't keep talking.
+  const liveTutorIdRef = useRef(selectedTutor.id);
+  useEffect(() => {
+    if (liveTutorIdRef.current !== selectedTutor.id && live.isLive) {
+      ptt.reset();
+      live.endSession();
+    }
+    liveTutorIdRef.current = selectedTutor.id;
+  }, [selectedTutor.id, live, ptt]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -402,6 +413,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
         kind: 'kind' in item ? item.kind : undefined,
         workTalk: effectiveWorkTalk,
         domain: effectiveWorkTalk ? selectedDomain : undefined,
+        slangLevel,
       })
     );
     recordSavedTerm(item.term);

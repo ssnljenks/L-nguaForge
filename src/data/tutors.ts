@@ -1,4 +1,5 @@
 import type {GeminiLiveVoice, RoleplayRegister, TargetLanguage, VoiceGender} from '../types.ts';
+import {findDialect, getDialectInfo} from './dialects.ts';
 
 export interface LiveVoiceOption {
   id: GeminiLiveVoice;
@@ -37,6 +38,11 @@ export interface TutorColloquialExample {
   term: string;
   meaning: string;
   example: string;
+  /**
+   * True until a native speaker of this variety confirms the term, its meaning and its example (NATIVE-REVIEW.md, Part B).
+   * Set to false (or remove) once confirmed. Shown as "Unverified" on the local-expression card.
+   */
+  needsReview?: boolean;
 }
 
 export interface TutorPersona {
@@ -76,13 +82,38 @@ export const TUTORS: readonly TutorPersona[] = [
       'Lunfardo & River Plate fillers (che, dale, re)',
     ],
     slangExamples: [
-      {term: 'laburo', meaning: 'work / job', example: '¿Cómo estuvo el laburo hoy, che?'},
-      {term: 're copado', meaning: 'really cool / great', example: 'Ese lugar del barrio está re copado.'},
-      {term: 'bondi', meaning: 'city bus', example: 'Me tomé el bondi temprano para esquivar el tránsito.'},
-      {term: 'posta', meaning: 'for real / seriously', example: '¿Posta me decís? Qué buena noticia.'},
-      {term: 'bárbaro', meaning: 'awesome / sounds great', example: 'Dale, nos vemos el sábado, ¡bárbaro!'},
-      {term: 'quilombo', meaning: 'mess / hassle', example: 'El centro a las cinco es un quilombo bárbaro.'},
-      {term: 'che', meaning: 'hey / buddy', example: 'Che, ¿probaste las empanadas de la esquina?'},
+      {term: 'laburo', meaning: 'work / job', example: '¿Cómo estuvo el laburo hoy, che?', needsReview: true},
+      {
+        term: 're copado',
+        meaning: 'really cool / great',
+        example: 'Ese lugar del barrio está re copado.',
+        needsReview: true,
+      },
+      {
+        term: 'bondi',
+        meaning: 'city bus',
+        example: 'Me tomé el bondi temprano para esquivar el tránsito.',
+        needsReview: true,
+      },
+      {
+        term: 'posta',
+        meaning: 'for real / seriously',
+        example: '¿Posta me decís? Qué buena noticia.',
+        needsReview: true,
+      },
+      {
+        term: 'bárbaro',
+        meaning: 'awesome / sounds great',
+        example: 'Dale, nos vemos el sábado, ¡bárbaro!',
+        needsReview: true,
+      },
+      {
+        term: 'quilombo',
+        meaning: 'mess / hassle',
+        example: 'El centro a las cinco es un quilombo bárbaro.',
+        needsReview: true,
+      },
+      {term: 'che', meaning: 'hey / buddy', example: 'Che, ¿probaste las empanadas de la esquina?', needsReview: true},
     ],
     scenes: [
       {
@@ -129,17 +160,43 @@ export const TUTORS: readonly TutorPersona[] = [
       'Local Paisa words (parce, bacano, tinto, camello)',
     ],
     slangExamples: [
-      {term: 'parce', meaning: 'friend / buddy', example: '¡Qué más, parce! ¿Cómo va todo por allá?'},
+      {
+        term: 'parce',
+        meaning: 'friend / buddy',
+        example: '¡Qué más, parce! ¿Cómo va todo por allá?',
+        needsReview: true,
+      },
       {
         term: 'qué más pues',
         meaning: 'hey, how are you doing?',
         example: 'Hola, qué más pues, hace rato no charlábamos.',
+        needsReview: true,
       },
-      {term: 'bacano', meaning: 'cool / nice', example: 'Qué plan tan bacano para el domingo.'},
-      {term: 'camello', meaning: 'work / hustle', example: 'Esta semana estuve con bastante camello.'},
-      {term: 'tinto', meaning: 'small black coffee', example: '¿Nos tomamos un tintico antes de seguir?'},
-      {term: 'charro', meaning: 'funny / odd (in Paisa Spanish)', example: 'Me pasó algo súper charro en el metro.'},
-      {term: 'amañado', meaning: 'feeling comfortable / settled in', example: 'Uno queda muy amañado en este clima.'},
+      {term: 'bacano', meaning: 'cool / nice', example: 'Qué plan tan bacano para el domingo.', needsReview: true},
+      {
+        term: 'camello',
+        meaning: 'work / hustle',
+        example: 'Esta semana estuve con bastante camello.',
+        needsReview: true,
+      },
+      {
+        term: 'tinto',
+        meaning: 'small black coffee',
+        example: '¿Nos tomamos un tintico antes de seguir?',
+        needsReview: true,
+      },
+      {
+        term: 'charro',
+        meaning: 'funny / odd (in Paisa Spanish)',
+        example: 'Me pasó algo súper charro en el metro.',
+        needsReview: true,
+      },
+      {
+        term: 'amañado',
+        meaning: 'feeling comfortable / settled in',
+        example: 'Uno queda muy amañado en este clima.',
+        needsReview: true,
+      },
     ],
     scenes: [
       {
@@ -186,13 +243,33 @@ export const TUTORS: readonly TutorPersona[] = [
       'Boricua expressions (corillo, janguear, brutal)',
     ],
     slangExamples: [
-      {term: 'janguear', meaning: 'to hang out', example: 'Vamos a janguear un rato por Santurce.'},
-      {term: 'corillo', meaning: 'crew / group of friends', example: 'El corillo se reúne hoy en la playa.'},
-      {term: 'brutal', meaning: 'awesome / intense', example: 'Ese concierto estuvo brutal, de verdad.'},
-      {term: 'chévere', meaning: 'cool / great', example: '¡Qué chévere que pudiste venir hoy!'},
-      {term: 'tapón', meaning: 'traffic jam', example: 'Cogí un tapón enorme saliendo de Carolina.'},
-      {term: 'guagua', meaning: 'bus / SUV / van', example: 'La guagua se tardó veinte minutos más.'},
-      {term: 'wepa', meaning: 'expression of excitement / cheer', example: '¡Wepa! Ahí viene la comida.'},
+      {term: 'janguear', meaning: 'to hang out', example: 'Vamos a janguear un rato por Santurce.', needsReview: true},
+      {
+        term: 'corillo',
+        meaning: 'crew / group of friends',
+        example: 'El corillo se reúne hoy en la playa.',
+        needsReview: true,
+      },
+      {
+        term: 'brutal',
+        meaning: 'awesome / intense',
+        example: 'Ese concierto estuvo brutal, de verdad.',
+        needsReview: true,
+      },
+      {term: 'chévere', meaning: 'cool / great', example: '¡Qué chévere que pudiste venir hoy!', needsReview: true},
+      {term: 'tapón', meaning: 'traffic jam', example: 'Cogí un tapón enorme saliendo de Carolina.', needsReview: true},
+      {
+        term: 'guagua',
+        meaning: 'bus / SUV / van',
+        example: 'La guagua se tardó veinte minutos más.',
+        needsReview: true,
+      },
+      {
+        term: 'wepa',
+        meaning: 'expression of excitement / cheer',
+        example: '¡Wepa! Ahí viene la comida.',
+        needsReview: true,
+      },
     ],
     scenes: [
       {
@@ -230,7 +307,7 @@ export const TUTORS: readonly TutorPersona[] = [
     city: 'Mexico City',
     regionTag: 'Mexican (CDMX)',
     language: 'es',
-    dialectId: 'neutral_latam',
+    dialectId: 'mexican',
     bio: 'Illustrator & street-food enthusiast in Roma Norte.',
     defaultRegister: 'tú',
     signatureFeatures: [
@@ -239,13 +316,38 @@ export const TUTORS: readonly TutorPersona[] = [
       'Polite "mande" and conversational "órale / qué onda"',
     ],
     slangExamples: [
-      {term: 'chamba', meaning: 'job / work', example: 'Ando con mucha chamba esta semana.'},
-      {term: 'qué padre', meaning: 'how cool / awesome', example: '¡Qué padre que vas a conocer Oaxaca!'},
-      {term: 'chido', meaning: 'cool / nice', example: 'Ese parque queda súper chido en la tarde.'},
-      {term: 'ahorita', meaning: 'right now / in a bit', example: 'Ahorita te cuento qué pasó ayer.'},
-      {term: 'órale', meaning: 'alright / wow / go ahead', example: '¡Órale! No sabía que cocinabas tan bien.'},
-      {term: 'qué onda', meaning: 'what’s up / how is it going', example: '¿Qué onda? ¿Cómo te fue hoy?'},
-      {term: 'mande', meaning: 'pardon? / yes? (polite CDMX)', example: '¿Mande? No te escuché bien.'},
+      {term: 'chamba', meaning: 'job / work', example: 'Ando con mucha chamba esta semana.', needsReview: true},
+      {
+        term: 'qué padre',
+        meaning: 'how cool / awesome',
+        example: '¡Qué padre que vas a conocer Oaxaca!',
+        needsReview: true,
+      },
+      {term: 'chido', meaning: 'cool / nice', example: 'Ese parque queda súper chido en la tarde.', needsReview: true},
+      {
+        term: 'ahorita',
+        meaning: 'right now / in a bit',
+        example: 'Ahorita te cuento qué pasó ayer.',
+        needsReview: true,
+      },
+      {
+        term: 'órale',
+        meaning: 'alright / wow / go ahead',
+        example: '¡Órale! No sabía que cocinabas tan bien.',
+        needsReview: true,
+      },
+      {
+        term: 'qué onda',
+        meaning: 'what’s up / how is it going',
+        example: '¿Qué onda? ¿Cómo te fue hoy?',
+        needsReview: true,
+      },
+      {
+        term: 'mande',
+        meaning: 'pardon? / yes? (polite CDMX)',
+        example: '¿Mande? No te escuché bien.',
+        needsReview: true,
+      },
     ],
     scenes: [
       {
@@ -292,13 +394,23 @@ export const TUTORS: readonly TutorPersona[] = [
       'Natural Rio fillers (cara, beleza, maneiro, pô)',
     ],
     slangExamples: [
-      {term: 'maneiro', meaning: 'cool / awesome', example: 'Esse som ficou muito maneiro, cara.'},
-      {term: 'cara', meaning: 'dude / buddy', example: 'E aí, cara, tudo tranquilo hoje?'},
-      {term: 'perrengue', meaning: 'tight spot / hassle', example: 'Passei um perrengue para achar o endereço.'},
-      {term: 'rolê', meaning: 'outing / hangout', example: 'Bora dar um rolê na orla depois?'},
-      {term: 'beleza', meaning: 'all good / sounds great', example: 'Beleza, então a gente combina amanhã.'},
-      {term: 'tranquilo', meaning: 'chill / no problem', example: 'Fica tranquilo, dá tempo sim.'},
-      {term: 'fala aí', meaning: 'hey, what’s up', example: 'Fala aí! Como foi o fim de semana?'},
+      {term: 'maneiro', meaning: 'cool / awesome', example: 'Esse som ficou muito maneiro, cara.', needsReview: true},
+      {term: 'cara', meaning: 'dude / buddy', example: 'E aí, cara, tudo tranquilo hoje?', needsReview: true},
+      {
+        term: 'perrengue',
+        meaning: 'tight spot / hassle',
+        example: 'Passei um perrengue para achar o endereço.',
+        needsReview: true,
+      },
+      {term: 'rolê', meaning: 'outing / hangout', example: 'Bora dar um rolê na orla depois?', needsReview: true},
+      {
+        term: 'beleza',
+        meaning: 'all good / sounds great',
+        example: 'Beleza, então a gente combina amanhã.',
+        needsReview: true,
+      },
+      {term: 'tranquilo', meaning: 'chill / no problem', example: 'Fica tranquilo, dá tempo sim.', needsReview: true},
+      {term: 'fala aí', meaning: 'hey, what’s up', example: 'Fala aí! Como foi o fim de semana?', needsReview: true},
     ],
     scenes: [
       {
@@ -345,12 +457,32 @@ export const TUTORS: readonly TutorPersona[] = [
       'Local slang (massa, barril, de boa, arretado)',
     ],
     slangExamples: [
-      {term: 'oxe', meaning: 'whoa / wait / really?', example: 'Oxe, você nunca provou acarajé quentinho?'},
-      {term: 'massa', meaning: 'great / cool', example: 'Que ideia massa para o feriado!'},
-      {term: 'barril', meaning: 'intense / tough situation', example: 'O trânsito na Paralela hoje estava barril.'},
-      {term: 'de boa', meaning: 'relaxed / all good', example: 'Hoje estou bem de boa em casa.'},
-      {term: 'arretado', meaning: 'awesome / impressive', example: 'Esse show no Pelourinho foi arretado.'},
-      {term: 'bora', meaning: 'let’s go / come on', example: 'Bora tomar um suco de cajá ali na esquina.'},
+      {
+        term: 'oxe',
+        meaning: 'whoa / wait / really?',
+        example: 'Oxe, você nunca provou acarajé quentinho?',
+        needsReview: true,
+      },
+      {term: 'massa', meaning: 'great / cool', example: 'Que ideia massa para o feriado!', needsReview: true},
+      {
+        term: 'barril',
+        meaning: 'intense / tough situation',
+        example: 'O trânsito na Paralela hoje estava barril.',
+        needsReview: true,
+      },
+      {term: 'de boa', meaning: 'relaxed / all good', example: 'Hoje estou bem de boa em casa.', needsReview: true},
+      {
+        term: 'arretado',
+        meaning: 'awesome / impressive',
+        example: 'Esse show no Pelourinho foi arretado.',
+        needsReview: true,
+      },
+      {
+        term: 'bora',
+        meaning: 'let’s go / come on',
+        example: 'Bora tomar um suco de cajá ali na esquina.',
+        needsReview: true,
+      },
     ],
     scenes: [
       {
@@ -397,12 +529,32 @@ export const TUTORS: readonly TutorPersona[] = [
       'Lisbon vocabulary (fixe, giro, bica, autocarro, comboio)',
     ],
     slangExamples: [
-      {term: 'fixe', meaning: 'cool / great', example: 'Isso parece mesmo fixe, pá!'},
-      {term: 'giro', meaning: 'neat / lovely / charming', example: 'Aquele café na esquina é muito giro.'},
-      {term: 'pá', meaning: 'man / mate (conversational filler)', example: 'Olha, pá, nem imaginas o que aconteceu.'},
-      {term: 'bica', meaning: 'Lisbon espresso shot', example: 'Vou só beber uma bica rápida antes de sair.'},
-      {term: 'desenrascar', meaning: 'improvise a clever fix', example: 'Não te preocupes, a gente desenrasca isso.'},
-      {term: 'autocarro', meaning: 'city bus', example: 'Apanhei o autocarro mesmo à hora.'},
+      {term: 'fixe', meaning: 'cool / great', example: 'Isso parece mesmo fixe, pá!', needsReview: true},
+      {
+        term: 'giro',
+        meaning: 'neat / lovely / charming',
+        example: 'Aquele café na esquina é muito giro.',
+        needsReview: true,
+      },
+      {
+        term: 'pá',
+        meaning: 'man / mate (conversational filler)',
+        example: 'Olha, pá, nem imaginas o que aconteceu.',
+        needsReview: true,
+      },
+      {
+        term: 'bica',
+        meaning: 'Lisbon espresso shot',
+        example: 'Vou só beber uma bica rápida antes de sair.',
+        needsReview: true,
+      },
+      {
+        term: 'desenrascar',
+        meaning: 'improvise a clever fix',
+        example: 'Não te preocupes, a gente desenrasca isso.',
+        needsReview: true,
+      },
+      {term: 'autocarro', meaning: 'city bus', example: 'Apanhei o autocarro mesmo à hora.', needsReview: true},
     ],
     scenes: [
       {
@@ -443,11 +595,37 @@ export function getTutorById(id: string | undefined | null): TutorPersona | unde
   return TUTORS.find((t) => t.id === id);
 }
 
-export function getDefaultTutor(language: TargetLanguage, dialectId?: string): TutorPersona {
+export interface TalkPartnerForDialect {
+  tutor: TutorPersona;
+  /** True when the dialect has no persona of its own and Talk uses the registry's fallback persona. */
+  isFallback: boolean;
+  /** Plain-language reason shown to the learner when `isFallback`. */
+  note?: string;
+}
+
+/**
+ * Which persona Talk uses for a selected dialect: its own persona, else the fallback named in the dialect registry
+ * (src/data/dialects.ts), else the language's first persona.
+ */
+export function getTalkTutorForDialect(language: TargetLanguage, dialectId: string | undefined): TalkPartnerForDialect {
   const list = getTutorsByLanguage(language);
-  if (dialectId) {
-    const match = list.find((t) => t.dialectId === dialectId);
-    if (match) return match;
-  }
-  return list[0];
+  const own = list.find((t) => t.dialectId === dialectId);
+  if (own) return {tutor: own, isFallback: false};
+  const dialect = findDialect(language, dialectId) ?? getDialectInfo(language, '');
+  const fallback = getTutorById(dialect.talkFallbackTutorId);
+  return {
+    tutor: fallback && fallback.language === language ? fallback : list[0],
+    isFallback: true,
+    ...(dialect.talkFallbackNote ? {note: dialect.talkFallbackNote} : {}),
+  };
+}
+
+export function getDefaultTutor(language: TargetLanguage, dialectId?: string): TutorPersona {
+  return getTalkTutorForDialect(language, dialectId).tutor;
+}
+
+/** One line for the dialect pickers (mission sheet, Settings): who the learner talks to in Talk for this dialect. */
+export function describeTalkPartner(language: TargetLanguage, dialectId: string): string {
+  const {tutor, isFallback, note} = getTalkTutorForDialect(language, dialectId);
+  return isFallback && note ? note : `Talk partner: ${tutor.name} (${tutor.city}).`;
 }

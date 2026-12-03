@@ -1,0 +1,32 @@
+{
+  "note": "Same learner lines at every slider position and for every tutor of the language. Lines avoid tú/vos/você/tu address forms so they do not push the tutor toward one register.",
+  "es": [
+    {
+      "id": "weekend",
+      "learnerTurns": [
+        "Hola, ¿qué tal? Hoy salí a caminar por el centro y había muchísima gente.",
+        "¿Y qué se puede hacer el fin de semana por allá?"
+      ]
+    },
+    {
+      "id": "job",
+      "learnerTurns": [
+        "Quiero cambiar de trabajo y estoy un poco cansado de la rutina.",
+        "¿Qué hace la gente allá para relajarse después del trabajo?"
+      ]
+    }
+  ],
+  "pt": [
+    {
+      "id": "weekend",
+      "learnerTurns": ["Olá! Hoje fui ao mercado e comprei muita fruta.", "O que as pessoas fazem aí no fim de semana?"]
+    },
+    {
+      "id": "job",
+      "learnerTurns": [
+        "Quero mudar de emprego e ando um pouco cansado da rotina.",
+        "Como é que as pessoas relaxam depois do trabalho?"
+      ]
+    }
+  ]
+}

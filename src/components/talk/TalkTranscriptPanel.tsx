@@ -2,7 +2,12 @@ import React, {useEffect, useRef} from 'react';
 import {ArrowRight, BookmarkPlus, Check, Loader2, Volume2, X} from 'lucide-react';
 import type {TutorPersona} from '../../data/tutors';
 import type {FreeChatMessage, MissionConfig, TalkPickedUpItem, VocabItem} from '../../types';
-import {buildRegionalCandidates, isTermInVocab, type RegionalTermCandidate} from '../../utils/talkLogic';
+import {
+  buildRegionalCandidates,
+  formatMessageRegisterTag,
+  isTermInVocab,
+  type RegionalTermCandidate,
+} from '../../utils/talkLogic';
 import type {SaveVocabFn, useWordLookup} from '../../hooks/useWordLookup';
 import type {useSpeechSynthesis} from '../../hooks/useSpeech';
 import {WordLookupPopover} from '../shared/WordLookupPopover';
@@ -168,6 +173,15 @@ export const TalkTranscriptPanel: React.FC<TalkTranscriptPanelProps> = ({
                 <div key={msg.id} className={`flex flex-col ${isPartner ? 'items-start' : 'items-end'}`}>
                   <div className="flex items-center gap-2 text-[11px] text-[#7D8FA3] mb-1 px-1">
                     <span>{isPartner ? selectedTutor.name : 'You'}</span>
+                    {isPartner && typeof msg.slangLevel === 'number' && (
+                      <span
+                        data-testid="talk-message-register"
+                        title="Register and dialect this reply was produced at"
+                        className="px-1.5 py-0.5 rounded border border-[#2E4054] bg-[#0F1A24] text-[10px] text-[#BAE6FD]"
+                      >
+                        {formatMessageRegisterTag(msg.slangLevel, config.language, msg.dialectId)}
+                      </span>
+                    )}
                     {isPartner && safeText && !live.isLive && (
                       <button
                         type="button"
@@ -268,7 +282,18 @@ export const TalkTranscriptPanel: React.FC<TalkTranscriptPanelProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#F8FAFC]">{activeColloquial.candidate.term}</p>
-                  <p className="text-[11px] text-[#7DD3FC]">{activeColloquial.candidate.regionTag}</p>
+                  <p className="text-[11px] text-[#7DD3FC]">
+                    {activeColloquial.candidate.regionTag}
+                    {'needsReview' in activeColloquial.candidate && activeColloquial.candidate.needsReview && (
+                      <span
+                        data-testid="talk-local-unverified"
+                        title="Not yet checked by a native speaker of this variety"
+                        className="ml-1.5 px-1 rounded border border-[#D99B26]/50 text-[10px] text-[#F3C669]"
+                      >
+                        Unverified
+                      </span>
+                    )}
+                  </p>
                 </div>
                 <button
                   type="button"

@@ -440,12 +440,26 @@ test('Phase 4 Talk threads and VocabItem optional domain/source/regionTag/kind m
           timestamp: '2026-11-23T14:30:00.000Z',
           recastNote: 'He recast you: porteños say laburo for trabajo.',
           pickedUp: [{term: 'laburo', meaning: 'work / job', regionTag: 'Rioplatense'}],
+          slangLevel: 4,
+          dialectId: 'rioplatense',
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          text: 'Dale.',
+          timestamp: '2026-11-23T14:31:00.000Z',
+          slangLevel: 11,
+          dialectId: 'klingon',
         },
       ],
       savedTerms: [],
     },
   ]);
   assert.ok(threads);
+  assert.equal(threads[0].messages[0].slangLevel, 4);
+  assert.equal(threads[0].messages[0].dialectId, 'rioplatense');
+  assert.equal(threads[0].messages[1].slangLevel, 4, 'out-of-range level is clamped');
+  assert.equal(threads[0].messages[1].dialectId, undefined, 'unknown dialect id is dropped');
   assert.equal(threads[0].tutorId, 'es-ba-mateo');
   assert.equal(threads[0].slangLevel, 3);
   assert.equal(threads[0].correctionMode, 'recast');

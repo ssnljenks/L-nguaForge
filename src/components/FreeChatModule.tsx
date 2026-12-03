@@ -1,5 +1,12 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {DEFAULT_SCENE_ID, getDefaultTutor, getTutorById, type TutorPersona, WORK_TALK_SCENE_ID} from '../data/tutors';
+import {
+  DEFAULT_SCENE_ID,
+  getDefaultTutor,
+  getTalkTutorForDialect,
+  getTutorById,
+  type TutorPersona,
+  WORK_TALK_SCENE_ID,
+} from '../data/tutors';
 import type {
   AppendErrorEventsFn,
   FreeChatMessage,
@@ -138,6 +145,29 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
     setScreenMode('setup');
   }
 
+  // Changing the dialect in the mission chip / Settings (same language) switches to that dialect's partner and
+  // returns to setup; TalkChatScreen ends a running Live call when the partner changes. Picking a partner card
+  // updates the dialect itself, so that path resolves to the same partner and changes nothing here.
+  const [threadDialect, setThreadDialect] = useState(config.dialect);
+  const [dialectSwitchNotice, setDialectSwitchNotice] = useState<string | null>(null);
+  if (threadDialect !== config.dialect) {
+    setThreadDialect(config.dialect);
+    const current = getTutorById(selectedTutorId);
+    const target = getTalkTutorForDialect(config.language, config.dialect).tutor;
+    if (
+      current &&
+      current.language === config.language &&
+      current.dialectId !== config.dialect &&
+      current.id !== target.id
+    ) {
+      setSelectedTutorId(target.id);
+      if (!target.scenes.some((sc) => sc.id === sceneId) && sceneId !== WORK_TALK_SCENE_ID)
+        setSceneId(DEFAULT_SCENE_ID);
+      setDialectSwitchNotice(`Switched to ${target.name} (${target.city}) to match the dialect you picked.`);
+      setScreenMode('setup');
+    }
+  }
+
   // Turning Work focus OFF in Settings/MissionSheet while in Talk leaves Work talk immediately.
   if (!config.workFocusEnabled && workTalk) {
     setWorkTalk(false);
@@ -220,6 +250,8 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
         timestamp: nowIso,
         ...(extra?.recastNote ? {recastNote: extra.recastNote} : {}),
         ...(extra?.pickedUp && extra.pickedUp.length > 0 ? {pickedUp: extra.pickedUp} : {}),
+        // Partner replies remember the register and dialect they were produced at (shown on the message).
+        ...(role === 'assistant' ? {slangLevel: meta.slangLevel, dialectId: meta.dialectId} : {}),
       };
 
       const incomingPickedUp = extra?.pickedUp ?? [];
@@ -319,6 +351,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
   );
 
   const handleSelectTutor = (tutor: TutorPersona) => {
+    setDialectSwitchNotice(null);
     setSelectedTutorId(tutor.id);
     if (config.dialect !== tutor.dialectId) {
       onUpdateConfig({dialect: tutor.dialectId});
@@ -377,8 +410,8 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
       setSceneId(activeThread.sceneId ?? DEFAULT_SCENE_ID);
       setWorkTalk(Boolean(config.workFocusEnabled && activeThread.workTalk));
       if (activeThread.domain) setSelectedDomain(activeThread.domain);
-      setSlangLevel(clampSlangLevel(activeThread.slangLevel ?? 2));
-      setCorrectionMode(activeThread.correctionMode ?? 'recast');
+      // The slider and corrections keep what the learner set on this screen (they start at the thread's saved values),
+      // so moving the slider and tapping "Keep talking" really changes how the partner speaks from the next reply on.
     }
     setScreenMode('chat');
   };
@@ -502,6 +535,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
           correctionMode={correctionMode}
           existingTurnCount={existingTurnCount}
           existingTutorName={existingTutor?.name}
+          dialectSwitchNotice={dialectSwitchNotice}
           onSelectTutor={handleSelectTutor}
           onSelectScene={handleSelectScene}
           onSelectDomain={setSelectedDomain}

@@ -23,7 +23,7 @@ import type {
   MissionConfig,
   TargetLanguage,
 } from '../types';
-import {LIVE_VOICE_OPTIONS} from '../data/tutors';
+import {describeTalkPartner, LIVE_VOICE_OPTIONS} from '../data/tutors';
 import {
   BACKUP_TOO_LARGE_MESSAGE,
   MAX_BACKUP_BYTES,
@@ -272,6 +272,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </label>
           <select
             id="settings-dialect"
+            aria-describedby="settings-dialect-talk-hint"
             value={config.dialect}
             onChange={(e) => onUpdateConfig({dialect: e.target.value})}
             className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-sm text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
@@ -282,6 +283,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </option>
             ))}
           </select>
+          <p
+            id="settings-dialect-talk-hint"
+            data-testid="settings-dialect-talk-hint"
+            className="text-[11px] text-[#94A3B8]"
+          >
+            {describeTalkPartner(config.language, config.dialect)}
+          </p>
         </div>
 
         <div className="sm:col-span-2 rounded-xl border border-[#23303E] bg-[#0B1117] p-3.5 space-y-3">

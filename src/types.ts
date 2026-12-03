@@ -714,6 +714,10 @@ export interface FreeChatMessage {
   struggleSuggestions?: ChatStruggleSuggestion[];
   recastNote?: string;
   pickedUp?: TalkPickedUpItem[];
+  /** Talk partner replies: the register slider position (0-4) the reply was produced at. */
+  slangLevel?: number;
+  /** Talk partner replies: the dialect of the partner who produced it. */
+  dialectId?: string;
 }
 
 export interface FreeChatThread {

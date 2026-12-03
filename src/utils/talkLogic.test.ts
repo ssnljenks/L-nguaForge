@@ -22,7 +22,7 @@ test('tutors cover expected ES and PT cities mapped to valid dialect IDs', () =>
       ['Buenos Aires', 'rioplatense'],
       ['Medellín', 'colombian_andean'],
       ['San Juan', 'caribbean'],
-      ['Mexico City', 'neutral_latam'],
+      ['Mexico City', 'mexican'],
     ]
   );
   assert.deepEqual(
@@ -69,7 +69,7 @@ test('clampSlangLevel and getSlangLevelSpec normalize 0..4 bounds safely', () =>
   assert.equal(clampSlangLevel(9), 4);
   assert.equal(clampSlangLevel('oops'), 2);
   assert.equal(getSlangLevelSpec(0).label, 'Textbook');
-  assert.equal(getSlangLevelSpec(4).label, 'Full street');
+  assert.equal(getSlangLevelSpec(4).label, 'Street');
 });
 
 test('detectRegionalTermsInText finds accent-insensitive whole words and phrases longest-first', () => {
@@ -166,4 +166,51 @@ test('annotateWrapUpItems caps at 8, dedupes, and flags terms already in Vocab',
   assert.equal(annotated[0].alreadyInVocab, true);
   assert.equal(annotated[1].alreadyInVocab, false);
   assert.equal(annotated[1].kind, 'pattern');
+});
+
+test('register tag on partner replies names the slider position and the dialect', async () => {
+  const {formatMessageRegisterTag} = await import('./talkLogic.ts');
+  assert.equal(formatMessageRegisterTag(4, 'es', 'rioplatense'), 'Street · Rioplatense');
+  assert.equal(formatMessageRegisterTag(0, 'es', 'mexican'), 'Textbook · Mexico');
+  assert.equal(formatMessageRegisterTag(2, 'pt'), 'Casual');
+  // A Spanish dialect id on a Portuguese message is ignored rather than mislabelled.
+  assert.equal(formatMessageRegisterTag(1, 'pt', 'rioplatense'), 'Neutral');
+});
+
+test('slider labels: Textbook, Neutral, Casual, Colloquial, Street', async () => {
+  const {SLANG_LEVEL_SPECS} = await import('./talkLogic.ts');
+  assert.deepEqual(
+    SLANG_LEVEL_SPECS.map((s) => s.label),
+    ['Textbook', 'Neutral', 'Casual', 'Colloquial', 'Street']
+  );
+});
+
+test('saved Talk vocab carries the slider position as its register tag (Work talk keeps its own tag)', () => {
+  const base = {term: 'laburo', meaning: 'work', exampleSentence: 'Tengo mucho laburo.', language: 'es' as const};
+  assert.equal(
+    buildTalkVocabSaveInput({...base, dialect: 'rioplatense', slangLevel: 4}).registerTag,
+    'Street register'
+  );
+  assert.equal(buildTalkVocabSaveInput({...base, dialect: 'rioplatense'}).registerTag, 'Casual Local');
+  assert.equal(
+    buildTalkVocabSaveInput({...base, dialect: 'rioplatense', slangLevel: 4, workTalk: true, domain: 'c2_comms'})
+      .registerTag,
+    'Work Conversation'
+  );
+});
+
+test('curated persona slang is marked needsReview on the highlight candidates', () => {
+  const mateo = getTutorById('es-ba-mateo')!;
+  const candidates = buildRegionalCandidates(mateo, []);
+  assert.ok(candidates.length > 0);
+  assert.ok(candidates.every((c) => c.needsReview === true));
+  for (const t of TUTORS) for (const ex of t.slangExamples) assert.equal(ex.needsReview, true, `${t.id}: ${ex.term}`);
+});
+
+test('learner-facing register summary follows the position and the dialect', async () => {
+  const {describeRegisterForLearner} = await import('../data/talkRegister.ts');
+  assert.match(describeRegisterForLearner(0, 'rioplatense'), /trabajo instead of laburo/);
+  assert.match(describeRegisterForLearner(4, 'rioplatense'), /che, dale/);
+  assert.match(describeRegisterForLearner(4, 'br_standard'), /tá/);
+  assert.match(describeRegisterForLearner(2, 'eu_portuguese'), /pá, fixe, giro/);
 });

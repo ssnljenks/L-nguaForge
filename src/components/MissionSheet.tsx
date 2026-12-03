@@ -1,6 +1,6 @@
 import React from 'react';
 import {Volume2, X} from 'lucide-react';
-import {LIVE_VOICE_OPTIONS} from '../data/tutors';
+import {describeTalkPartner, LIVE_VOICE_OPTIONS} from '../data/tutors';
 import type {GeminiLiveVoice, MilitaryDomain, MissionConfig, TargetLanguage} from '../types';
 import {
   DIALECTS_BY_LANGUAGE,
@@ -105,6 +105,7 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
           </label>
           <select
             id="mission-sheet-dialect"
+            aria-describedby="mission-sheet-dialect-talk-hint"
             value={config.dialect}
             onChange={(e) => onUpdateConfig({dialect: e.target.value})}
             className="w-full min-h-[44px] rounded-xl border border-[#23303E] bg-[#0B1117] px-3 py-2.5 text-sm text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
@@ -115,6 +116,13 @@ export const MissionSheet: React.FC<MissionSheetProps> = ({open, onClose, config
               </option>
             ))}
           </select>
+          <p
+            id="mission-sheet-dialect-talk-hint"
+            data-testid="mission-sheet-dialect-talk-hint"
+            className="text-[11px] text-[#94A3B8]"
+          >
+            {describeTalkPartner(config.language, config.dialect)}
+          </p>
         </div>
 
         {/* Domain & Work focus */}

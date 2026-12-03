@@ -1,6 +1,14 @@
 import React from 'react';
 import {Briefcase, HelpCircle, MessageCircle, RotateCcw} from 'lucide-react';
-import {DEFAULT_SCENE_ID, getTutorsByLanguage, type TutorPersona, WORK_TALK_SCENE_ID} from '../../data/tutors';
+import {
+  DEFAULT_SCENE_ID,
+  getTalkTutorForDialect,
+  getTutorsByLanguage,
+  type TutorPersona,
+  WORK_TALK_SCENE_ID,
+} from '../../data/tutors';
+import {getDialectInfo} from '../../data/dialects';
+import {describeRegisterForLearner} from '../../data/talkRegister';
 import type {MilitaryDomain, MissionConfig, TalkCorrectionMode} from '../../types';
 import {MILITARY_DOMAINS} from '../../utils/ilrLogic';
 import {clampSlangLevel, getSlangLevelSpec, TALK_CORRECTION_OPTIONS} from '../../utils/talkLogic';
@@ -15,6 +23,8 @@ interface TalkSetupScreenProps {
   correctionMode: TalkCorrectionMode;
   existingTurnCount: number;
   existingTutorName?: string;
+  /** Shown once after a dialect change in the mission chip / Settings switched the partner. */
+  dialectSwitchNotice?: string | null;
   onSelectTutor: (tutor: TutorPersona) => void;
   onSelectScene: (sceneId: string, isWorkTalk: boolean) => void;
   onSelectDomain: (domain: MilitaryDomain) => void;
@@ -36,6 +46,7 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
   correctionMode,
   existingTurnCount,
   existingTutorName,
+  dialectSwitchNotice,
   onSelectTutor,
   onSelectScene,
   onSelectDomain,
@@ -47,6 +58,13 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
   onOpenTabHelp,
 }) => {
   const tutors = getTutorsByLanguage(config.language);
+  const selectedDialect = getDialectInfo(config.language, config.dialect);
+  const partnerForDialect = getTalkTutorForDialect(config.language, config.dialect);
+  // The selected dialect has no persona of its own and the fallback persona is the one selected: say so.
+  const fallbackNote =
+    partnerForDialect.isFallback && partnerForDialect.tutor.id === selectedTutor.id
+      ? partnerForDialect.note
+      : undefined;
   const clampedSlang = clampSlangLevel(slangLevel);
   const slangSpec = getSlangLevelSpec(clampedSlang);
   const showWorkChip = config.workFocusEnabled;
@@ -107,6 +125,21 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
             </button>
           </div>
         </section>
+      )}
+
+      {(dialectSwitchNotice || fallbackNote) && (
+        <div
+          role="status"
+          data-testid="talk-dialect-note"
+          className="rounded-xl border border-[#2E4054] bg-[#0F1A24] px-4 py-3 text-xs text-[#BAE6FD] space-y-1"
+        >
+          {dialectSwitchNotice && <p>{dialectSwitchNotice}</p>}
+          {fallbackNote && (
+            <p>
+              <span className="font-semibold">{selectedDialect.label}:</span> {fallbackNote}
+            </p>
+          )}
+        </div>
       )}
 
       {/* 1. Local Tutor Picker */}
@@ -282,10 +315,12 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
 
           <div className="flex items-center justify-between text-[11px] text-[#7D8FA3]">
             <span>0 · Textbook</span>
-            <span>2 · Everyday</span>
+            <span>2 · Casual</span>
             <span>4 · Street</span>
           </div>
-          <p className="text-xs text-[#CBD5E1]">{slangSpec.shortDesc}.</p>
+          <p className="text-xs text-[#CBD5E1]" data-testid="talk-register-summary">
+            {describeRegisterForLearner(clampedSlang, selectedTutor.dialectId)}
+          </p>
         </div>
 
         <div className="pt-4 border-t border-[#1D2835] space-y-2.5">
