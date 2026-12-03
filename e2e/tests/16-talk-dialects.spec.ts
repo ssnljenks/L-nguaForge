@@ -1,5 +1,5 @@
 import type {Page} from '@playwright/test';
-import {expect, gotoTab, isWebKit, setLanguage, test} from '../support';
+import {checkScreen, expect, gotoTab, isWebKit, setLanguage, test} from '../support';
 
 async function setDialect(page: Page, dialectId: string) {
   await page.getByRole('button', {name: /change mission context/i}).click();
@@ -75,4 +75,58 @@ test('Brazilian Southern has no partner yet: Talk says so and uses Lucas (Rio)',
   await expect(page.getByRole('button', {name: /^Lucas · Rio de Janeiro/})).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('talk-dialect-note')).toContainText('no Talk partner from the South of Brazil');
   await expect(page.getByRole('button', {name: /change mission context/i})).toHaveAccessibleName(/^PT BR Sul/);
+});
+
+async function sendTyped(page: Page, text: string): Promise<Record<string, unknown>> {
+  const input = page.locator('#live-chat-text-input');
+  if (!(await input.isVisible())) {
+    await page
+      .getByRole('button', {name: /^(Toggle text input|Type instead)$/})
+      .filter({visible: true})
+      .first()
+      .click();
+  }
+  await input.fill(text);
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith('/api/chat/turn') && r.method() === 'POST'),
+    page.getByRole('button', {name: 'Send message'}).click(),
+  ]);
+  return request.postDataJSON() as Record<string, unknown>;
+}
+
+test('Register slider: summary per position, label on each reply, and "Keep talking" keeps the new position', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'Talk');
+  await page.getByRole('button', {name: /^Mateo · Buenos Aires/}).click();
+  const slider = page.locator('#talk-slang-slider');
+  await slider.fill('4');
+  await expect(page.getByTestId('talk-register-summary')).toContainText('che, dale');
+  await slider.fill('0');
+  await expect(page.getByTestId('talk-register-summary')).toContainText('trabajo instead of laburo');
+  await slider.fill('4');
+  await checkScreen(page, testInfo, '16-talk-register-setup');
+
+  await page
+    .getByRole('button', {name: /Start talking with Mateo/})
+    .filter({visible: true})
+    .first()
+    .click();
+  const first = await sendTyped(page, 'Hola, ¿qué tal el finde?');
+  expect(first.slangLevel).toBe(4);
+  expect(first.dialect).toBe('rioplatense');
+  const tags = page.getByTestId('talk-message-register');
+  await expect(tags.first()).toHaveText('Street · Rioplatense');
+
+  // Back to setup, move the slider, "Keep talking": the next reply is produced (and labelled) at the new position.
+  await page.getByRole('button', {name: 'Back to partner & scene setup'}).click();
+  await slider.fill('0');
+  await page.getByRole('button', {name: 'Keep talking'}).click();
+  const second = await sendTyped(page, 'Muy bien, gracias.');
+  expect(second.slangLevel).toBe(0);
+  await expect(tags).toHaveCount(2);
+  await expect(tags.nth(0)).toHaveText('Street · Rioplatense');
+  await expect(tags.nth(1)).toHaveText('Textbook · Rioplatense');
+  await checkScreen(page, testInfo, '17-talk-register-labels');
 });

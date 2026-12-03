@@ -413,6 +413,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
         kind: 'kind' in item ? item.kind : undefined,
         workTalk: effectiveWorkTalk,
         domain: effectiveWorkTalk ? selectedDomain : undefined,
+        slangLevel,
       })
     );
     recordSavedTerm(item.term);

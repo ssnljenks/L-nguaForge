@@ -176,6 +176,7 @@ export const HowDoLocalsSaySheet: React.FC<HowDoLocalsSaySheetProps> = ({
         kind: opt.kind,
         workTalk,
         domain: workTalk ? domain : undefined,
+        slangLevel,
       })
     );
     onSavedTerm?.(opt.expression);

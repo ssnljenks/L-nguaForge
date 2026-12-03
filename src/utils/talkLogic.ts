@@ -1,3 +1,4 @@
+import {findDialect} from '../data/dialects.ts';
 import {clampRegisterLevel, REGISTER_LEVELS} from '../data/talkRegister.ts';
 import {getTutorById, type TutorPersona} from '../data/tutors.ts';
 import type {
@@ -30,6 +31,13 @@ export function clampSlangLevel(value: unknown): 0 | 1 | 2 | 3 | 4 {
 
 export function getSlangLevelSpec(level: unknown): SlangLevelSpec {
   return SLANG_LEVEL_SPECS[clampSlangLevel(level)];
+}
+
+/** Small tag on each partner reply, e.g. "Street · Rioplatense", so the learner sees what the slider changed. */
+export function formatMessageRegisterTag(level: unknown, language: TargetLanguage, dialectId?: string): string {
+  const label = getSlangLevelSpec(level).label;
+  const dialect = dialectId ? findDialect(language, dialectId) : undefined;
+  return dialect ? `${label} · ${dialect.short}` : label;
 }
 
 export const TALK_CORRECTION_OPTIONS: readonly {
@@ -213,6 +221,8 @@ export function buildTalkVocabSaveInput(params: {
   workTalk?: boolean;
   domain?: MilitaryDomain;
   registerTag?: string;
+  /** Register slider position the term was met at; becomes the register tag ("Street register") outside Work talk. */
+  slangLevel?: number;
   category?: VocabCategory;
 }): Omit<VocabItem, 'id' | 'createdAt' | 'mastery' | 'reviewCount'> {
   const tutor = getTutorById(params.tutorId);
@@ -221,7 +231,13 @@ export function buildTalkVocabSaveInput(params: {
     term: params.term.trim(),
     englishConcept: params.meaning.trim(),
     contextSentence: params.exampleSentence.trim() || params.term.trim(),
-    registerTag: params.registerTag?.trim() || (isWork ? 'Work Conversation' : 'Casual Local'),
+    registerTag:
+      params.registerTag?.trim() ||
+      (isWork
+        ? 'Work Conversation'
+        : typeof params.slangLevel === 'number'
+          ? `${getSlangLevelSpec(params.slangLevel).label} register`
+          : 'Casual Local'),
     category: params.category ?? (isWork ? 'Operational/Military Terms' : 'Regional Idioms'),
     language: params.language,
     dialect: params.dialect,

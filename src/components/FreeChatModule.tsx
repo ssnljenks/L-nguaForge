@@ -250,6 +250,8 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
         timestamp: nowIso,
         ...(extra?.recastNote ? {recastNote: extra.recastNote} : {}),
         ...(extra?.pickedUp && extra.pickedUp.length > 0 ? {pickedUp: extra.pickedUp} : {}),
+        // Partner replies remember the register and dialect they were produced at (shown on the message).
+        ...(role === 'assistant' ? {slangLevel: meta.slangLevel, dialectId: meta.dialectId} : {}),
       };
 
       const incomingPickedUp = extra?.pickedUp ?? [];

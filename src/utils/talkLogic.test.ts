@@ -168,11 +168,34 @@ test('annotateWrapUpItems caps at 8, dedupes, and flags terms already in Vocab',
   assert.equal(annotated[1].kind, 'pattern');
 });
 
+test('register tag on partner replies names the slider position and the dialect', async () => {
+  const {formatMessageRegisterTag} = await import('./talkLogic.ts');
+  assert.equal(formatMessageRegisterTag(4, 'es', 'rioplatense'), 'Street · Rioplatense');
+  assert.equal(formatMessageRegisterTag(0, 'es', 'mexican'), 'Textbook · Mexico');
+  assert.equal(formatMessageRegisterTag(2, 'pt'), 'Casual');
+  // A Spanish dialect id on a Portuguese message is ignored rather than mislabelled.
+  assert.equal(formatMessageRegisterTag(1, 'pt', 'rioplatense'), 'Neutral');
+});
+
 test('slider labels: Textbook, Neutral, Casual, Colloquial, Street', async () => {
   const {SLANG_LEVEL_SPECS} = await import('./talkLogic.ts');
   assert.deepEqual(
     SLANG_LEVEL_SPECS.map((s) => s.label),
     ['Textbook', 'Neutral', 'Casual', 'Colloquial', 'Street']
+  );
+});
+
+test('saved Talk vocab carries the slider position as its register tag (Work talk keeps its own tag)', () => {
+  const base = {term: 'laburo', meaning: 'work', exampleSentence: 'Tengo mucho laburo.', language: 'es' as const};
+  assert.equal(
+    buildTalkVocabSaveInput({...base, dialect: 'rioplatense', slangLevel: 4}).registerTag,
+    'Street register'
+  );
+  assert.equal(buildTalkVocabSaveInput({...base, dialect: 'rioplatense'}).registerTag, 'Casual Local');
+  assert.equal(
+    buildTalkVocabSaveInput({...base, dialect: 'rioplatense', slangLevel: 4, workTalk: true, domain: 'c2_comms'})
+      .registerTag,
+    'Work Conversation'
   );
 });
 

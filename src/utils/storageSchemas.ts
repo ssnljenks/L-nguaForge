@@ -39,6 +39,7 @@ import type {
   VocabFsrsState,
   VocabItem,
 } from '../types.ts';
+import {DIALECTS} from '../data/dialects.ts';
 import {normalizeErrorTaxonomyKey} from '../data/errorTaxonomy.ts';
 import {getFunctionLevel, getFunctionSpec, type IlrBaseLevel, isIlrFunctionKey} from '../data/ilrSpeakingLevels.ts';
 import {getTutorById} from '../data/tutors.ts';
@@ -608,6 +609,10 @@ function chatMessage(raw: unknown): FreeChatMessage | undefined {
   }
   if (Array.isArray(raw.pickedUp)) {
     message.pickedUp = arrayOf(raw.pickedUp, sanitizePickedUp);
+  }
+  if (typeof raw.slangLevel === 'number') message.slangLevel = clampSlangLevel(raw.slangLevel);
+  if (typeof raw.dialectId === 'string' && DIALECTS.some((d) => d.id === raw.dialectId)) {
+    message.dialectId = raw.dialectId;
   }
   return message;
 }
