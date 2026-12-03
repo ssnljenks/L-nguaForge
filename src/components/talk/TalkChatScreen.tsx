@@ -1,8 +1,9 @@
 import React, {useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
-import {Captions, Keyboard, Loader2, Mic, MicOff, PhoneOff, Send, SlidersHorizontal, X} from 'lucide-react';
+import {Captions, Keyboard, Loader2, Mic, MicOff, PhoneOff, Radio, Send, SlidersHorizontal, X} from 'lucide-react';
 import {type TutorPersona, WORK_TALK_SCENE_ID} from '../../data/tutors';
 import type {
   FreeChatThread,
+  LiveInputMode,
   LiveMicSensitivity,
   MilitaryDomain,
   MissionConfig,
@@ -13,8 +14,11 @@ import type {
 } from '../../types';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {
+  getLiveInputModeOption,
   getLiveMicSensitivityOption,
+  LIVE_INPUT_MODE_OPTIONS,
   LIVE_MIC_SENSITIVITY_OPTIONS,
+  normalizeLiveInputMode,
   normalizeLiveMicSensitivity,
 } from '../../utils/liveMicGate';
 import {
@@ -32,6 +36,7 @@ import {CLASSIFICATION_REJECT_MESSAGE, detectClassificationMarking} from '../../
 import {LiveVoiceOrb} from '../chat/LiveVoiceOrb';
 import {HowDoLocalsSaySheet} from './HowDoLocalsSaySheet';
 import {PickedUpTray} from './PickedUpTray';
+import {PushToTalkButton, usePushToTalkController} from './PushToTalkControls';
 import {TalkChatHeader} from './TalkChatHeader';
 import {type ColloquialLookupState, TalkTranscriptPanel} from './TalkTranscriptPanel';
 
@@ -128,6 +133,8 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
 
   const dialectInfo = getDialectInfo(config.language, selectedTutor.dialectId);
   const voiceName = selectedTutor.voiceName;
+  const inputMode = normalizeLiveInputMode(config.liveInputMode);
+  const inputModeSpec = getLiveInputModeOption(inputMode);
   const micSensitivity = normalizeLiveMicSensitivity(config.liveMicSensitivity);
   const micSensitivitySpec = getLiveMicSensitivityOption(micSensitivity);
   const slangSpec = getSlangLevelSpec(slangLevel);
@@ -152,6 +159,15 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       }
       applyTalkNoteToThread(note);
     },
+  });
+
+  const isPttLive = live.isLive && live.activeInputMode === 'push_to_talk';
+  const pttReady = isPttLive && live.status !== 'connecting';
+
+  const ptt = usePushToTalkController({
+    enabled: pttReady,
+    onStartTurn: live.beginPushToTalkTurn,
+    onEndTurn: live.endPushToTalkTurn,
   });
 
   useEffect(() => {
@@ -193,27 +209,43 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [messageCount, live.liveUserTranscript, live.livePartnerTranscript, isSendingText]);
 
-  const handleToggleLiveCall = () => {
-    setTextError(null);
-    wordLookup.close();
-    setColloquialLookup(null);
-    if (live.isLive) {
-      live.endSession();
-      return;
-    }
+  const startLiveWithMode = (mode: LiveInputMode) => {
     tts.stop();
-    live.startSession({
+    void live.startSession({
       language: config.language,
       dialect: selectedTutor.dialectId,
       ...(effectiveWorkTalk ? {domain: selectedDomain} : {}),
       voiceName,
       micSensitivity,
+      inputMode: mode,
       tutorId: selectedTutor.id,
       sceneId: effectiveWorkTalk ? WORK_TALK_SCENE_ID : sceneId,
       workTalk: effectiveWorkTalk,
       slangLevel,
       correctionMode,
     });
+  };
+
+  const handleToggleLiveCall = () => {
+    setTextError(null);
+    wordLookup.close();
+    setColloquialLookup(null);
+    if (live.isLive) {
+      ptt.reset();
+      live.endSession();
+      return;
+    }
+    startLiveWithMode(inputMode);
+  };
+
+  const handleSelectInputMode = (next: LiveInputMode) => {
+    onUpdateConfig({liveInputMode: next});
+    // Switching between Hands-Free and Push-to-Talk mid-call reconnects cleanly with the new VAD config
+    // while preserving the existing conversation transcript and tutor context.
+    if (live.isLive && live.activeInputMode !== next) {
+      ptt.reset();
+      startLiveWithMode(next);
+    }
   };
 
   const handleSelectMicSensitivity = (next: LiveMicSensitivity) => {
@@ -329,15 +361,31 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   const statusHeadline =
     live.status === 'connecting'
       ? `Connecting to ${selectedTutor.name}…`
-      : live.status === 'speaking'
-        ? micSensitivity === 'noisy'
-          ? `${selectedTutor.name} is speaking — noise shield active`
-          : `${selectedTutor.name} is speaking — jump in anytime`
-        : live.status === 'listening'
-          ? live.isMuted
-            ? 'Microphone muted'
-            : `Listening — chat naturally with ${selectedTutor.name}`
-          : `Talking with ${selectedTutor.name} · ${selectedTutor.city}`;
+      : isPttLive
+        ? ptt.phase === 'locked'
+          ? `Mic locked — speaking to ${selectedTutor.name}`
+          : ptt.isMicOpen
+            ? `Listening — release to send to ${selectedTutor.name}`
+            : live.status === 'speaking'
+              ? `${selectedTutor.name} is speaking — press to interrupt`
+              : `Mic off — hold or tap to speak to ${selectedTutor.name}`
+        : live.status === 'speaking'
+          ? micSensitivity === 'noisy'
+            ? `${selectedTutor.name} is speaking — noise shield active`
+            : `${selectedTutor.name} is speaking — jump in anytime`
+          : live.status === 'listening'
+            ? live.isMuted
+              ? 'Microphone muted'
+              : `Listening — chat naturally with ${selectedTutor.name}`
+            : `Talking with ${selectedTutor.name} · ${selectedTutor.city}`;
+
+  const statusSubtitle = live.isLive
+    ? isPttLive
+      ? 'Hold to speak or tap once to lock mic. Press Space on desktop. TV and background noise stay blocked.'
+      : 'Speak out loud naturally. Dotted-underlined phrases are local expressions — tap any word to save it.'
+    : inputMode === 'push_to_talk'
+      ? `Push-to-Talk ready with ${selectedTutor.name} (${dialectInfo.label}) — mic stays off until you hold or tap.`
+      : `Chat in real time with ${selectedTutor.name} in ${LANGUAGE_LABELS[config.language]} (${dialectInfo.label}), or switch on typing below.`;
 
   const activeError = live.error || textError;
 
@@ -430,15 +478,13 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
           isMuted={live.isMuted}
           micLevel={live.micLevel}
           aiLevel={live.aiLevel}
+          pttStandby={isPttLive && !ptt.isMicOpen && live.status !== 'speaking'}
+          pttActive={isPttLive && ptt.isMicOpen}
         />
 
         <div className="space-y-1 max-w-md">
           <p className="text-base sm:text-lg font-semibold text-[#F8FAFC]">{statusHeadline}</p>
-          <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-            {live.isLive
-              ? 'Speak out loud naturally. Dotted-underlined phrases are local expressions — tap any word to save it.'
-              : `Chat in real time with ${selectedTutor.name} in ${LANGUAGE_LABELS[config.language]} (${dialectInfo.label}), or switch on typing below.`}
-          </p>
+          <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">{statusSubtitle}</p>
         </div>
 
         {!live.isLive ? (
@@ -465,6 +511,55 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
               <Keyboard className="w-4 h-4" />
               <span>Type instead</span>
             </button>
+          </div>
+        ) : isPttLive ? (
+          <div className="w-full flex flex-col items-center gap-3.5 pt-1">
+            {/* Desktop Push-to-Talk primary control (mobile uses the fixed thumb-zone dock below) */}
+            <div className="hidden md:flex w-full justify-center">
+              <PushToTalkButton
+                controller={ptt}
+                partnerSpeaking={live.status === 'speaking'}
+                disabled={!pttReady}
+                variant="stage"
+              />
+            </div>
+
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={() => setShowTranscript((prev) => !prev)}
+                aria-label={showTranscript ? 'Hide live captions' : 'Show live captions'}
+                className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
+                  showTranscript
+                    ? 'border-[#D99B26]/60 bg-[#1B2531] text-[#F3C669]'
+                    : 'border-[#2E4054] bg-[#16202B] text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <Captions className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowKeyboard((prev) => !prev)}
+                aria-label="Toggle keyboard input"
+                className={`w-12 h-12 rounded-full flex items-center justify-center border transition-colors ${
+                  showKeyboard
+                    ? 'border-[#D99B26]/60 bg-[#1B2531] text-[#F3C669]'
+                    : 'border-[#2E4054] bg-[#16202B] text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <Keyboard className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleLiveCall}
+                aria-label="End live voice conversation"
+                className="hidden md:flex w-14 h-14 rounded-full items-center justify-center bg-red-600 text-white hover:bg-red-500 transition-colors"
+              >
+                <PhoneOff className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex items-center justify-center gap-4 pt-1">
@@ -518,40 +613,75 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
           </div>
         )}
 
-        {/* Microphone Sensitivity / Ambient Noise Shield */}
-        <div
-          data-testid="talk-mic-sensitivity"
-          className="w-full max-w-md pt-3 border-t border-[#1D2835] space-y-2 text-left"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#CBD5E1]">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#D99B26]" aria-hidden="true" />
-              <span>Mic sensitivity</span>
-            </span>
-            <span className="text-[11px] font-medium text-[#7DD3FC]">{micSensitivitySpec.label}</span>
+        {/* Voice Input Mode Toggle (Hands-Free vs Push-to-Talk) + Conditional Mic Sensitivity */}
+        <div className="w-full max-w-md pt-3 border-t border-[#1D2835] space-y-3 text-left">
+          <div data-testid="talk-input-mode" className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#CBD5E1]">
+                <Radio className="w-3.5 h-3.5 text-[#D99B26]" aria-hidden="true" />
+                <span>Voice mode</span>
+              </span>
+              <span className="text-[11px] font-medium text-[#7DD3FC]">{inputModeSpec.label}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Live voice input mode">
+              {LIVE_INPUT_MODE_OPTIONS.map((opt) => {
+                const active = inputMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`talk-input-mode-${opt.id}`}
+                    onClick={() => handleSelectInputMode(opt.id)}
+                    aria-pressed={active}
+                    className={`min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#D99B26] bg-[#1B2531] text-[#F8FAFC] font-semibold'
+                        : 'border-[#23303E] bg-[#0D141C] text-[#94A3B8] hover:border-[#35495E] hover:text-white'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {inputMode === 'push_to_talk' && (
+              <p className="text-[11px] text-[#94A3B8] leading-snug">{inputModeSpec.hint}</p>
+            )}
           </div>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Microphone sensitivity">
-            {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => {
-              const active = micSensitivity === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`talk-mic-sensitivity-${opt.id}`}
-                  onClick={() => handleSelectMicSensitivity(opt.id)}
-                  aria-pressed={active}
-                  className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-[#D99B26] bg-[#1B2531] text-[#F8FAFC] font-semibold'
-                      : 'border-[#23303E] bg-[#0D141C] text-[#94A3B8] hover:border-[#35495E] hover:text-white'
-                  }`}
-                >
-                  {opt.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-[#94A3B8] leading-snug">{micSensitivitySpec.hint}</p>
+
+          {inputMode === 'hands_free' && (
+            <div data-testid="talk-mic-sensitivity" className="space-y-2 pt-2 border-t border-[#1D2835]/70">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#CBD5E1]">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#D99B26]" aria-hidden="true" />
+                  <span>Mic sensitivity</span>
+                </span>
+                <span className="text-[11px] font-medium text-[#7DD3FC]">{micSensitivitySpec.label}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Microphone sensitivity">
+                {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => {
+                  const active = micSensitivity === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`talk-mic-sensitivity-${opt.id}`}
+                      onClick={() => handleSelectMicSensitivity(opt.id)}
+                      aria-pressed={active}
+                      className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-[#D99B26] bg-[#1B2531] text-[#F8FAFC] font-semibold'
+                          : 'border-[#23303E] bg-[#0D141C] text-[#94A3B8] hover:border-[#35495E] hover:text-white'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[#94A3B8] leading-snug">{micSensitivitySpec.hint}</p>
+            </div>
+          )}
         </div>
       </section>
 
@@ -618,7 +748,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       )}
 
       {/* Mobile Sticky Thumb-Zone Primary Action Dock */}
-      {!live.isLive && (
+      {!live.isLive ? (
         <div className="md:hidden fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-2.5 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E] flex items-center gap-2">
           <button
             type="button"
@@ -644,7 +774,27 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
             <Keyboard className="w-5 h-5" />
           </button>
         </div>
-      )}
+      ) : isPttLive ? (
+        <div
+          data-testid="talk-ptt-mobile-dock"
+          className="md:hidden fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-2.5 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E] flex items-center gap-2"
+        >
+          <PushToTalkButton
+            controller={ptt}
+            partnerSpeaking={live.status === 'speaking'}
+            disabled={!pttReady}
+            variant="mobile-dock"
+          />
+          <button
+            type="button"
+            onClick={handleToggleLiveCall}
+            aria-label="End live voice call"
+            className="min-h-[56px] min-w-[52px] flex items-center justify-center rounded-xl bg-red-600 text-white hover:bg-red-500 transition-colors shrink-0"
+          >
+            <PhoneOff className="w-5 h-5" />
+          </button>
+        </div>
+      ) : null}
 
       {/* "How do locals say..." Sheet Dialog */}
       {showHowLocals && (

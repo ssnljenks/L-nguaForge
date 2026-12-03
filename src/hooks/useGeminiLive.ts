@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {
   GeminiLiveVoice,
+  LiveInputMode,
   LiveMicSensitivity,
   MilitaryDomain,
   TalkCorrectionMode,
@@ -8,7 +9,12 @@ import type {
   TargetLanguage,
 } from '../types';
 import {base64PcmToFloat32, computeRmsLevel, mergeTranscriptChunk, pcm16BytesToFloat32} from '../utils/liveAudio';
-import {LiveMicGate, MIC_GATE_PROFILES, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
+import {
+  LiveMicGate,
+  MIC_GATE_PROFILES,
+  normalizeLiveInputMode,
+  normalizeLiveMicSensitivity,
+} from '../utils/liveMicGate';
 import {describeMicError, getBrowserEnv} from '../audio/capabilities';
 import {type MicCapture, startMicCapture} from '../audio/micCapture';
 import {reportClientError, reportClientEvent} from '../services/errorReporter';
@@ -23,6 +29,7 @@ export interface LiveSessionStartOptions {
   domain?: MilitaryDomain;
   voiceName: GeminiLiveVoice;
   micSensitivity?: LiveMicSensitivity;
+  inputMode?: LiveInputMode;
   tutorId?: string;
   sceneId?: string;
   workTalk?: boolean;
@@ -70,6 +77,8 @@ function createResilientAudioContext(AudioCtxCtor: typeof AudioContext, preferre
 export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
   const [status, setStatus] = useState<GeminiLiveStatus>('idle');
   const [isMuted, setIsMuted] = useState(false);
+  const [activeInputMode, setActiveInputMode] = useState<LiveInputMode>('hands_free');
+  const [isPttSpeaking, setIsPttSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [micLevel, setMicLevel] = useState(0);
   const [aiLevel, setAiLevel] = useState(0);
@@ -89,6 +98,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
   const statusRef = useRef<GeminiLiveStatus>('idle');
   const isMutedRef = useRef(false);
+  const inputModeRef = useRef<LiveInputMode>('hands_free');
+  const pttActiveRef = useRef(false);
   const isReadyRef = useRef(false);
   const userEndedRef = useRef(false);
   const lastMicEmitAtRef = useRef(0);
@@ -208,6 +219,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       }
     }
 
+    pttActiveRef.current = false;
+    setIsPttSpeaking(false);
     setMicLevel(0);
     setAiLevel(0);
   }, [stopQueuedPlayback]);
@@ -307,16 +320,21 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         const unlocking = Promise.all([inputCtx.resume(), outputCtx.resume()]).catch(() => {});
 
         const sensitivity = normalizeLiveMicSensitivity(options.micSensitivity);
+        const mode = normalizeLiveInputMode(options.inputMode);
+        inputModeRef.current = mode;
+        setActiveInputMode(mode);
+        pttActiveRef.current = false;
+        setIsPttSpeaking(false);
         micGateRef.current.setSensitivity(sensitivity);
 
         // 2. Capture microphone with echo cancellation so speaker output doesn't barge-in falsely.
-        //    Disable autoGainControl in noisy/outdoors mode so the phone doesn't boost distant birdsong during pauses.
+        //    Disable autoGainControl in noisy/outdoors or push-to-talk mode so distant TV/birds aren't boosted.
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
             echoCancellation: true,
             noiseSuppression: true,
-            autoGainControl: MIC_GATE_PROFILES[sensitivity].autoGainControl,
+            autoGainControl: mode === 'push_to_talk' ? false : MIC_GATE_PROFILES[sensitivity].autoGainControl,
           },
         });
         streamRef.current = stream;
@@ -382,6 +400,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               ...(options.domain ? {domain: options.domain} : {}),
               voiceName: options.voiceName,
               micSensitivity: sensitivity,
+              inputMode: mode,
               ...(options.tutorId ? {tutorId: options.tutorId} : {}),
               ...(options.sceneId ? {sceneId: options.sceneId} : {}),
               ...(typeof options.workTalk === 'boolean' ? {workTalk: options.workTalk} : {}),
@@ -533,6 +552,21 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         // 4. Stream mic audio as binary 16 kHz Int16 PCM frames (AudioWorklet, off the main thread)
         const source = inputCtx.createMediaStreamSource(stream);
         const capture = await startMicCapture(inputCtx, source, (pcm, rms) => {
+          if (inputModeRef.current === 'push_to_talk') {
+            if (!pttActiveRef.current) return;
+            const nowMs = performance.now();
+            if (nowMs - lastMicEmitAtRef.current >= 90) {
+              lastMicEmitAtRef.current = nowMs;
+              setMicLevel(rms);
+            }
+            if (!isReadyRef.current || pcm.length === 0) return;
+            const activeWs = wsRef.current;
+            if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
+            if (activeWs.bufferedAmount > 256 * 1024) return;
+            activeWs.send(pcm as Int16Array<ArrayBuffer>);
+            return;
+          }
+
           if (isMutedRef.current) return;
           const aiSpeaking = statusRef.current === 'speaking' || activeSourcesRef.current.size > 0;
           const {output, passed} = micGateRef.current.processFrame(pcm, rms, aiSpeaking);
@@ -574,6 +608,53 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
     });
   }, []);
 
+  const beginPushToTalkTurn = useCallback((): boolean => {
+    const activeWs = wsRef.current;
+    if (
+      inputModeRef.current !== 'push_to_talk' ||
+      !isReadyRef.current ||
+      !activeWs ||
+      activeWs.readyState !== WebSocket.OPEN
+    ) {
+      return false;
+    }
+    // Interrupt partner playback immediately and keep whatever they said so far in the transcript.
+    stopQueuedPlayback();
+    flushPartnerDraft();
+    updateStatus('listening');
+    if (!pttActiveRef.current) {
+      pttActiveRef.current = true;
+      setIsPttSpeaking(true);
+      try {
+        activeWs.send(JSON.stringify({type: 'activity_start'}));
+      } catch {
+        pttActiveRef.current = false;
+        setIsPttSpeaking(false);
+        return false;
+      }
+    }
+    return true;
+  }, [flushPartnerDraft, stopQueuedPlayback, updateStatus]);
+
+  const endPushToTalkTurn = useCallback((options?: {cancel?: boolean}) => {
+    if (!pttActiveRef.current) return;
+    pttActiveRef.current = false;
+    setIsPttSpeaking(false);
+    setMicLevel(0);
+    if (options?.cancel) {
+      userDraftRef.current = '';
+      setLiveUserTranscript('');
+    }
+    const activeWs = wsRef.current;
+    if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+      try {
+        activeWs.send(JSON.stringify({type: 'activity_end'}));
+      } catch {
+        // Ignore send errors on teardown
+      }
+    }
+  }, []);
+
   const sendLiveText = useCallback(
     (text: string): boolean => {
       const clean = text.trim();
@@ -581,13 +662,16 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       if (!clean || !isReadyRef.current || !activeWs || activeWs.readyState !== WebSocket.OPEN) {
         return false;
       }
+      if (pttActiveRef.current) {
+        endPushToTalkTurn();
+      }
       stopQueuedPlayback();
       flushPartnerDraft();
       activeWs.send(JSON.stringify({type: 'text', text: clean}));
       callbacksRef.current?.onTurnComplete?.('user', clean);
       return true;
     },
-    [flushPartnerDraft, stopQueuedPlayback]
+    [endPushToTalkTurn, flushPartnerDraft, stopQueuedPlayback]
   );
 
   useEffect(() => {
@@ -650,6 +734,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       status,
       isLive,
       isMuted,
+      activeInputMode,
+      isPttSpeaking,
       error,
       micLevel,
       aiLevel,
@@ -659,14 +745,20 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       endSession,
       toggleMute,
       setMicSensitivity,
+      beginPushToTalkTurn,
+      endPushToTalkTurn,
       sendLiveText,
     }),
     [
+      activeInputMode,
       aiLevel,
+      beginPushToTalkTurn,
+      endPushToTalkTurn,
       endSession,
       error,
       isLive,
       isMuted,
+      isPttSpeaking,
       livePartnerTranscript,
       liveUserTranscript,
       micLevel,

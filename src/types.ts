@@ -99,6 +99,8 @@ export type VoiceGender = 'male' | 'female';
 
 export type LiveMicSensitivity = 'quiet' | 'balanced' | 'noisy';
 
+export type LiveInputMode = 'hands_free' | 'push_to_talk';
+
 export type IlrGoalLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 
 export interface IlrGoals {
@@ -118,6 +120,7 @@ export interface MissionConfig {
   voiceURI: string;
   liveVoice: GeminiLiveVoice;
   liveMicSensitivity?: LiveMicSensitivity;
+  liveInputMode?: LiveInputMode;
   ilrGoals?: IlrGoals;
   /** Optional YYYY-MM-DD DLPT/OPI test date. */
   testDate?: string;

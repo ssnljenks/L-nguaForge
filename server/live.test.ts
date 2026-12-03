@@ -12,6 +12,7 @@ interface FakeLiveConnectConfig {
   speechConfig?: {voiceConfig?: {prebuiltVoiceConfig?: {voiceName?: string}}};
   realtimeInputConfig?: {
     automaticActivityDetection?: {
+      disabled?: boolean;
       startOfSpeechSensitivity?: string;
       endOfSpeechSensitivity?: string;
       prefixPaddingMs?: number;
@@ -24,6 +25,8 @@ interface FakeLiveConnectConfig {
 interface FakeLive {
   connectCalls: Array<{config: FakeLiveConnectConfig}>;
   sentAudio: string[];
+  sentActivityStarts: number;
+  sentActivityEnds: number;
   sentText: string[];
   emit: (message: unknown) => void;
 }
@@ -32,14 +35,29 @@ const servers: http.Server[] = [];
 after(() => servers.forEach((s) => s.close()));
 
 async function startBridge(overrides: Partial<ServerConfig> = {}, analyzeTalkTurn?: LiveBridgeDeps['analyzeTalkTurn']) {
-  const fake: FakeLive = {connectCalls: [], sentAudio: [], sentText: [], emit: () => {}};
+  const fake: FakeLive = {
+    connectCalls: [],
+    sentAudio: [],
+    sentActivityStarts: 0,
+    sentActivityEnds: 0,
+    sentText: [],
+    emit: () => {},
+  };
   const client = {
     live: {
       connect: async (params: {config: FakeLiveConnectConfig; callbacks: {onmessage: (m: unknown) => void}}) => {
         fake.connectCalls.push(params);
         fake.emit = params.callbacks.onmessage;
         return {
-          sendRealtimeInput: (input: {audio: {data: string}}) => fake.sentAudio.push(input.audio.data),
+          sendRealtimeInput: (input: {
+            audio?: {data: string};
+            activityStart?: Record<string, never>;
+            activityEnd?: Record<string, never>;
+          }) => {
+            if (input.audio?.data) fake.sentAudio.push(input.audio.data);
+            if (input.activityStart !== undefined) fake.sentActivityStarts += 1;
+            if (input.activityEnd !== undefined) fake.sentActivityEnds += 1;
+          },
           sendClientContent: (c: {turns: {parts: {text: string}[]}[]}) => fake.sentText.push(c.turns[0].parts[0].text),
           close: () => {},
         };
@@ -322,4 +340,48 @@ test('Talk live session enforces tutor gender-matched voice, strict language loc
   assert.equal(tiagoCfg.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'Charon');
   assert.match(tiagoCfg.systemInstruction ?? '', /ONLY Portuguese/);
   tiagoConn.ws.close();
+});
+
+test('Push-to-Talk disables automatic VAD, allows immediate interruption, drops idle audio, and forwards activity signals', async () => {
+  const {fake, url, origin} = await startBridge({maxLiveSessionsPerIp: 4});
+  const {ws, received} = await connect(url, origin);
+  ws.send(
+    JSON.stringify({
+      type: 'start',
+      language: 'es',
+      dialect: 'rioplatense',
+      tutorId: 'es-ba-mateo',
+      inputMode: 'push_to_talk',
+      binaryAudio: true,
+    })
+  );
+  await waitFor(() => received.json.some((m) => m.type === 'ready'), 'ptt ready');
+
+  assert.equal(received.json[0]?.inputMode, 'push_to_talk');
+  const cfg = fake.connectCalls[0].config;
+  assert.deepEqual(cfg.realtimeInputConfig?.automaticActivityDetection, {disabled: true});
+  assert.equal(cfg.realtimeInputConfig?.activityHandling, ActivityHandling.START_OF_ACTIVITY_INTERRUPTS);
+
+  const pcm = Buffer.from(new Int16Array([100, -200, 300, -400]).buffer);
+
+  // Audio sent while manual activity is closed must be dropped so ambient TV/noise cannot reach Gemini.
+  ws.send(pcm, {binary: true});
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(fake.sentAudio.length, 0);
+
+  // Open turn -> duplicate start ignored -> audio forwarded -> close turn -> stray audio dropped again.
+  ws.send(JSON.stringify({type: 'activity_start'}));
+  ws.send(JSON.stringify({type: 'activity_start'}));
+  ws.send(pcm, {binary: true});
+  await waitFor(() => fake.sentActivityStarts === 1 && fake.sentAudio.length === 1, 'ptt turn audio');
+  assert.equal(fake.sentActivityStarts, 1);
+
+  ws.send(JSON.stringify({type: 'activity_end'}));
+  ws.send(JSON.stringify({type: 'activity_end'}));
+  ws.send(pcm, {binary: true});
+  await waitFor(() => fake.sentActivityEnds === 1, 'ptt turn end');
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(fake.sentActivityEnds, 1);
+  assert.equal(fake.sentAudio.length, 1);
+  ws.close();
 });

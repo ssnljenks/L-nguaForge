@@ -1,4 +1,26 @@
-import type {LiveMicSensitivity} from '../types.ts';
+import type {LiveInputMode, LiveMicSensitivity} from '../types.ts';
+
+export interface LiveInputModeOption {
+  id: LiveInputMode;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}
+
+export const LIVE_INPUT_MODE_OPTIONS: readonly LiveInputModeOption[] = [
+  {
+    id: 'hands_free',
+    label: 'Hands-Free',
+    shortLabel: 'Hands-Free',
+    hint: 'Natural back-and-forth with automatic voice detection.',
+  },
+  {
+    id: 'push_to_talk',
+    label: 'Push-to-Talk',
+    shortLabel: 'Push-to-Talk',
+    hint: 'Mic stays off until you hold to talk or tap to lock — TV and background noise won’t interrupt.',
+  },
+];
 
 export interface LiveMicSensitivityOption {
   id: LiveMicSensitivity;
@@ -106,6 +128,14 @@ export const SERVER_VAD_PROFILES: Readonly<Record<LiveMicSensitivity, ServerVadC
     allowInterruption: false,
   },
 };
+
+export function normalizeLiveInputMode(value: unknown): LiveInputMode {
+  return value === 'push_to_talk' ? 'push_to_talk' : 'hands_free';
+}
+
+export function getLiveInputModeOption(mode: LiveInputMode): LiveInputModeOption {
+  return LIVE_INPUT_MODE_OPTIONS.find((opt) => opt.id === mode) ?? LIVE_INPUT_MODE_OPTIONS[0];
+}
 
 export function normalizeLiveMicSensitivity(value: unknown): LiveMicSensitivity {
   if (value === 'quiet' || value === 'balanced' || value === 'noisy') return value;

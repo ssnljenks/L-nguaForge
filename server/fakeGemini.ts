@@ -166,47 +166,107 @@ export function cannedTutorAudio(seconds = 0.4): string {
 
 type LiveCallbacks = {onmessage: (message: unknown) => void; onclose?: (event: unknown) => void};
 
+interface FakeLiveConnectArgs {
+  config?: {
+    realtimeInputConfig?: {
+      automaticActivityDetection?: {
+        disabled?: boolean;
+      };
+    };
+  };
+  callbacks: LiveCallbacks;
+}
+
+interface FakeRealtimeInput {
+  audio?: {data: string};
+  activityStart?: Record<string, never>;
+  activityEnd?: Record<string, never>;
+}
+
 /** A minimal GoogleGenAI stand-in whose live.connect() replays server/fixtures/live.json. */
 export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
   const {responses} = loadFixture('live.json', dir);
   const turns = responses as LiveTurnFixture[];
   const client = {
     live: {
-      connect: async ({callbacks}: {callbacks: LiveCallbacks}) => {
+      connect: async ({config, callbacks}: FakeLiveConnectArgs) => {
+        const manualVad = config?.realtimeInputConfig?.automaticActivityDetection?.disabled === true;
         let turn = 0;
         let micBytes = 0;
+        let manualActive = false;
         let replying = false;
         let closed = false;
+        let replyTimer: NodeJS.Timeout | null = null;
+        let completeTimer: NodeJS.Timeout | null = null;
+
+        const clearReplyTimers = () => {
+          if (replyTimer) {
+            clearTimeout(replyTimer);
+            replyTimer = null;
+          }
+          if (completeTimer) {
+            clearTimeout(completeTimer);
+            completeTimer = null;
+          }
+        };
+
+        const emit = (message: unknown) => {
+          if (!closed) callbacks.onmessage(message);
+        };
+
         const reply = (userText: string | null) => {
           if (replying || closed) return;
           replying = true;
           const script = turns[turn % turns.length];
           turn++;
-          const emit = (message: unknown) => {
-            if (!closed) callbacks.onmessage(message);
-          };
-          setTimeout(() => {
+          replyTimer = setTimeout(() => {
+            replyTimer = null;
             if (userText !== null) emit({serverContent: {inputTranscription: {text: userText}}});
             emit({serverContent: {outputTranscription: {text: script.tutor}}});
             emit({
               serverContent: {modelTurn: {parts: [{inlineData: {data: cannedTutorAudio(), mimeType: 'audio/pcm'}}]}},
             });
-            setTimeout(() => {
+            completeTimer = setTimeout(() => {
+              completeTimer = null;
               emit({serverContent: {turnComplete: true}});
               replying = false;
               micBytes = 0;
             }, 400);
           }, 200);
         };
+
         return {
-          sendRealtimeInput: ({audio}: {audio: {data: string}}) => {
-            micBytes += Buffer.from(audio.data, 'base64').length;
-            if (micBytes >= MIC_BYTES_PER_TURN) reply(turns[turn % turns.length].user);
+          sendRealtimeInput: (input: FakeRealtimeInput) => {
+            if (closed) return;
+            if (input.activityStart !== undefined) {
+              manualActive = true;
+              micBytes = 0;
+              if (replying) {
+                clearReplyTimers();
+                replying = false;
+                emit({serverContent: {interrupted: true}});
+              }
+              return;
+            }
+            if (input.activityEnd !== undefined) {
+              if (!manualActive) return;
+              manualActive = false;
+              reply(turns[turn % turns.length].user);
+              return;
+            }
+            if (input.audio?.data) {
+              if (manualVad && !manualActive) return;
+              micBytes += Buffer.from(input.audio.data, 'base64').length;
+              if (!manualVad && micBytes >= MIC_BYTES_PER_TURN) {
+                reply(turns[turn % turns.length].user);
+              }
+            }
           },
           // Typed turns: the bridge already records the learner's text; only the tutor answers.
           sendClientContent: () => reply(null),
           close: () => {
             closed = true;
+            clearReplyTimers();
             callbacks.onclose?.({code: 1000});
           },
         };

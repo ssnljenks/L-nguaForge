@@ -8,10 +8,10 @@ import {
   StartSensitivity,
 } from '@google/genai';
 import {type RawData, WebSocket, WebSocketServer} from 'ws';
-import type {ChatRegisterMode, LiveMicSensitivity} from '../src/types.ts';
+import type {ChatRegisterMode, LiveInputMode, LiveMicSensitivity} from '../src/types.ts';
 import {CLASSIFICATION_REJECT_MESSAGE, findClassificationMarkingInTexts} from '../src/utils/classificationGuard.ts';
 import {mergeTranscriptChunk} from '../src/utils/liveAudio.ts';
-import {getServerVadConfig, normalizeLiveMicSensitivity} from '../src/utils/liveMicGate.ts';
+import {getServerVadConfig, normalizeLiveInputMode, normalizeLiveMicSensitivity} from '../src/utils/liveMicGate.ts';
 import {LIVE_WS_MAX_PAYLOAD_BYTES, MODELS, type ServerConfig, VALID_LIVE_VOICES} from './config.ts';
 import {toPublicError} from './errors.ts';
 import {createGeminiGenerator, getAiClient, getLiveAiClient} from './gemini.ts';
@@ -31,9 +31,11 @@ import {resolveTrainingContext, sanitizeString, validateRegisterMode} from './va
  * Real-time Gemini Live bidirectional voice bridge on /ws/live.
  *
  * Protocol (client -> server):
- *   {type:'start', language, dialect, domain?, tutorId?, sceneId?, workTalk?, slangLevel?, correctionMode?, registerMode?, voiceName, binaryAudio?}
+ *   {type:'start', language, dialect, domain?, tutorId?, sceneId?, workTalk?, slangLevel?, correctionMode?, registerMode?, voiceName, micSensitivity?, inputMode?, binaryAudio?}
  *   binary frame                     16 kHz mono Int16 little-endian PCM (mic audio)
  *   {type:'audio', data:<base64>}    legacy mic audio (older cached clients)
+ *   {type:'activity_start'}          manual push-to-talk turn start (interrupts model if speaking)
+ *   {type:'activity_end'}            manual push-to-talk turn end (commits learner turn)
  *   {type:'text', text}              typed turn
  *   {type:'stop'}
  * Protocol (server -> client):
@@ -124,11 +126,13 @@ function buildSessionInstruction(msg: Record<string, unknown>): {
   systemInstruction: string;
   voiceName: string;
   micSensitivity: LiveMicSensitivity;
+  inputMode: LiveInputMode;
   talkContext: TalkSessionContext | null;
 } {
   const rawVoice = sanitizeString(msg.voiceName, 40);
   const requestedVoice = (VALID_LIVE_VOICES as readonly string[]).includes(rawVoice) ? rawVoice : 'Zephyr';
   const micSensitivity = normalizeLiveMicSensitivity(msg.micSensitivity);
+  const inputMode = normalizeLiveInputMode(msg.inputMode);
 
   if (typeof msg.tutorId === 'string' && msg.tutorId.trim()) {
     const talkContext = resolveTalkSessionContext(msg);
@@ -138,6 +142,7 @@ function buildSessionInstruction(msg: Record<string, unknown>): {
       systemInstruction: buildTalkSystemPrompt(talkContext, {channel: 'live'}),
       voiceName: tutorVoice,
       micSensitivity,
+      inputMode,
       talkContext,
     };
   }
@@ -152,7 +157,7 @@ BACKGROUND NOISE RULE: If the microphone picks up ambient sounds (birds, wind, t
 The user's current operational domain context is "${domainLabel}", which you can touch on if they bring it up, or follow any topic they want to talk about.
 If the user asks how to say something in ${langName} or slips into English for a word, smoothly give them the natural ${langName} expression in-voice and keep the conversation moving naturally without lecturing.
 Greet the user briefly in ${langName} as soon as they speak, and always invite their next reply.`;
-  return {systemInstruction, voiceName: requestedVoice, micSensitivity, talkContext: null};
+  return {systemInstruction, voiceName: requestedVoice, micSensitivity, inputMode, talkContext: null};
 }
 
 const defaultAnalyzeTalkTurn: NonNullable<LiveBridgeDeps['analyzeTalkTurn']> = (ctx, userText, tutorText) =>
@@ -195,6 +200,8 @@ export function attachLiveBridge(
     let isClosing = false;
     let sessionStarted = false;
     let binaryAudio = false;
+    let activeInputMode: LiveInputMode = 'hands_free';
+    let manualActivityOpen = false;
     let sessionTimer: NodeJS.Timeout | null = null;
     let activeTalkContext: TalkSessionContext | null = null;
     let currentUserTranscript = '';
@@ -273,10 +280,32 @@ export function attachLiveBridge(
 
     const forwardAudio = (base64Pcm: string) => {
       if (!liveSession || !base64Pcm) return;
+      // In Push-to-Talk mode, drop any stray audio frames that arrive while the manual turn is closed.
+      if (activeInputMode === 'push_to_talk' && !manualActivityOpen) return;
       try {
         liveSession.sendRealtimeInput({audio: {data: base64Pcm, mimeType: 'audio/pcm;rate=16000'}});
       } catch {
         // Ignore frames sent during teardown
+      }
+    };
+
+    const signalActivityStart = () => {
+      if (!liveSession || activeInputMode !== 'push_to_talk' || manualActivityOpen) return;
+      manualActivityOpen = true;
+      try {
+        liveSession.sendRealtimeInput({activityStart: {}});
+      } catch {
+        manualActivityOpen = false;
+      }
+    };
+
+    const signalActivityEnd = () => {
+      if (!liveSession || activeInputMode !== 'push_to_talk' || !manualActivityOpen) return;
+      manualActivityOpen = false;
+      try {
+        liveSession.sendRealtimeInput({activityEnd: {}});
+      } catch {
+        // Ignore errors during teardown
       }
     };
 
@@ -318,31 +347,42 @@ export function attachLiveBridge(
       binaryAudio = msg.binaryAudio === true;
       clearTimeout(startTimeout);
       try {
-        const {systemInstruction, voiceName, micSensitivity, talkContext} = buildSessionInstruction(msg);
+        const {systemInstruction, voiceName, micSensitivity, inputMode, talkContext} = buildSessionInstruction(msg);
         const vad = getServerVadConfig(micSensitivity);
+        activeInputMode = inputMode;
+        manualActivityOpen = false;
         activeTalkContext = talkContext;
+        const realtimeInputConfig =
+          inputMode === 'push_to_talk'
+            ? {
+                automaticActivityDetection: {
+                  disabled: true,
+                },
+                activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+              }
+            : {
+                automaticActivityDetection: {
+                  startOfSpeechSensitivity:
+                    vad.startSensitivity === 'high'
+                      ? StartSensitivity.START_SENSITIVITY_HIGH
+                      : StartSensitivity.START_SENSITIVITY_LOW,
+                  endOfSpeechSensitivity:
+                    vad.endSensitivity === 'high'
+                      ? EndSensitivity.END_SENSITIVITY_HIGH
+                      : EndSensitivity.END_SENSITIVITY_LOW,
+                  prefixPaddingMs: vad.prefixPaddingMs,
+                  silenceDurationMs: vad.silenceDurationMs,
+                },
+                activityHandling: vad.allowInterruption
+                  ? ActivityHandling.START_OF_ACTIVITY_INTERRUPTS
+                  : ActivityHandling.NO_INTERRUPTION,
+              };
         const session = await deps.getClient().live.connect({
           model: MODELS.live,
           config: {
             responseModalities: [Modality.AUDIO],
             speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName}}},
-            realtimeInputConfig: {
-              automaticActivityDetection: {
-                startOfSpeechSensitivity:
-                  vad.startSensitivity === 'high'
-                    ? StartSensitivity.START_SENSITIVITY_HIGH
-                    : StartSensitivity.START_SENSITIVITY_LOW,
-                endOfSpeechSensitivity:
-                  vad.endSensitivity === 'high'
-                    ? EndSensitivity.END_SENSITIVITY_HIGH
-                    : EndSensitivity.END_SENSITIVITY_LOW,
-                prefixPaddingMs: vad.prefixPaddingMs,
-                silenceDurationMs: vad.silenceDurationMs,
-              },
-              activityHandling: vad.allowInterruption
-                ? ActivityHandling.START_OF_ACTIVITY_INTERRUPTS
-                : ActivityHandling.NO_INTERRUPTION,
-            },
+            realtimeInputConfig,
             inputAudioTranscription: {},
             outputAudioTranscription: {},
             systemInstruction,
@@ -401,7 +441,7 @@ export function attachLiveBridge(
             clientWs.close(1000, 'Session time limit reached');
           }, config.maxLiveSessionMinutes * 60_000);
         }
-        sendJson({type: 'ready', voiceName, micSensitivity});
+        sendJson({type: 'ready', voiceName, micSensitivity, inputMode});
       } catch (err) {
         log.error('live_start_failed', describeError(err));
         sendJson({type: 'error', error: toPublicError(err).message});
@@ -432,6 +472,12 @@ export function attachLiveBridge(
           return;
         case 'audio':
           if (typeof msg.data === 'string') forwardAudio(msg.data);
+          return;
+        case 'activity_start':
+          signalActivityStart();
+          return;
+        case 'activity_end':
+          signalActivityEnd();
           return;
         case 'text': {
           const cleanText = sanitizeString(msg.text, 2000);

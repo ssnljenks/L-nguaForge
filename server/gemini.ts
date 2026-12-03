@@ -202,6 +202,17 @@ function usageFields(response: unknown): Record<string, number | undefined> {
   };
 }
 
+/**
+ * Gemini 4 models (`gemini-4-*`) do not support `ThinkingLevel.MINIMAL` and reject it with HTTP 400.
+ * Promote `MINIMAL` to `LOW` (the lowest supported Gemini 4 thinking level) as a safety guard.
+ */
+export function resolveThinkingLevelForModel(model: string, thinkingLevel: ThinkingLevel): ThinkingLevel {
+  if (model.startsWith('gemini-4-') && thinkingLevel === ThinkingLevel.MINIMAL) {
+    return ThinkingLevel.LOW;
+  }
+  return thinkingLevel;
+}
+
 export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient): GenerateStructured {
   return async (request) => {
     const ai = getClient();
@@ -209,6 +220,7 @@ export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient
     const startedAt = Date.now();
     let attempts = 0;
     let response;
+    const thinkingLevel = resolveThinkingLevelForModel(request.model, request.thinkingLevel);
     try {
       response = await withRetry(
         async (abortSignal) => {
@@ -220,7 +232,7 @@ export function createGeminiGenerator(getClient: () => GoogleGenAI = getAiClient
               contents: request.contents,
               config: {
                 systemInstruction: request.systemInstruction,
-                thinkingConfig: {thinkingLevel: request.thinkingLevel},
+                thinkingConfig: {thinkingLevel},
                 responseMimeType: 'application/json',
                 responseSchema: request.responseSchema,
                 abortSignal,

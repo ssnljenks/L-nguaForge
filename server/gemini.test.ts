@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {type GoogleGenAI, Type} from '@google/genai';
 import {ClientAbortedError, UserFacingError} from './errors.ts';
-import {backoffDelayMs, parseModelJson, type RetryDeps, TIMEOUT_MESSAGE, withRetry} from './gemini.ts';
+import {
+  backoffDelayMs,
+  BUDGETS,
+  createGeminiGenerator,
+  parseModelJson,
+  resolveThinkingLevelForModel,
+  type RetryDeps,
+  ThinkingLevel,
+  TIMEOUT_MESSAGE,
+  withRetry,
+} from './gemini.ts';
+import {analyzeLiveTalkTurn, resolveTalkSessionContext} from './talkPrompt.ts';
 
 function apiError(status: number) {
   return Object.assign(new Error(`HTTP ${status}`), {status});
@@ -155,4 +167,71 @@ test('parseModelJson strips code fences and rejects empty, invalid or non-object
   assert.throws(() => parseModelJson('   ', 'Nothing came back.'), /Nothing came back/);
   assert.throws(() => parseModelJson('{not json', 'empty'), /unreadable/);
   assert.throws(() => parseModelJson('[1,2]', 'empty'), /unexpected/);
+});
+
+test('resolveThinkingLevelForModel promotes MINIMAL to LOW on Gemini 4 models only', () => {
+  for (const model of ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-argon', 'gemini-4-carbon']) {
+    assert.equal(resolveThinkingLevelForModel(model, ThinkingLevel.MINIMAL), ThinkingLevel.LOW);
+    assert.equal(resolveThinkingLevelForModel(model, ThinkingLevel.LOW), ThinkingLevel.LOW);
+    assert.equal(resolveThinkingLevelForModel(model, ThinkingLevel.MEDIUM), ThinkingLevel.MEDIUM);
+    assert.equal(resolveThinkingLevelForModel(model, ThinkingLevel.HIGH), ThinkingLevel.HIGH);
+  }
+  assert.equal(resolveThinkingLevelForModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL), ThinkingLevel.MINIMAL);
+  assert.equal(resolveThinkingLevelForModel('gemini-3.8-flash', ThinkingLevel.LOW), ThinkingLevel.LOW);
+});
+
+test('createGeminiGenerator normalizes MINIMAL to LOW before calling Gemini 4 models', async () => {
+  const seenThinkingLevels: ThinkingLevel[] = [];
+  const fakeClient = {
+    models: {
+      generateContent: async (params: {config?: {thinkingConfig?: {thinkingLevel?: ThinkingLevel}}}) => {
+        if (params.config?.thinkingConfig?.thinkingLevel) {
+          seenThinkingLevels.push(params.config.thinkingConfig.thinkingLevel);
+        }
+        return {text: '{"ok":true}'};
+      },
+    },
+  } as unknown as GoogleGenAI;
+
+  const generate = createGeminiGenerator(() => fakeClient);
+  const res = await generate({
+    model: 'gemini-4-hydrogen',
+    contents: 'test',
+    thinkingLevel: ThinkingLevel.MINIMAL,
+    responseSchema: {type: Type.OBJECT, properties: {ok: {type: Type.BOOLEAN}}},
+    emptyMessage: 'empty',
+    budget: BUDGETS.fast,
+  });
+  assert.deepEqual(res, {ok: true});
+  assert.deepEqual(seenThinkingLevels, [ThinkingLevel.LOW]);
+});
+
+test('analyzeLiveTalkTurn requests ThinkingLevel.LOW instead of unsupported MINIMAL for gemini-4-hydrogen', async () => {
+  const ctx = resolveTalkSessionContext({
+    language: 'es',
+    dialect: 'rioplatense',
+    tutorId: 'es-ba-mateo',
+    correctionMode: 'recast',
+  });
+  let capturedModel = '';
+  let capturedThinkingLevel: ThinkingLevel | undefined;
+
+  const note = await analyzeLiveTalkTurn({
+    ctx,
+    userText: 'Tengo mucho trabajo hoy.',
+    tutorText: '¡Qué laburo, che!',
+    generate: async (req) => {
+      capturedModel = req.model;
+      capturedThinkingLevel = req.thinkingLevel;
+      return {
+        recastNote: 'Mateo recast you: locals in Buenos Aires say laburo for trabajo.',
+        pickedUp: [{term: 'laburo', meaning: 'work / job', regionTag: 'Rioplatense', kind: 'word'}],
+      };
+    },
+  });
+
+  assert.equal(capturedModel, 'gemini-4-hydrogen');
+  assert.equal(capturedThinkingLevel, ThinkingLevel.LOW);
+  assert.match(note.recastNote ?? '', /laburo/);
+  assert.equal(note.pickedUp.length, 1);
 });

@@ -182,7 +182,7 @@ Never mention ILR levels, scores, or test grading.`;
 
   const data = await generate({
     model: MODELS.chat,
-    thinkingLevel: ThinkingLevel.MINIMAL,
+    thinkingLevel: ThinkingLevel.LOW,
     systemInstruction,
     contents: `Learner said: ${cleanUser || '(opening greeting)'}\n${ctx.tutor.name} replied: ${cleanTutor}`,
     responseSchema: {

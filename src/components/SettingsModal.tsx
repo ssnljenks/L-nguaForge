@@ -17,6 +17,7 @@ import type {
   DrillHistoryEntry,
   GeminiLiveVoice,
   IlrGoalLevel,
+  LiveInputMode,
   LiveMicSensitivity,
   MilitaryDomain,
   MissionConfig,
@@ -41,7 +42,12 @@ import {
   LANGUAGE_LABELS,
   MILITARY_DOMAINS,
 } from '../utils/ilrLogic';
-import {LIVE_MIC_SENSITIVITY_OPTIONS, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
+import {
+  LIVE_INPUT_MODE_OPTIONS,
+  LIVE_MIC_SENSITIVITY_OPTIONS,
+  normalizeLiveInputMode,
+  normalizeLiveMicSensitivity,
+} from '../utils/liveMicGate';
 import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, ILR_GOAL_OPTIONS} from '../utils/todayPlan';
 import {clearWordCacheOnly, getLocalCacheStats, WORD_CACHE_EVENT} from '../utils/localDictionary';
 import {useSpeechSynthesis} from '../hooks/useSpeech';
@@ -579,23 +585,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="sm:col-span-2 space-y-1.5">
-            <label htmlFor="settings-live-mic-sensitivity" className="text-xs font-medium text-[#CBD5E1]">
-              Live Voice Mic Sensitivity (Talk)
+            <label htmlFor="settings-live-input-mode" className="text-xs font-medium text-[#CBD5E1]">
+              Live Voice Mode (Talk)
             </label>
             <select
-              id="settings-live-mic-sensitivity"
-              data-testid="settings-live-mic-sensitivity"
-              value={normalizeLiveMicSensitivity(config.liveMicSensitivity)}
-              onChange={(e) => onUpdateConfig({liveMicSensitivity: e.target.value as LiveMicSensitivity})}
+              id="settings-live-input-mode"
+              data-testid="settings-live-input-mode"
+              value={normalizeLiveInputMode(config.liveInputMode)}
+              onChange={(e) => onUpdateConfig({liveInputMode: e.target.value as LiveInputMode})}
               className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-xs text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
             >
-              {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label} — {opt.hint}
-                </option>
-              ))}
+              <option value="hands_free">Hands-Free — Automatic voice detection</option>
+              <option value="push_to_talk">Push-to-Talk — Hold to talk or tap to lock</option>
             </select>
+            <p className="text-[11px] text-[#94A3B8]">
+              {LIVE_INPUT_MODE_OPTIONS.find((opt) => opt.id === normalizeLiveInputMode(config.liveInputMode))?.hint}
+            </p>
           </div>
+
+          {normalizeLiveInputMode(config.liveInputMode) === 'hands_free' && (
+            <div className="sm:col-span-2 space-y-1.5">
+              <label htmlFor="settings-live-mic-sensitivity" className="text-xs font-medium text-[#CBD5E1]">
+                Live Voice Mic Sensitivity (Hands-Free)
+              </label>
+              <select
+                id="settings-live-mic-sensitivity"
+                data-testid="settings-live-mic-sensitivity"
+                value={normalizeLiveMicSensitivity(config.liveMicSensitivity)}
+                onChange={(e) => onUpdateConfig({liveMicSensitivity: e.target.value as LiveMicSensitivity})}
+                className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 text-xs text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
+              >
+                {LIVE_MIC_SENSITIVITY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} — {opt.hint}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="sm:col-span-2 space-y-1.5">
             <div className="flex items-center justify-between text-xs text-[#CBD5E1]">

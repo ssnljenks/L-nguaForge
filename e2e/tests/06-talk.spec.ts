@@ -1,4 +1,4 @@
-import {checkScreen, expect, gotoTab, isWebKit, test} from '../support';
+import {checkScreen, expect, gotoTab, isWebKit, openSettings, test} from '../support';
 
 test('Talk: tutor + scene, live and typed turns, save a dotted word, wrap up into Vocab', async ({page}, testInfo) => {
   await page.goto('/');
@@ -115,4 +115,83 @@ test('How do locals say… never answers from the military repo with Work focus 
   await expect(sheet.getByTestId('how-locals-say-results')).toBeVisible();
   await expect(sheet.getByTestId('how-locals-say-source')).not.toContainText('Offline Military Repo');
   await expect(sheet).not.toContainText(/fuga hidráulica/i);
+});
+
+test('Talk: Push-to-Talk mode toggle, persistence, tap-to-lock, hold-to-talk, and Settings sync', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'Talk');
+  await page
+    .getByRole('button', {name: /Start talking with/})
+    .filter({visible: true})
+    .first()
+    .click();
+
+  // Hands-Free is default and shows Mic sensitivity.
+  await expect(page.getByTestId('talk-input-mode-hands_free')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('talk-mic-sensitivity')).toBeVisible();
+
+  // Switch to Push-to-Talk -> hides Mic sensitivity.
+  await page.getByTestId('talk-input-mode-push_to_talk').click();
+  await expect(page.getByTestId('talk-input-mode-push_to_talk')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('talk-mic-sensitivity')).toHaveCount(0);
+
+  // Persists across reload and stays in sync with Settings.
+  await page.reload();
+  await gotoTab(page, 'Talk');
+  await page
+    .getByRole('button', {name: /Start talking with/})
+    .filter({visible: true})
+    .first()
+    .click();
+  await expect(page.getByTestId('talk-input-mode-push_to_talk')).toHaveAttribute('aria-pressed', 'true');
+
+  await openSettings(page);
+  await expect(page.getByTestId('settings-live-input-mode')).toHaveValue('push_to_talk');
+  await expect(page.getByTestId('settings-live-mic-sensitivity')).toHaveCount(0);
+  await page.getByRole('button', {name: 'Close settings'}).click();
+
+  if (!isWebKit(testInfo)) {
+    const transcript = page.getByTestId('talk-transcript-panel');
+    await page.getByRole('button', {name: 'Start Live Voice'}).filter({visible: true}).first().click();
+
+    const pttBtn = page.locator('[data-ptt-button="true"]').filter({visible: true}).first();
+    await expect(pttBtn).toBeEnabled({timeout: 15_000});
+
+    // While idle in Push-to-Talk, fake microphone audio must NOT trigger an unprompted turn.
+    await page.waitForTimeout(900);
+    await expect(transcript).not.toContainText('Hola Sofía, hoy fui al mercado con mi hermana.');
+
+    // 1. Quick tap -> locks mic open ("Mic locked · Tap to send") + reveals Cancel button.
+    await pttBtn.dispatchEvent('pointerdown', {pointerId: 1, pointerType: 'touch', isPrimary: true});
+    await page.waitForTimeout(60);
+    await pttBtn.dispatchEvent('pointerup', {pointerId: 1, pointerType: 'touch', isPrimary: true});
+    await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'locked');
+    await expect(pttBtn).toContainText('Mic locked');
+    await expect(page.locator('[data-testid^="talk-ptt-cancel"]').filter({visible: true}).first()).toBeVisible();
+
+    // Tap again while locked -> sends turn and receives partner reply.
+    await page.waitForTimeout(150);
+    await pttBtn.dispatchEvent('pointerdown', {pointerId: 2, pointerType: 'touch', isPrimary: true});
+    await pttBtn.dispatchEvent('pointerup', {pointerId: 2, pointerType: 'touch', isPrimary: true});
+    await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'idle');
+    await expect(transcript).toContainText('Hola Sofía, hoy fui al mercado con mi hermana.', {timeout: 15_000});
+    await expect(transcript).toContainText('¿Y qué compraron en el mercado?');
+
+    // 2. Hold to talk (>= 280 ms) -> enters holding ("Release to send"), releasing sends turn 2.
+    await pttBtn.dispatchEvent('pointerdown', {pointerId: 3, pointerType: 'touch', isPrimary: true});
+    await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'holding', {timeout: 2000});
+    await expect(pttBtn).toContainText('Release to send');
+    await pttBtn.dispatchEvent('pointerup', {pointerId: 3, pointerType: 'touch', isPrimary: true});
+    await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'idle');
+
+    // End call cleanly.
+    await page
+      .getByRole('button', {name: /End live voice/})
+      .filter({visible: true})
+      .first()
+      .click();
+    await expect(page.getByRole('button', {name: 'Start Live Voice'}).filter({visible: true})).toHaveCount(1);
+  }
 });
