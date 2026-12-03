@@ -14,21 +14,10 @@ export const LANGUAGE_LABELS: Record<TargetLanguage, string> = {
   pt: 'Portuguese',
 };
 
-export const DIALECTS_BY_LANGUAGE: Record<TargetLanguage, {id: string; label: string; bcp47: string; short: string}[]> =
-  {
-    es: [
-      {id: 'neutral_latam', label: 'Neutral Latin American', bcp47: 'es-MX', short: 'Neutral LatAm'},
-      {id: 'rioplatense', label: 'Rioplatense (Argentine)', bcp47: 'es-AR', short: 'Rioplatense'},
-      {id: 'caribbean', label: 'Caribbean (PR / DR / CU)', bcp47: 'es-PR', short: 'Caribbean'},
-      {id: 'colombian_andean', label: 'Colombian / Andean', bcp47: 'es-CO', short: 'Colombian'},
-    ],
-    pt: [
-      {id: 'br_standard', label: 'Brazilian Standard (Sudeste)', bcp47: 'pt-BR', short: 'BR Standard'},
-      {id: 'br_bahian', label: 'Brazilian Bahian (Nordeste)', bcp47: 'pt-BR', short: 'BR Bahian'},
-      {id: 'br_southern', label: 'Brazilian Southern (Sul)', bcp47: 'pt-BR', short: 'BR Sul'},
-      {id: 'eu_portuguese', label: 'European Portuguese', bcp47: 'pt-PT', short: 'EU Portuguese'},
-    ],
-  };
+// Dialects live in src/data/dialects.ts (single source of truth); re-exported here for existing imports.
+import {getDialectInfo} from '../data/dialects.ts';
+
+export {DIALECTS_BY_LANGUAGE, getDefaultDialect, getDialectInfo} from '../data/dialects.ts';
 
 export const MILITARY_DOMAINS: {id: MilitaryDomain; label: string; shortLabel: string; description: string}[] = [
   {
@@ -93,15 +82,6 @@ export const PREP_PHASES: PrepPhase[] = [
     guidance: 'Acknowledge a counter-consideration using the subjunctive and close decisively.',
   },
 ];
-
-export function getDefaultDialect(language: TargetLanguage): string {
-  return DIALECTS_BY_LANGUAGE[language][0].id;
-}
-
-export function getDialectInfo(language: TargetLanguage, dialectId: string) {
-  const list = DIALECTS_BY_LANGUAGE[language];
-  return list.find((d) => d.id === dialectId) ?? list[0];
-}
 
 export function getDomainInfo(domainId: MilitaryDomain) {
   return MILITARY_DOMAINS.find((d) => d.id === domainId) ?? MILITARY_DOMAINS[0];

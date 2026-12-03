@@ -9,6 +9,7 @@ import {
 } from '../src/data/tutors.ts';
 import type {MilitaryDomain, TalkCorrectionMode, TalkPickedUpItem, TargetLanguage} from '../src/types.ts';
 import {clampSlangLevel, isValidTalkVocabKind} from '../src/utils/talkLogic.ts';
+import {getDialectInfo} from '../src/data/dialects.ts';
 import {MODELS} from './config.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {asRecord, asRecordArray, resolveTrainingContext, sanitizeString} from './validation.ts';
@@ -76,7 +77,8 @@ export function resolveTalkSessionContext(source: unknown): TalkSessionContext {
     language: training.language,
     langName: training.langName,
     dialectId: tutor.dialectId,
-    dialectLabel: training.dialectLabel,
+    // Label of the persona's own dialect, so a stale or mismatched client dialect id can't mislabel the prompt.
+    dialectLabel: getDialectInfo(training.language, tutor.dialectId).label,
     tutor,
     workTalk,
     ...(workTalk ? {domainId: training.domainId, domainLabel: training.domainLabel} : {}),

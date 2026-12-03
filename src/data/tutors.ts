@@ -1,4 +1,5 @@
 import type {GeminiLiveVoice, RoleplayRegister, TargetLanguage, VoiceGender} from '../types.ts';
+import {findDialect, getDialectInfo} from './dialects.ts';
 
 export interface LiveVoiceOption {
   id: GeminiLiveVoice;
@@ -230,7 +231,7 @@ export const TUTORS: readonly TutorPersona[] = [
     city: 'Mexico City',
     regionTag: 'Mexican (CDMX)',
     language: 'es',
-    dialectId: 'neutral_latam',
+    dialectId: 'mexican',
     bio: 'Illustrator & street-food enthusiast in Roma Norte.',
     defaultRegister: 'tú',
     signatureFeatures: [
@@ -443,11 +444,37 @@ export function getTutorById(id: string | undefined | null): TutorPersona | unde
   return TUTORS.find((t) => t.id === id);
 }
 
-export function getDefaultTutor(language: TargetLanguage, dialectId?: string): TutorPersona {
+export interface TalkPartnerForDialect {
+  tutor: TutorPersona;
+  /** True when the dialect has no persona of its own and Talk uses the registry's fallback persona. */
+  isFallback: boolean;
+  /** Plain-language reason shown to the learner when `isFallback`. */
+  note?: string;
+}
+
+/**
+ * Which persona Talk uses for a selected dialect: its own persona, else the fallback named in the dialect registry
+ * (src/data/dialects.ts), else the language's first persona.
+ */
+export function getTalkTutorForDialect(language: TargetLanguage, dialectId: string | undefined): TalkPartnerForDialect {
   const list = getTutorsByLanguage(language);
-  if (dialectId) {
-    const match = list.find((t) => t.dialectId === dialectId);
-    if (match) return match;
-  }
-  return list[0];
+  const own = list.find((t) => t.dialectId === dialectId);
+  if (own) return {tutor: own, isFallback: false};
+  const dialect = findDialect(language, dialectId) ?? getDialectInfo(language, '');
+  const fallback = getTutorById(dialect.talkFallbackTutorId);
+  return {
+    tutor: fallback && fallback.language === language ? fallback : list[0],
+    isFallback: true,
+    ...(dialect.talkFallbackNote ? {note: dialect.talkFallbackNote} : {}),
+  };
+}
+
+export function getDefaultTutor(language: TargetLanguage, dialectId?: string): TutorPersona {
+  return getTalkTutorForDialect(language, dialectId).tutor;
+}
+
+/** One line for the dialect pickers (mission sheet, Settings): who the learner talks to in Talk for this dialect. */
+export function describeTalkPartner(language: TargetLanguage, dialectId: string): string {
+  const {tutor, isFallback, note} = getTalkTutorForDialect(language, dialectId);
+  return isFallback && note ? note : `Talk partner: ${tutor.name} (${tutor.city}).`;
 }

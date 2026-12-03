@@ -22,7 +22,7 @@ test('tutors cover expected ES and PT cities mapped to valid dialect IDs', () =>
       ['Buenos Aires', 'rioplatense'],
       ['Medellín', 'colombian_andean'],
       ['San Juan', 'caribbean'],
-      ['Mexico City', 'neutral_latam'],
+      ['Mexico City', 'mexican'],
     ]
   );
   assert.deepEqual(
