@@ -124,3 +124,93 @@ Why that is too weak (this explains your phone finding #2):
 | Live voice name                           | Yes, persona voice enforced on server | No language code is set on the Live session; the accent comes only from the prompt. **Can't verify the actual accent without a key and a native listener.**                                    |
 | Natural TTS replay                        | Partly                                | Voice = persona voice; style text uses the _dialect label_, not the persona (Sofía → "Neutral Latin American"; Lucas → "Brazilian Standard (Sudeste)"; Sul → Carioca voice, "Southern" style). |
 | Device (offline) voice                    | Yes                                   | `bcp47` of the persona's dialect (es-MX, es-AR, es-PR, es-CO, pt-BR, pt-PT).                                                                                                                   |
+
+## 2. Measuring the slider
+
+**Eval** (`evals/features/talkRegister.ts`, feature id `talk_register`): every tutor answers the same learner lines
+(`evals/data/talk_register.json`, two short conversations per language) at all five slider positions. A judge that is
+**not** the model under test (Talk replies come from `MODELS.chat`; the judge is `MODELS.standard`) rates each
+conversation without being told the position: register 1–5 (textbook → street), slang count, sentence complexity,
+dialect-specific words, vulgarity, and whether the tutor stayed friendly. Model-free backups: words per sentence, slang
+density from the existing marker lists, and a vulgar-word list (`evals/scorers/register.ts`). Pass bars: street at
+least 2 judge points above textbook for every tutor, mean Spearman (position vs judged register) ≥ 0.8, textbook
+slang-free in ≥ 90% of conversations, street judged street in ≥ 80%, zero vulgar words.
+
+**Cost (dry run, no key used):** `bun run eval --only talk_register --dry-run` → **210 calls, about $1.24** estimated
+(140 tutor replies + 70 judge calls), before caching. **Not run live**: there is no key in this environment. Commit `0f00e89` has the eval with the **old** prompt, so a
+before/after comparison is: `git checkout 0f00e89 && bun run eval --only talk_register --label before`, then back on the
+branch tip `bun run eval --only talk_register --label after --compare evals/results/before.json` (about $2.50 for both).
+
+**Deterministic tests** (`server/talkPrompt.test.ts`, run in CI): the prompt differs at every position for every tutor
+on both channels; Textbook never asks for slang and carries the dialect's "use the standard word" and "do not use"
+lists; Street carries the dialect's slang, clipped forms and the short-sentence rule; each position's own rules and
+sentence length are present and no other position's; the never-say list and the no-vulgarity rule appear at every
+position; a dialect's Street prompt never hands over another dialect's slang; Work talk follows the slider; fallback
+dialects reach the prompt through their fallback persona; "How do locals say" uses the same register block.
+
+## 3. Changes (one commit each, all on `review/talk-dialects`)
+
+| Commit    | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ab49fc7` | This audit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `0f00e89` | Register eval + deterministic prompt tests (section 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `2bed92c` | **Single source of truth**: `src/data/dialects.ts`. The selector, Settings, stored-data repair, server prompts, natural-voice style, device-voice tags (incl. the DLPT player's `speechLangFor`, which had its own copy) all read it. **Mexico added** (`mexican`, es-MX) and Sofía moved to it. Neutral LatAm and Brazilian Sul declare a fallback partner (Sofía, Lucas) and a note shown in Talk and under the dialect pickers. Talk now follows a header dialect change and ends a running Live call. |
+| `89a49bd` | **Slider**: five concrete positions (Textbook, Neutral, Casual, Colloquial, Street) with rules, sentence length (text and voice), a local-word budget and per-dialect guidance (grammar that never changes, local words, clipped forms, local → standard swaps, never-say list). "Keep talking" keeps the slider. Recasts use the standard form at Textbook/Neutral. Work talk follows the slider. "How do locals say" uses the same rules.                                                               |
+| `49a4f44` | **Learner sees the change**: each partner reply carries a tag such as "Street · Rioplatense"; setup explains what the chosen position changes for this partner ("Expect … e.g. che, dale" / "trabajo instead of laburo"); saved Talk words get "Street register" etc.                                                                                                                                                                                                                                     |
+| `8c860f1` | **Native review**: all curated slang `needsReview`, "Unverified" tag on the card, NATIVE-REVIEW.md Part B (129 rows + questions), generator script and a sync test.                                                                                                                                                                                                                                                                                                                                       |
+
+Dialects after this branch:
+
+| Selectable dialect        | id                 | Talk partner                  | Voice  |
+| ------------------------- | ------------------ | ----------------------------- | ------ |
+| Neutral Latin American    | `neutral_latam`    | Sofía (fallback, with a note) | Zephyr |
+| **Mexican (Mexico City)** | `mexican`          | Sofía                         | Zephyr |
+| Rioplatense (Argentine)   | `rioplatense`      | Mateo                         | Fenrir |
+| Caribbean (PR / DR / CU)  | `caribbean`        | Carlos                        | Puck   |
+| Colombian / Andean        | `colombian_andean` | Valeria                       | Kore   |
+| Brazilian Standard        | `br_standard`      | Lucas                         | Puck   |
+| Brazilian Bahian          | `br_bahian`        | Camila                        | Zephyr |
+| Brazilian Southern (Sul)  | `br_southern`      | Lucas (fallback, with a note) | Puck   |
+| European Portuguese       | `eu_portuguese`    | Tiago                         | Charon |
+
+**Outside the Talk tab** (shared helpers only, no visible change to other tabs): `ilrLogic.ts` re-exports the dialect
+list from the new file; `speechLangFor` reads tags from it (same output for every existing id; the new `mexican` id
+gets es-MX instead of falling to es-ES); `storageSchemas.ts` keeps the two new per-message fields. Other tabs gain
+"Mexican (Mexico City)" in the shared dialect picker, which they already handle through `getDialectInfo`.
+
+**Rules kept**: Work focus still off by default and Work talk only with it on; unclassified guard untouched; no keys
+in the browser; every Gemini call still server-side; model ids unchanged (the eval only _chooses_ an existing id for its
+judge); `bun.lock` untouched (no dependency changes).
+
+**Checks run here**: typecheck, lint, Prettier, 480 unit tests, 22 offline eval tests, Chromium e2e (mobile + desktop,
+full suite). **WebKit was not run locally** (no WebKit browser in this container); CI runs it. The Live-voice e2e tests
+skip WebKit as the existing ones do; the dialect, slider-label and Unverified tests run on WebKit in CI.
+
+## 4. What I could not verify
+
+- **Whether replies actually sound different** at each position, live. The prompt now differs a lot and the tests
+  prove it, but the effect on Gemini is only measurable with the eval (needs a key) or by ear (TESTING.md K-13 to K-15).
+- **Any dialect word.** None of the slang, clipped forms or "never say" words was checked by a native speaker. All are
+  marked `needsReview` and listed in NATIVE-REVIEW.md Part B, with specific doubts (e.g. Valeria usted vs vos, "guagua"
+  meaning, "arretado" in Salvador, "porra" in Bahia, Sofía as the stand-in for Neutral).
+- **Accent in voice.** Live voice has no language/accent setting; the accent comes only from the prompt. Natural TTS
+  replay uses the dialect label ("Mexican (Mexico City)" now). Needs a native listener.
+- **Old saved data.** Vocab saved from Sofía before this branch stays labelled "Neutral Latin American" (not migrated,
+  to avoid touching Vocab data). New saves say "Mexican (Mexico City)".
+- **WebKit e2e** (see above): relies on CI.
+
+## 5. What Steven needs to do
+
+1. **Review and merge the PR** once CI is green (Chromium and WebKit).
+2. **Run the register eval once with a key**, from a machine with `GEMINI_API_KEY` in `.env`:
+   `bun run eval --only talk_register --dry-run`, then `bun run eval --only talk_register --label talk-register`.
+   About $1.24. Look at the "Register by slider position" table in `evals/REPORT.md`. If a tutor fails "street ≥ 2
+   points above textbook", send me the table and I'll tune that dialect's guide.
+3. **Phone test** TESTING.md K-9 to K-17 (about 20 minutes), especially K-13/K-14: do Textbook and Street now sound
+   clearly different to you?
+4. **Send NATIVE-REVIEW.md Part B** to a Spanish speaker (TK-ES-1 to 4) and a Portuguese speaker (TK-PT-1 to 3, plus
+   the Sul question). When it comes back, I'll apply the answers and remove the "Unverified" tags they confirm.
+5. **Decide two product questions**: (a) is Sofía an acceptable "Neutral Latin American" partner, or do you want a
+   separate neutral persona? (b) do you want a Southern Brazil (Porto Alegre) partner? Both need native input before
+   any words are written.
+6. **Vulgar language opt-in** is not built: nothing at any position may be rude. Tell me if you want an opt-in later.
