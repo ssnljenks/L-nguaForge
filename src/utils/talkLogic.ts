@@ -70,6 +70,8 @@ export interface RegionalTermCandidate {
   term: string;
   meaning: string;
   regionTag: string;
+  /** From the curated persona list and not yet confirmed by a native speaker (NATIVE-REVIEW.md). */
+  needsReview?: boolean;
 }
 
 export interface HighlightedSegment {
@@ -101,6 +103,7 @@ export function buildRegionalCandidates(
       term: ex.term,
       meaning: ex.meaning,
       regionTag: tutor?.regionTag || 'Local',
+      ...(ex.needsReview ? {needsReview: true} : {}),
     });
   }
   return [...byNorm.values()].sort((a, b) => b.term.length - a.term.length);

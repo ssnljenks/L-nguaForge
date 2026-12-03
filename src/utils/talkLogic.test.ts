@@ -199,6 +199,14 @@ test('saved Talk vocab carries the slider position as its register tag (Work tal
   );
 });
 
+test('curated persona slang is marked needsReview on the highlight candidates', () => {
+  const mateo = getTutorById('es-ba-mateo')!;
+  const candidates = buildRegionalCandidates(mateo, []);
+  assert.ok(candidates.length > 0);
+  assert.ok(candidates.every((c) => c.needsReview === true));
+  for (const t of TUTORS) for (const ex of t.slangExamples) assert.equal(ex.needsReview, true, `${t.id}: ${ex.term}`);
+});
+
 test('learner-facing register summary follows the position and the dialect', async () => {
   const {describeRegisterForLearner} = await import('../data/talkRegister.ts');
   assert.match(describeRegisterForLearner(0, 'rioplatense'), /trabajo instead of laburo/);

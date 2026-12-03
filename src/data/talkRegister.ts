@@ -5,7 +5,7 @@
  * system prompt and the "How do locals say" helper), so the learner sees exactly what the model is told.
  *
  * NATIVE REVIEW: every local word, filler and clipped form below is `needsReview: true` until a native speaker of
- * that variety confirms it (see NATIVE-REVIEW.md, section "Talk"). Standard equivalents (trabajo, autobús, você…)
+ * that variety confirms it (see NATIVE-REVIEW.md, Part B). Standard equivalents (trabajo, autobús, você…)
  * are ordinary dictionary words and are not flagged.
  */
 

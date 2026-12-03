@@ -130,3 +130,31 @@ test('Register slider: summary per position, label on each reply, and "Keep talk
   await expect(tags.nth(1)).toHaveText('Textbook · Rioplatense');
   await checkScreen(page, testInfo, '17-talk-register-labels');
 });
+
+test('Local expressions from the persona list are marked Unverified until a native speaker checks them', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'Talk');
+  await page.getByRole('button', {name: /^Sofía · Mexico City/}).click();
+  await page
+    .getByRole('button', {name: /Start talking with Sofía/})
+    .filter({visible: true})
+    .first()
+    .click();
+  await sendTyped(page, 'Hola, ¿cómo estás? Hoy comí tacos.');
+  await page
+    .getByTestId('talk-transcript-panel')
+    .getByRole('button', {name: /^Local expression chido/})
+    .last()
+    .click();
+  // "chido" is in both the reply's pickedUp (AI-spotted) and Sofía's curated list; the AI entry wins, so no badge.
+  await expect(page.getByRole('region', {name: 'Local expression: chido'})).toBeVisible();
+  await sendTyped(page, 'Muy bien, gracias.');
+  const transcript = page.getByTestId('talk-transcript-panel');
+  await transcript
+    .getByRole('button', {name: /^Local expression órale/i})
+    .last()
+    .click();
+  await expect(page.getByTestId('talk-local-unverified')).toBeVisible();
+});

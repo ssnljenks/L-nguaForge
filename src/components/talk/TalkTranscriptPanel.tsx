@@ -282,7 +282,18 @@ export const TalkTranscriptPanel: React.FC<TalkTranscriptPanelProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[#F8FAFC]">{activeColloquial.candidate.term}</p>
-                  <p className="text-[11px] text-[#7DD3FC]">{activeColloquial.candidate.regionTag}</p>
+                  <p className="text-[11px] text-[#7DD3FC]">
+                    {activeColloquial.candidate.regionTag}
+                    {'needsReview' in activeColloquial.candidate && activeColloquial.candidate.needsReview && (
+                      <span
+                        data-testid="talk-local-unverified"
+                        title="Not yet checked by a native speaker of this variety"
+                        className="ml-1.5 px-1 rounded border border-[#D99B26]/50 text-[10px] text-[#F3C669]"
+                      >
+                        Unverified
+                      </span>
+                    )}
+                  </p>
                 </div>
                 <button
                   type="button"
