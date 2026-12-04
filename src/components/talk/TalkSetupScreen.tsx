@@ -1,9 +1,20 @@
 import React from 'react';
 import {Briefcase, HelpCircle, MessageCircle, RotateCcw} from 'lucide-react';
-import {DEFAULT_SCENE_ID, getTutorsByLanguage, type TutorPersona, WORK_TALK_SCENE_ID} from '../../data/tutors';
+import {
+  DEFAULT_SCENE_ID,
+  getTutorsByLanguage,
+  isTutorExamplePendingReview,
+  type TutorPersona,
+  WORK_TALK_SCENE_ID,
+} from '../../data/tutors';
 import type {MilitaryDomain, MissionConfig, TalkCorrectionMode} from '../../types';
-import {MILITARY_DOMAINS} from '../../utils/ilrLogic';
-import {clampSlangLevel, getSlangLevelSpec, TALK_CORRECTION_OPTIONS} from '../../utils/talkLogic';
+import {getDialectInfo, MILITARY_DOMAINS} from '../../utils/ilrLogic';
+import {
+  clampSlangLevel,
+  getEffectiveTalkSlangLevel,
+  getSlangLevelSpec,
+  TALK_CORRECTION_OPTIONS,
+} from '../../utils/talkLogic';
 
 interface TalkSetupScreenProps {
   config: MissionConfig;
@@ -48,9 +59,14 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
 }) => {
   const tutors = getTutorsByLanguage(config.language);
   const clampedSlang = clampSlangLevel(slangLevel);
-  const slangSpec = getSlangLevelSpec(clampedSlang);
   const showWorkChip = config.workFocusEnabled;
   const activeWorkTalk = showWorkChip && workTalk;
+  const effectiveSlang = getEffectiveTalkSlangLevel(clampedSlang, activeWorkTalk);
+  const slangSpec = getSlangLevelSpec(clampedSlang);
+  const effectiveSlangSpec = getSlangLevelSpec(effectiveSlang);
+  const settingsDialectInfo = getDialectInfo(config.language, config.dialect);
+  const matchesSettingsDialect = selectedTutor.dialectId === config.dialect;
+  const hasPendingNativeSlang = selectedTutor.slangExamples.some((ex) => isTutorExamplePendingReview(ex));
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-28 md:pb-10">
@@ -111,18 +127,21 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
 
       {/* 1. Local Tutor Picker */}
       <section className="space-y-3" aria-labelledby="talk-tutor-heading">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="talk-tutor-heading" className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
             Choose a local partner
           </h2>
-          <span className="text-xs text-[#7D8FA3]">
-            {selectedTutor.name} · {selectedTutor.city}
+          <span className="text-xs text-[#7D8FA3]" data-testid="talk-dialect-continuity">
+            {matchesSettingsDialect
+              ? `${selectedTutor.name} · Matches Settings (${settingsDialectInfo.short})`
+              : `${selectedTutor.name} · Settings stays ${settingsDialectInfo.short}`}
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {tutors.map((tutor) => {
             const selected = tutor.id === selectedTutor.id;
+            const isSettingsDefault = tutor.dialectId === config.dialect;
             return (
               <button
                 key={tutor.id}
@@ -143,9 +162,14 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
                     </p>
                     <p className="text-xs text-[#7DD3FC]">
                       {tutor.regionTag} · {tutor.defaultRegister}
+                      {isSettingsDefault && !selected ? ' · Matches Settings' : ''}
                     </p>
                   </div>
-                  {selected && <span className="text-[11px] font-semibold text-[#F3C669] shrink-0">Selected</span>}
+                  {selected && (
+                    <span className="text-[11px] font-semibold text-[#F3C669] shrink-0">
+                      {isSettingsDefault ? 'Selected · Default' : 'Selected'}
+                    </span>
+                  )}
                 </div>
 
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">{tutor.bio}</p>
@@ -286,6 +310,34 @@ export const TalkSetupScreen: React.FC<TalkSetupScreenProps> = ({
             <span>4 · Street</span>
           </div>
           <p className="text-xs text-[#CBD5E1]">{slangSpec.shortDesc}.</p>
+
+          <div
+            data-testid="talk-register-preview"
+            className="rounded-lg border border-[#1D2835] bg-[#0D141C] px-3.5 py-2.5 space-y-1"
+          >
+            <p className="text-[11px] text-[#7D8FA3]">
+              How {selectedTutor.name} sounds at{' '}
+              <span className="font-mono tabular-nums text-[#F3C669]">{effectiveSlang}/4</span> ·{' '}
+              {effectiveSlangSpec.label}
+            </p>
+            <p className="text-xs sm:text-sm text-[#E6EDF3] italic leading-relaxed">
+              &ldquo;{selectedTutor.registerExamples[effectiveSlang]}&rdquo;
+            </p>
+          </div>
+
+          {activeWorkTalk && clampedSlang > effectiveSlang && (
+            <p className="text-[11px] text-[#7DD3FC]">
+              Work talk caps street slang at 2/4 (Everyday local) while keeping {selectedTutor.name}&apos;s regional
+              accent and pronouns.
+            </p>
+          )}
+
+          {hasPendingNativeSlang && (
+            <p data-testid="talk-native-review-footnote" className="text-[11px] text-[#7D8FA3]">
+              Regional &amp; street slang terms show a quiet review cue while awaiting native-speaker verification;
+              everyday words stay unmarked.
+            </p>
+          )}
         </div>
 
         <div className="pt-4 border-t border-[#1D2835] space-y-2.5">

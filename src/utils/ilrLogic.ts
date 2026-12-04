@@ -18,12 +18,13 @@ export const DIALECTS_BY_LANGUAGE: Record<TargetLanguage, {id: string; label: st
   {
     es: [
       {id: 'neutral_latam', label: 'Neutral Latin American', bcp47: 'es-MX', short: 'Neutral LatAm'},
+      {id: 'mexican', label: 'Mexican (CDMX)', bcp47: 'es-MX', short: 'Mexican'},
       {id: 'rioplatense', label: 'Rioplatense (Argentine)', bcp47: 'es-AR', short: 'Rioplatense'},
-      {id: 'caribbean', label: 'Caribbean (PR / DR / CU)', bcp47: 'es-PR', short: 'Caribbean'},
       {id: 'colombian_andean', label: 'Colombian / Andean', bcp47: 'es-CO', short: 'Colombian'},
+      {id: 'caribbean', label: 'Caribbean (PR / DR / CU)', bcp47: 'es-PR', short: 'Caribbean'},
     ],
     pt: [
-      {id: 'br_standard', label: 'Brazilian Standard (Sudeste)', bcp47: 'pt-BR', short: 'BR Standard'},
+      {id: 'br_standard', label: 'Brazilian Standard (Sudeste / Rio)', bcp47: 'pt-BR', short: 'BR Standard'},
       {id: 'br_bahian', label: 'Brazilian Bahian (Nordeste)', bcp47: 'pt-BR', short: 'BR Bahian'},
       {id: 'br_southern', label: 'Brazilian Southern (Sul)', bcp47: 'pt-BR', short: 'BR Sul'},
       {id: 'eu_portuguese', label: 'European Portuguese', bcp47: 'pt-PT', short: 'EU Portuguese'},

@@ -1,7 +1,8 @@
 import React from 'react';
 import {BookmarkPlus, Check, ChevronDown, ChevronUp} from 'lucide-react';
-import type {TargetLanguage, TalkPickedUpItem, VocabItem} from '../../types';
-import {isTermInVocab} from '../../utils/talkLogic';
+import type {TutorPersona} from '../../data/tutors';
+import type {TalkPickedUpItem, TargetLanguage, VocabItem} from '../../types';
+import {isTalkTermPendingNativeReview, isTermInVocab} from '../../utils/talkLogic';
 
 interface PickedUpTrayProps {
   threadPickedUp: TalkPickedUpItem[];
@@ -10,7 +11,7 @@ interface PickedUpTrayProps {
   onToggleTray: () => void;
   language: TargetLanguage;
   vocabItems: VocabItem[];
-  tutorName: string;
+  tutor: TutorPersona;
   onSave: (item: TalkPickedUpItem, exampleSentence: string) => void;
 }
 
@@ -22,7 +23,7 @@ export const PickedUpTray: React.FC<PickedUpTrayProps> = ({
   onToggleTray,
   language,
   vocabItems,
-  tutorName,
+  tutor,
   onSave,
 }) => (
   <section className="rounded-xl border border-[#23303E] bg-[#111922] overflow-hidden" data-testid="picked-up-bar">
@@ -45,18 +46,27 @@ export const PickedUpTray: React.FC<PickedUpTrayProps> = ({
       <div className="border-t border-[#1D2835] divide-y divide-[#1D2835]">
         {threadPickedUp.map((item) => {
           const alreadySaved = isTermInVocab(item.term, language, vocabItems);
+          const pendingReview = isTalkTermPendingNativeReview(item.term, tutor);
           return (
             <div key={item.term} className="px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#F8FAFC]">
                   {item.term} <span className="text-xs font-normal text-[#94A3B8]">· {item.meaning}</span>
                 </p>
-                <p className="text-[11px] text-[#7D8FA3]">{item.regionTag}</p>
+                <p className="text-[11px] text-[#7D8FA3]">
+                  {item.regionTag}
+                  {pendingReview && (
+                    <span data-testid="picked-up-review-cue" className="text-[#F3C669]/90">
+                      {' '}
+                      · Native check pending
+                    </span>
+                  )}
+                </p>
               </div>
               <button
                 type="button"
                 disabled={alreadySaved}
-                onClick={() => onSave(item, item.example ?? `${tutorName} used ${item.term}`)}
+                onClick={() => onSave(item, item.example ?? `${tutor.name} used ${item.term}`)}
                 className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg text-xs font-semibold shrink-0 transition-colors ${
                   alreadySaved
                     ? 'border border-emerald-500/35 bg-emerald-950/25 text-emerald-300 cursor-default'

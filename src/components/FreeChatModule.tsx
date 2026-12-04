@@ -94,6 +94,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
   );
 
   const [screenMode, setScreenMode] = useState<TalkScreenMode>('setup');
+  const [pendingRegisterShift, setPendingRegisterShift] = useState<{from: number; to: number} | null>(null);
 
   const [wrapUpData, setWrapUpData] = useState<TalkWrapUpResponse | null>(null);
   const [wrapUpLoading, setWrapUpLoading] = useState(false);
@@ -119,8 +120,10 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
 
   // Switching language resumes that language's latest thread with its partner and settings.
   const [threadLanguage, setThreadLanguage] = useState(config.language);
+  const [settingsDialect, setSettingsDialect] = useState(config.dialect);
   if (threadLanguage !== config.language) {
     setThreadLanguage(config.language);
+    setSettingsDialect(config.dialect);
     const matchingThread = threads.find((t) => t.language === config.language);
     setActiveThreadId(matchingThread?.id ?? '');
     const matchingTutor = getTutorById(matchingThread?.tutorId);
@@ -134,8 +137,17 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
     setSelectedDomain(matchingThread?.domain ?? config.domain);
     setSlangLevel(clampSlangLevel(matchingThread?.slangLevel ?? 2));
     setCorrectionMode(matchingThread?.correctionMode ?? 'recast');
+    setPendingRegisterShift(null);
     setWrapUpData(null);
     setScreenMode('setup');
+  } else if (settingsDialect !== config.dialect) {
+    // Settings dialect sets the default Talk partner while still letting the learner switch freely in Talk.
+    setSettingsDialect(config.dialect);
+    const defaultForDialect = getDefaultTutor(config.language, config.dialect);
+    setSelectedTutorId(defaultForDialect.id);
+    if (!workTalk && !defaultForDialect.scenes.some((s) => s.id === sceneId)) {
+      setSceneId(DEFAULT_SCENE_ID);
+    }
   }
 
   // Turning Work focus OFF in Settings/MissionSheet while in Talk leaves Work talk immediately.
@@ -320,9 +332,6 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
 
   const handleSelectTutor = (tutor: TutorPersona) => {
     setSelectedTutorId(tutor.id);
-    if (config.dialect !== tutor.dialectId) {
-      onUpdateConfig({dialect: tutor.dialectId});
-    }
     if (!workTalk && !tutor.scenes.some((s) => s.id === sceneId)) {
       setSceneId(DEFAULT_SCENE_ID);
     }
@@ -343,6 +352,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
     }
     chatRef.current?.closeLookups();
     chatRef.current?.clearNotices();
+    setPendingRegisterShift(null);
     setWrapUpData(null);
     setWrapUpError(null);
   };
@@ -361,6 +371,16 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
     ) {
       activeThreadIdRef.current = '';
       setActiveThreadId('');
+      setPendingRegisterShift(null);
+    } else if (activeThread && activeThread.messages.length > 0) {
+      const prevLevel = clampSlangLevel(activeThread.slangLevel ?? 2);
+      const nextLevel = clampSlangLevel(slangLevel);
+      if (prevLevel !== nextLevel) {
+        setPendingRegisterShift({from: prevLevel, to: nextLevel});
+        onUpdateThreads((prev) =>
+          prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t))
+        );
+      }
     }
     setScreenMode('chat');
   };
@@ -370,15 +390,19 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
       const existingTutor = getTutorById(activeThread.tutorId);
       if (existingTutor && existingTutor.language === config.language) {
         setSelectedTutorId(existingTutor.id);
-        if (config.dialect !== existingTutor.dialectId) {
-          onUpdateConfig({dialect: existingTutor.dialectId});
-        }
       }
       setSceneId(activeThread.sceneId ?? DEFAULT_SCENE_ID);
       setWorkTalk(Boolean(config.workFocusEnabled && activeThread.workTalk));
       if (activeThread.domain) setSelectedDomain(activeThread.domain);
-      setSlangLevel(clampSlangLevel(activeThread.slangLevel ?? 2));
-      setCorrectionMode(activeThread.correctionMode ?? 'recast');
+      // Preserve any updated slider position the learner just chose on setup and flag a mid-chat shift.
+      const prevLevel = clampSlangLevel(activeThread.slangLevel ?? 2);
+      const nextLevel = clampSlangLevel(slangLevel);
+      if (prevLevel !== nextLevel) {
+        setPendingRegisterShift({from: prevLevel, to: nextLevel});
+        onUpdateThreads((prev) =>
+          prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t))
+        );
+      }
     }
     setScreenMode('chat');
   };
@@ -476,6 +500,8 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
         effectiveWorkTalk={effectiveWorkTalk}
         selectedDomain={selectedDomain}
         slangLevel={slangLevel}
+        pendingRegisterShift={pendingRegisterShift}
+        onConsumeRegisterShift={() => setPendingRegisterShift(null)}
         correctionMode={correctionMode}
         activeSceneLabel={activeSceneLabel}
         lookupConfig={lookupConfig}

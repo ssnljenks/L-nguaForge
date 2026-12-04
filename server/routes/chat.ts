@@ -55,8 +55,12 @@ OUTPUT FIELDS:
 3. pickedUp: Extract 0 to 2 regional/colloquial words or phrases you actually used in replyText (e.g. local idioms or natural expressions) with: term (exact word/phrase in replyText), meaning (short English gloss), regionTag ("${talkCtx.tutor.regionTag}" or "Widespread"), kind ("word" | "phrase").
 4. struggleSuggestions: Silently identify 0 to 2 helpful phrases if the user slipped into English or phrased something awkwardly, with targetPhrase, englishConcept, contextSentence, reasonTag, note, suggestedCategory ("High-Register Connectors" | "Operational/Military Terms" | "Regional Idioms" | "False Friends").`;
 
+      const shiftReminder = talkCtx.registerChanged
+        ? `\n\n[REGISTER UPDATE: Switch immediately to Level ${talkCtx.effectiveSlangLevel}/4 for this reply, regardless of earlier turns.]`
+        : '';
+
       const contents = transcriptBlock
-        ? `Conversation history:\n${fence.wrap('HISTORY', transcriptBlock)}\n\nUSER'S LATEST MESSAGE:\n${fence.wrap('USER_MESSAGE', userMessage)}`
+        ? `Conversation history:\n${fence.wrap('HISTORY', transcriptBlock)}${shiftReminder}\n\nUSER'S LATEST MESSAGE:\n${fence.wrap('USER_MESSAGE', userMessage)}`
         : `USER'S OPENING MESSAGE:\n${fence.wrap('USER_MESSAGE', userMessage)}`;
 
       const data = await generate({

@@ -211,6 +211,8 @@ export async function sendFreeChatTurn(params: {
   sceneId?: string;
   workTalk?: boolean;
   slangLevel?: number;
+  registerChanged?: boolean;
+  previousSlangLevel?: number;
   correctionMode?: TalkCorrectionMode;
   history: Pick<FreeChatMessage, 'role' | 'text'>[];
   userMessage: string;

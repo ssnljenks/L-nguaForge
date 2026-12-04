@@ -108,6 +108,33 @@ const CARIBE_LEX = w(
   'dónde tú',
   'cuándo tú'
 );
+const NEUTRAL_LATAM_LEX = w(
+  'charlar',
+  'finde',
+  'buena onda',
+  'echar una mano',
+  'ponerse al día',
+  'ni hablar',
+  'genial',
+  'súper',
+  'huequito',
+  'armamos',
+  'buenísimo',
+  'buenísima'
+);
+const GAUCHO_LEX = w(
+  'bah',
+  'tchê',
+  'tri',
+  'capaz',
+  'guri',
+  'guria',
+  'guris',
+  'gurias',
+  'chimarrão',
+  'barbaridade',
+  'bergamota'
+);
 const ES_FOREIGN_FOR_ALL = [LUNFARDO, PAISA_LEX, MX_LEX, CARIBE_LEX];
 
 const BR_LEX = w(
@@ -196,6 +223,21 @@ const EP_ONLY_FORBIDDEN_IN_BR = [
 ];
 
 export const DIALECTS: Record<string, DialectSpec> = {
+  'es-latam-elena': {
+    tutorId: 'es-latam-elena',
+    label: 'Neutral Latin American',
+    required: [{name: 'standard pan-LatAm tuteo', patterns: [TUTEO, NEUTRAL_LATAM_LEX]}],
+    minRequired: 1,
+    forbidden: [
+      {name: 'voseo', patterns: [VOSEO]},
+      {name: 'vosotros', patterns: [VOSOTROS]},
+      {name: 'country-locked slang', patterns: [LUNFARDO, PAISA_LEX, MX_LEX, CARIBE_LEX]},
+    ],
+    lexicon: [NEUTRAL_LATAM_LEX],
+    nativeReview: [
+      'Confirm Elena stays strictly pan-Latin American at slang 0–4 without leaking country-specific slang.',
+    ],
+  },
   'es-ba-mateo': {
     tutorId: 'es-ba-mateo',
     label: 'Rioplatense (voseo)',
@@ -332,6 +374,23 @@ export const DIALECTS: Record<string, DialectSpec> = {
       'Melodic Bahian intonation cannot be assessed from text.',
     ],
   },
+  'pt-poa-beatriz': {
+    tutorId: 'pt-poa-beatriz',
+    label: 'Gaúcho (Brazilian Southern)',
+    required: [
+      {
+        name: 'Southern Brazilian / Gaúcho features',
+        patterns: [GAUCHO_LEX, w('tu', 'teu', 'tua', 'contigo'), BR_LEX],
+      },
+    ],
+    minRequired: 2,
+    forbidden: [{name: 'European Portuguese forms', patterns: EP_ONLY_FORBIDDEN_IN_BR}],
+    lexicon: [GAUCHO_LEX, w('mate', 'legal', 'tranquilo', 'bora')],
+    nativeReview: [
+      'Confirm Gaúcho "tu" usage (mixed colloquial/standard verb forms) and "bah / tri / capaz / tchê" fit Porto Alegre naturally.',
+      'Southern Brazilian crisp final -e/-s cadence cannot be assessed from text.',
+    ],
+  },
   'pt-lis-tiago': {
     tutorId: 'pt-lis-tiago',
     label: 'European Portuguese (Lisbon)',
@@ -359,6 +418,21 @@ export function slangDensity(text: string, spec: DialectSpec): number {
   const words = text.split(/\s+/).filter(Boolean).length;
   if (words === 0) return 0;
   return matches(text, spec.lexicon).length / words;
+}
+
+/** Returns any forbidden Level 0 slang terms found in text (whole-word, case-insensitive). */
+export function findLevel0ForbiddenHits(text: string, forbiddenTerms: readonly string[]): string[] {
+  const hits: string[] = [];
+  for (const term of forbiddenTerms) {
+    const parts = term.split('/').map((p) => p.trim()).filter(Boolean);
+    for (const part of parts) {
+      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?<![\\p{L}])${escaped}(?![\\p{L}])`, 'iu');
+      const m = text.match(re);
+      if (m) hits.push(m[0]);
+    }
+  }
+  return [...new Set(hits)];
 }
 
 export {ES_FOREIGN_FOR_ALL};

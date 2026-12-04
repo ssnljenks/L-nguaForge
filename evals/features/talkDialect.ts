@@ -36,7 +36,7 @@ function selectConvs(sample: number): Conv[] {
 
 export const talkDialect: Feature = {
   id: 'talk_dialect',
-  title: '6. Talk dialect authenticity (7 tutors × 5 conversations)',
+  title: '6. Talk dialect authenticity (9 tutors × 5 conversations)',
   plan: (opts) => {
     const convs = selectConvs(opts.sample);
     const turns = convs.reduce((n, c) => n + c.learnerTurns.length, 0);

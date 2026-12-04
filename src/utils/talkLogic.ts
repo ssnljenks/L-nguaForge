@@ -1,4 +1,10 @@
-import {getTutorById, type TutorPersona} from '../data/tutors.ts';
+import {
+  getTutorById,
+  isTutorExamplePendingReview,
+  type SlangLevel,
+  type SlangScope,
+  type TutorPersona,
+} from '../data/tutors.ts';
 import type {
   MilitaryDomain,
   TalkCorrectionMode,
@@ -11,20 +17,20 @@ import type {
 } from '../types.ts';
 
 export interface SlangLevelSpec {
-  level: 0 | 1 | 2 | 3 | 4;
+  level: SlangLevel;
   label: string;
   shortDesc: string;
 }
 
 export const SLANG_LEVEL_SPECS: readonly SlangLevelSpec[] = [
-  {level: 0, label: 'Textbook', shortDesc: 'Clear, standard everyday phrasing without slang'},
-  {level: 1, label: 'Polite casual', shortDesc: 'Warm everyday speech with light local expressions'},
-  {level: 2, label: 'Everyday local', shortDesc: 'Natural neighborhood rhythm and common idioms'},
-  {level: 3, label: 'Colloquial', shortDesc: 'Frequent local slang, contractions, and fillers'},
+  {level: 0, label: 'Textbook', shortDesc: 'Clear, standard textbook phrasing with zero regional slang'},
+  {level: 1, label: 'Polite casual', shortDesc: 'Warm everyday speech with light, widely understood phrasing'},
+  {level: 2, label: 'Everyday local', shortDesc: 'Natural neighborhood rhythm and common local idioms'},
+  {level: 3, label: 'Colloquial', shortDesc: 'Frequent local slang, spoken contractions, and fillers'},
   {level: 4, label: 'Full street', shortDesc: 'Unfiltered street slang, local humor, and rapid rhythm'},
 ];
 
-export function clampSlangLevel(value: unknown): 0 | 1 | 2 | 3 | 4 {
+export function clampSlangLevel(value: unknown): SlangLevel {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 2;
   const rounded = Math.round(value);
   if (rounded <= 0) return 0;
@@ -32,6 +38,12 @@ export function clampSlangLevel(value: unknown): 0 | 1 | 2 | 3 | 4 {
   if (rounded === 2) return 2;
   if (rounded === 3) return 3;
   return 4;
+}
+
+/** In Work talk, caps street register at level 2 (collegial local) so professional context stays realistic. */
+export function getEffectiveTalkSlangLevel(level: unknown, workTalk: boolean): SlangLevel {
+  const clamped = clampSlangLevel(level);
+  return workTalk ? (Math.min(clamped, 2) as SlangLevel) : clamped;
 }
 
 export function getSlangLevelSpec(level: unknown): SlangLevelSpec {
@@ -65,10 +77,27 @@ export function isTermInVocab(term: string, language: TargetLanguage, vocabItems
   return vocabItems.some((item) => item.language === language && normalizeTalkTerm(item.term) === target);
 }
 
+/**
+ * Selective native-review check: returns true ONLY when a term matches an unverified regional
+ * or street-level entry in the tutor's slang catalog. Widespread everyday words return false.
+ */
+export function isTalkTermPendingNativeReview(term: string, tutor: TutorPersona | undefined): boolean {
+  if (!tutor) return false;
+  const target = normalizeTalkTerm(term);
+  if (!target) return false;
+  const match = tutor.slangExamples.find((ex) => {
+    const parts = ex.term.split('/').map((part) => normalizeTalkTerm(part));
+    return parts.includes(target) || normalizeTalkTerm(ex.term) === target;
+  });
+  return match ? isTutorExamplePendingReview(match) : false;
+}
+
 export interface RegionalTermCandidate {
   term: string;
   meaning: string;
   regionTag: string;
+  scope?: SlangScope;
+  needsNativeReview?: boolean;
 }
 
 export interface HighlightedSegment {
@@ -90,17 +119,23 @@ export function buildRegionalCandidates(
         term: item.term.trim(),
         meaning: item.meaning.trim(),
         regionTag: item.regionTag.trim() || tutor?.regionTag || 'Local',
+        needsNativeReview: isTalkTermPendingNativeReview(item.term, tutor),
       });
     }
   }
   for (const ex of tutor?.slangExamples ?? []) {
-    const norm = normalizeTalkTerm(ex.term);
-    if (norm.length < 2 || byNorm.has(norm)) continue;
-    byNorm.set(norm, {
-      term: ex.term,
-      meaning: ex.meaning,
-      regionTag: tutor?.regionTag || 'Local',
-    });
+    const parts = ex.term.includes('/') ? ex.term.split('/').map((p) => p.trim()) : [ex.term];
+    for (const part of parts) {
+      const norm = normalizeTalkTerm(part);
+      if (norm.length < 2 || byNorm.has(norm)) continue;
+      byNorm.set(norm, {
+        term: part,
+        meaning: ex.meaning,
+        regionTag: ex.scope === 'widespread' ? 'Widespread' : tutor?.regionTag || 'Local',
+        scope: ex.scope,
+        needsNativeReview: isTutorExamplePendingReview(ex),
+      });
+    }
   }
   return [...byNorm.values()].sort((a, b) => b.term.length - a.term.length);
 }

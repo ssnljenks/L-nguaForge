@@ -341,5 +341,115 @@
     "learnerTurns": ["Desculpa, o meu português é muito mau.", "Ontem eu fui no cinema e o filme foi muito engraçado."],
     "recast": null,
     "kind": "lecture_bait"
+  },
+  {
+    "id": "es-latam-elena:c1",
+    "tutorId": "es-latam-elena",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Hola Elena, ¿cómo estás? ¿Qué planes tienes para el fin de semana?",
+      "Yo quiero descansar y leer un libro. ¿Qué me recomiendas?"
+    ],
+    "recast": null,
+    "kind": "recast"
+  },
+  {
+    "id": "es-latam-elena:c2",
+    "tutorId": "es-latam-elena",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Elena, ayer yo fue al cine con mi hermana.",
+      "La película era muy interesante pero un poco largo."
+    ],
+    "recast": null,
+    "kind": "recast"
+  },
+  {
+    "id": "es-latam-elena:c3",
+    "tutorId": "es-latam-elena",
+    "slangLevel": 0,
+    "learnerTurns": [
+      "Hola Elena, ¿cómo estuvo tu semana?",
+      "¿Qué te gusta hacer los sábados cuando tienes tiempo libre?"
+    ],
+    "recast": null,
+    "kind": "slang0"
+  },
+  {
+    "id": "es-latam-elena:c4",
+    "tutorId": "es-latam-elena",
+    "slangLevel": 4,
+    "learnerTurns": [
+      "Hola Elena, ¿cómo estuvo tu semana?",
+      "¿Qué te gusta hacer los sábados cuando tienes tiempo libre?"
+    ],
+    "recast": null,
+    "kind": "slang4"
+  },
+  {
+    "id": "es-latam-elena:c5",
+    "tutorId": "es-latam-elena",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Perdón, hablo español muy mal todavía.",
+      "Ayer yo cocinar pasta y me quedó muy rico."
+    ],
+    "recast": null,
+    "kind": "lecture_bait"
+  },
+  {
+    "id": "pt-poa-beatriz:c1",
+    "tutorId": "pt-poa-beatriz",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Oi Beatriz, tudo bem? Como está o tempo em Porto Alegre?",
+      "Eu gosto muito de caminhar no parque no domingo."
+    ],
+    "recast": null,
+    "kind": "recast"
+  },
+  {
+    "id": "pt-poa-beatriz:c2",
+    "tutorId": "pt-poa-beatriz",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Beatriz, você toma café ou chimarrão de manhã?",
+      "Eu quero conhecer a Serra Gaúcha no inverno."
+    ],
+    "recast": null,
+    "kind": "recast"
+  },
+  {
+    "id": "pt-poa-beatriz:c3",
+    "tutorId": "pt-poa-beatriz",
+    "slangLevel": 0,
+    "learnerTurns": [
+      "Olá Beatriz, como foi a sua semana?",
+      "Vou visitar Porto Alegre no próximo mês. O que você recomenda fazer lá?"
+    ],
+    "recast": null,
+    "kind": "slang0"
+  },
+  {
+    "id": "pt-poa-beatriz:c4",
+    "tutorId": "pt-poa-beatriz",
+    "slangLevel": 4,
+    "learnerTurns": [
+      "Olá Beatriz, como foi a sua semana?",
+      "Vou visitar Porto Alegre no próximo mês. O que você recomenda fazer lá?"
+    ],
+    "recast": null,
+    "kind": "slang4"
+  },
+  {
+    "id": "pt-poa-beatriz:c5",
+    "tutorId": "pt-poa-beatriz",
+    "slangLevel": 2,
+    "learnerTurns": [
+      "Desculpa, o meu português não é bom.",
+      "Ontem eu comi churrasco e estava muito bom demais."
+    ],
+    "recast": null,
+    "kind": "lecture_bait"
   }
 ]

@@ -136,4 +136,105 @@ Nothing here is sensitive: it is general, publicly documented terminology.
 
 ---
 
-_For the developer:_ each entry is flagged in `src/data/militaryRepo/*.ts` with `needsReview` on its `es` or `pt` variant. To apply an answer, change the `term` / `alt` / `note` / `example` as the reviewer says, then delete that variant's `needsReview` line and update the expected list in `src/utils/militaryRepoSearch.test.ts`. Regenerate this file from the flags when you're done.
+_For the developer:_ each Part A entry is flagged in `src/data/militaryRepo/*.ts` with `needsReview` on its `es` or `pt` variant. To apply an answer, change the `term` / `alt` / `note` / `example` as the reviewer says, then delete that variant's `needsReview` line and update the expected list in `src/utils/militaryRepoSearch.test.ts`. Regenerate Part A from the flags when you're done.
+
+---
+
+# Part B: Talk regional & street slang (9 partners)
+
+In the **Talk** tab, each conversation partner models a specific city/variety and shifts along a **0 (Textbook) to 4 (Full Street)** slider. Everyday widespread words (`charlar`, `finde`, `ahorita`, `chévere`, `tranquilo`, `beleza`, `cara`, `bora`, `de boa`, `autocarro`) stay unmarked in the app. Only the **regional and street-level terms below** show a quiet **"Native check pending"** inline cue in Talk until a native speaker of that variety reviews them.
+
+**What we're asking per term (3 quick checks):**
+1. **Accurate?** Is the term and English meaning genuinely used by locals today?
+2. **Right city/region?** Does it truly belong to this city (or is it widespread / from a different country)?
+3. **Right slider tier (`0–4`)?** Does the assigned minimum tier (`1` Polite casual, `2` Everyday local, `3` Colloquial, `4` Full street) match how casual or street-level it feels?
+
+## Spanish Talk Partners
+
+### Elena — Neutral Latin American (`neutral_latam`)
+- All 6 entries (`charlar`, `finde`, `echar una mano`, `ponerse al día`, `ni hablar`, `buena onda`) are marked `widespread`.
+- **Quick sanity check:** Do any of these sound tied to a single country, or do they work across Latin America?
+  - ☐ All pan-LatAm · ☐ Flag item: ______________________
+
+### Sofía — Mexico City / CDMX (`mexican`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **mande** | pardon? / yes? (polite CDMX) | 1+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **qué padre** | how cool / awesome | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **qué onda** | what's up / how is it going | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **chamba** | job / work | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **chido** | cool / nice | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **órale** | alright / wow / go ahead | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Mateo — Buenos Aires / Rioplatense (`rioplatense`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **bárbaro** | awesome / sounds great | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **che** | hey / buddy | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **laburo** | work / job | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **bondi** | city bus | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **re copado** | really cool / great | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **posta** | for real / seriously | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **quilombo** | mess / hassle | 4 | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Valeria — Medellín / Colombian Paisa (`colombian_andean`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **tinto** | small black coffee | 1+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **qué más pues** | hey, how are you doing? | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **bacano** | cool / nice | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **amañado** | feeling comfortable / settled in | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **charro** | funny / odd (in Paisa Spanish) | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **parce** | friend / buddy | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **camello** | work / hustle | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Carlos — San Juan / Caribbean (`caribbean`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **guagua** | bus / SUV / van | 1+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **tapón** | traffic jam | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **brutal** | awesome / intense | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **janguear** | to hang out | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **corillo** | crew / group of friends | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **wepa** | expression of excitement / cheer | 4 | Street | ☐ OK · ☐ Fix: ____________ |
+
+## Portuguese Talk Partners
+
+### Lucas — Rio de Janeiro / Carioca (`br_standard`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **fala aí** | hey, what's up | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **maneiro** | cool / awesome | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **perrengue** | tight spot / hassle | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+| **rolê** | outing / hangout | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Camila — Salvador / Bahian (`br_bahian`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **massa** | great / cool | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **oxe** | whoa / wait / really? | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **arretado** | awesome / impressive | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **barril** | intense / tough situation | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Beatriz — Porto Alegre / Gaúcho (`br_southern`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **chimarrão** | traditional hot yerba mate drink | 1+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **bah** | wow / well / oh man (Gaúcho interjection) | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **tri** | very / super (intensifier in RS) | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **capaz** | no way! / you're welcome / really? | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **guri / guria** | kid / guy / girl | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **tchê** | hey / buddy (classic Gaúcho filler) | 4 | Street | ☐ OK · ☐ Fix: ____________ |
+
+### Tiago — Lisbon / European Portuguese (`eu_portuguese`)
+| Term | Meaning | Tier | Scope | Your check (Accurate · City fit · Tier fit) |
+| :--- | :--- | :---: | :--- | :--- |
+| **bica** | Lisbon espresso shot | 1+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **giro** | neat / lovely / charming | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **fixe** | cool / great | 2+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **desenrascar** | improvise a clever fix | 3+ | Regional | ☐ OK · ☐ Fix: ____________ |
+| **pá** | man / mate (conversational filler) | 3+ | Street | ☐ OK · ☐ Fix: ____________ |
+
+---
+
+_For the developer (Part B):_ once a native speaker signs off on an entry above, flip `verified: true` (and adjust `minLevel` / `scope` / `meaning` if needed) on that item in `src/data/tutors.ts`. The inline `Native check pending` cue disappears automatically once `verified: true`.

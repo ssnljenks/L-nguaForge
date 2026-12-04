@@ -24,6 +24,7 @@ import {
 import {
   buildRegionalCandidates,
   buildTalkVocabSaveInput,
+  getEffectiveTalkSlangLevel,
   getSlangLevelSpec,
   type RegionalTermCandidate,
 } from '../../utils/talkLogic';
@@ -62,6 +63,8 @@ interface TalkChatScreenProps {
   effectiveWorkTalk: boolean;
   selectedDomain: MilitaryDomain;
   slangLevel: number;
+  pendingRegisterShift?: {from: number; to: number} | null;
+  onConsumeRegisterShift?: () => void;
   correctionMode: TalkCorrectionMode;
   activeSceneLabel: string;
   lookupConfig: MissionConfig;
@@ -93,6 +96,8 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   effectiveWorkTalk,
   selectedDomain,
   slangLevel,
+  pendingRegisterShift,
+  onConsumeRegisterShift,
   correctionMode,
   activeSceneLabel,
   lookupConfig,
@@ -137,7 +142,8 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
   const inputModeSpec = getLiveInputModeOption(inputMode);
   const micSensitivity = normalizeLiveMicSensitivity(config.liveMicSensitivity);
   const micSensitivitySpec = getLiveMicSensitivityOption(micSensitivity);
-  const slangSpec = getSlangLevelSpec(slangLevel);
+  const effectiveSlangLevel = getEffectiveTalkSlangLevel(slangLevel, effectiveWorkTalk);
+  const slangSpec = getSlangLevelSpec(effectiveSlangLevel);
 
   const wordLookup = useWordLookup({
     config: lookupConfig,
@@ -303,6 +309,9 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
         sceneId: effectiveWorkTalk ? WORK_TALK_SCENE_ID : sceneId,
         workTalk: effectiveWorkTalk,
         slangLevel,
+        ...(pendingRegisterShift
+          ? {registerChanged: true, previousSlangLevel: pendingRegisterShift.from}
+          : {}),
         correctionMode,
         history: priorHistory,
         userMessage: clean,
@@ -311,6 +320,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
       if (!reply) {
         throw new Error(`${selectedTutor.name} didn’t come through clearly. Please try again.`);
       }
+      if (pendingRegisterShift) onConsumeRegisterShift?.();
       const recastNote =
         correctionMode === 'recast' && typeof res.recastNote === 'string' && res.recastNote.trim()
           ? res.recastNote.trim()
@@ -447,7 +457,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
           onToggleTray={() => setShowPickedUpTray((prev) => !prev)}
           language={config.language}
           vocabItems={vocabItems}
-          tutorName={selectedTutor.name}
+          tutor={selectedTutor}
           onSave={handleSaveColloquial}
         />
       )}

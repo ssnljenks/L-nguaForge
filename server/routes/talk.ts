@@ -30,12 +30,17 @@ export function registerTalkRoutes(router: Router, {generate}: RouteDeps): void 
 
       assertUnclassifiedText(englishQuery);
 
-      const {tutor, langName, slangLevel, workTalk, domainLabel} = ctx;
+      const {tutor, langName, effectiveSlangLevel, workTalk, domainLabel} = ctx;
       const fence = createUntrustedFence();
+      const levelRule =
+        effectiveSlangLevel === 0
+          ? 'At level 0/4 (Textbook), provide clean, standard, textbook-clear phrasing with ZERO regional street slang.'
+          : `Match slang level ${effectiveSlangLevel}/4 (0 = textbook, 2 = everyday local, 4 = full street slang).`;
       const systemInstruction = `${fence.notice}
 
 You are ${tutor.name} from ${tutor.city}, helping a learner speak natural ${tutor.regionTag} ${langName}.
-Given an English thought or phrase, provide 1 or 2 authentic ways locals in ${tutor.city} actually say this at slang level ${slangLevel}/4 (0 = textbook, 4 = full street slang).
+Given an English thought or phrase, provide 1 or 2 authentic ways locals in ${tutor.city} actually say this.
+${levelRule}
 ${
   workTalk && domainLabel
     ? `Keep context grounded in practical "${domainLabel}" work coordination if relevant, using natural ${tutor.city} phrasing.`
@@ -48,7 +53,7 @@ Rules:
 
       const data = await generate({
         model: MODELS.chat,
-        contents: `How would locals in ${tutor.city} say the following (Slang level ${slangLevel}/4)?\n${fence.wrap('ENGLISH_QUERY', englishQuery)}`,
+        contents: `How would locals in ${tutor.city} say the following (Slang level ${effectiveSlangLevel}/4)?\n${fence.wrap('ENGLISH_QUERY', englishQuery)}`,
         systemInstruction,
         thinkingLevel: ThinkingLevel.LOW,
         responseSchema: {

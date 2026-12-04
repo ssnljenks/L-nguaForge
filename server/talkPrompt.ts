@@ -3,12 +3,20 @@ import {
   DEFAULT_SCENE_ID,
   getDefaultTutor,
   getTutorById,
-  WORK_TALK_SCENE_ID,
+  getTutorForbiddenAtLevel0,
+  getTutorSlangForLevel,
+  type SlangLevel,
   type TutorPersona,
   type TutorScene,
+  WORK_TALK_SCENE_ID,
 } from '../src/data/tutors.ts';
 import type {MilitaryDomain, TalkCorrectionMode, TalkPickedUpItem, TargetLanguage} from '../src/types.ts';
-import {clampSlangLevel, isValidTalkVocabKind} from '../src/utils/talkLogic.ts';
+import {
+  clampSlangLevel,
+  getEffectiveTalkSlangLevel,
+  getSlangLevelSpec,
+  isValidTalkVocabKind,
+} from '../src/utils/talkLogic.ts';
 import {MODELS} from './config.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {asRecord, asRecordArray, resolveTrainingContext, sanitizeString} from './validation.ts';
@@ -23,16 +31,44 @@ export interface TalkSessionContext {
   domainId?: MilitaryDomain;
   domainLabel?: string;
   scene: TutorScene;
-  slangLevel: 0 | 1 | 2 | 3 | 4;
+  slangLevel: SlangLevel;
+  effectiveSlangLevel: SlangLevel;
+  registerChanged?: boolean;
+  previousSlangLevel?: SlangLevel;
   correctionMode: TalkCorrectionMode;
 }
 
-const SLANG_LEVEL_INSTRUCTIONS: Record<0 | 1 | 2 | 3 | 4, string> = {
-  0: 'Slang level 0 (Textbook): Use clean, natural, textbook-clear phrasing with minimal regional slang so every word is easy to follow.',
-  1: 'Slang level 1 (Polite casual): Speak warmly and conversationally with light, widely understood everyday expressions.',
-  2: 'Slang level 2 (Everyday local): Sound like a relaxed local friend with natural regional idioms and authentic city cadence.',
-  3: 'Slang level 3 (Colloquial): Lean into authentic local slang, conversational contractions, and colorful neighborhood expressions.',
-  4: 'Slang level 4 (Full street): Go full local street register with rich regional slang, humor, clipped endings, and playful local filler words (while staying kind and conversational).',
+const SLANG_LEVEL_INSTRUCTIONS: Record<SlangLevel, string> = {
+  0: [
+    'REGISTER LEVEL 0/4 — TEXTBOOK (STRICT):',
+    '- Use ZERO regional slang, ZERO street fillers, and ZERO clipped/contracted spoken forms (no "pa\'", "tá", "tô", "cê", "pra", "che", "parce", "chamba", "oxe", "bah", "pá").',
+    '- Write and speak in complete, standard, textbook-clear sentences with clean grammar, unclipped words, and neutral everyday vocabulary.',
+    '- Keep your natural regional pronoun/grammar rules only where standard for educated broadcast speech, without any street or neighborhood slang.',
+  ].join('\n'),
+  1: [
+    'REGISTER LEVEL 1/4 — POLITE CASUAL:',
+    '- Speak warmly and politely like meeting a friendly acquaintance over coffee.',
+    '- Use standard everyday wording and at most 1 light, widely understood conversational expression.',
+    '- Avoid heavy street slang, clipped endings, and dense local fillers.',
+  ].join('\n'),
+  2: [
+    'REGISTER LEVEL 2/4 — EVERYDAY LOCAL:',
+    '- Sound like a relaxed local friend from your city.',
+    '- Use your authentic regional pronouns and cadence, weaving in 1 to 2 natural everyday local expressions when they fit the topic.',
+    '- Keep phrasing organic and accessible—avoid forcing heavy street slang into every sentence.',
+  ].join('\n'),
+  3: [
+    'REGISTER LEVEL 3/4 — COLLOQUIAL:',
+    '- Sound unmistakably local and informal, like close friends chatting in the neighborhood.',
+    '- Actively use 2 to 3 authentic regional expressions, natural spoken reductions (where authentic for your variety), and local conversational fillers.',
+    '- Keep rhythm lively, relaxed, and idiomatic.',
+  ].join('\n'),
+  4: [
+    'REGISTER LEVEL 4/4 — FULL STREET:',
+    '- Go full authentic local street register—expressive, playful, and richly idiomatic (while staying kind, respectful, and conversational).',
+    '- Include at least 2 to 3 unmistakable local street expressions, neighborhood fillers, humorous emphasis, and natural spoken contractions/clipped forms authentic to your city in EVERY reply.',
+    '- Contrast sharply with textbook speech: never fall back into stiff, formal, or classroom phrasing.',
+  ].join('\n'),
 };
 
 const CORRECTION_INSTRUCTIONS: Record<TalkCorrectionMode, string> = {
@@ -70,7 +106,18 @@ export function resolveTalkSessionContext(source: unknown): TalkSessionContext {
     tutor.scenes[0];
 
   const slangLevel = clampSlangLevel(typeof body.slangLevel === 'number' ? body.slangLevel : Number(body.slangLevel));
+  const effectiveSlangLevel = getEffectiveTalkSlangLevel(slangLevel, workTalk);
   const correctionMode = validateTalkCorrectionMode(body.correctionMode);
+
+  const hasPrev =
+    body.previousSlangLevel !== undefined && body.previousSlangLevel !== null && body.previousSlangLevel !== '';
+  const previousSlangLevel = hasPrev
+    ? clampSlangLevel(
+        typeof body.previousSlangLevel === 'number' ? body.previousSlangLevel : Number(body.previousSlangLevel)
+      )
+    : undefined;
+  const registerChanged =
+    body.registerChanged === true || (previousSlangLevel !== undefined && previousSlangLevel !== slangLevel);
 
   return {
     language: training.language,
@@ -82,6 +129,9 @@ export function resolveTalkSessionContext(source: unknown): TalkSessionContext {
     ...(workTalk ? {domainId: training.domainId, domainLabel: training.domainLabel} : {}),
     scene,
     slangLevel,
+    effectiveSlangLevel,
+    ...(registerChanged ? {registerChanged: true} : {}),
+    ...(previousSlangLevel !== undefined ? {previousSlangLevel} : {}),
     correctionMode,
   };
 }
@@ -90,11 +140,42 @@ export function resolveTalkSessionContext(source: unknown): TalkSessionContext {
  * Shared system prompt used by BOTH /ws/live voice sessions and /api/chat/turn typed fallback.
  */
 export function buildTalkSystemPrompt(ctx: TalkSessionContext, options: {channel: 'live' | 'text'}): string {
-  const {tutor, langName, workTalk, domainLabel, scene, slangLevel, correctionMode} = ctx;
-  const examplesLine = tutor.slangExamples
-    .slice(0, 5)
-    .map((e) => `"${e.term}" (${e.meaning})`)
-    .join(', ');
+  const {tutor, langName, workTalk, domainLabel, scene, slangLevel, effectiveSlangLevel, correctionMode} = ctx;
+  const allowedExamples = getTutorSlangForLevel(tutor, effectiveSlangLevel);
+  const forbiddenAt0 = getTutorForbiddenAtLevel0(tutor);
+  const isNeutralLatAm = tutor.dialectId === 'neutral_latam';
+  const targetSpec = getSlangLevelSpec(effectiveSlangLevel);
+
+  const vocabularyGuidance =
+    effectiveSlangLevel === 0
+      ? `FORBIDDEN SLANG AT LEVEL 0: NEVER use any of these slang or street terms: ${forbiddenAt0.map((t) => `"${t}"`).join(', ')}. Use clean, standard textbook equivalents instead.`
+      : allowedExamples.length > 0
+        ? `Allowed expressions for Level ${effectiveSlangLevel}/4 (use naturally only when fitting): ${allowedExamples
+            .map((e) => `"${e.term}" (${e.meaning})`)
+            .join(', ')}.`
+        : 'Use clean, warm everyday phrasing with zero regional slang.';
+
+  const neutralLatAmRule = isNeutralLatAm
+    ? `NEUTRAL LATIN AMERICAN BOUNDARY:
+Stay 100% pan-Latin American across all register levels. NEVER use country-locked slang ("che", "laburo", "chamba", "chido", "parce", "bacano", "janguear", "corillo"), voseo ("vos tenés"), or Spain's "vosotros". At higher levels (2–4), shift only toward warmer, breezier pan-Latin American casual phrasing and widespread idioms.`
+    : '';
+
+  const workCapNote =
+    workTalk && slangLevel > effectiveSlangLevel
+      ? `Note: Because Work talk is active, register is capped at Level ${effectiveSlangLevel}/4 (collegial professional) while keeping your authentic ${tutor.city} accent and pronouns.`
+      : '';
+
+  const registerAnchorBlock = `REGISTER CALIBRATION FOR ${tutor.name.toUpperCase()} (${tutor.regionTag}):
+Compare how you phrase the same thought at different slider positions:
+- Level 0 (Textbook): "${tutor.registerExamples[0]}"
+- Level 2 (Everyday local): "${tutor.registerExamples[2]}"
+- Level 4 (Full street): "${tutor.registerExamples[4]}"
+ACTIVE TARGET NOW — Level ${effectiveSlangLevel}/4 (${targetSpec.label}): Match the tone, vocabulary, and rhythm of: "${tutor.registerExamples[effectiveSlangLevel]}"${workCapNote ? `\n${workCapNote}` : ''}`;
+
+  const shiftDirective = ctx.registerChanged
+    ? `\nMID-CONVERSATION REGISTER SHIFT (PRIORITY):
+The learner just moved the register slider to Level ${effectiveSlangLevel}/4 (${targetSpec.label}). Do NOT copy the formality or slang level from earlier messages in the conversation history—IMMEDIATELY switch to Level ${effectiveSlangLevel}/4 starting right now in this reply.`
+    : '';
 
   const topicBlock = workTalk
     ? `SCENE & TOPIC (Work talk — ${domainLabel}):
@@ -112,18 +193,35 @@ BACKGROUND NOISE RULE:
 If the microphone picks up ambient sounds (birds, wind, traffic, background chatter) or brief unintelligible noise instead of clear speech from the learner, do NOT invent a response or switch languages. Wait silently, or briefly ask in ${langName} if they can repeat that.`
       : '';
 
+  const liveRegisterNote =
+    options.channel === 'live'
+      ? effectiveSlangLevel === 0
+        ? ' Enunciate clearly at a measured, textbook pace with zero slang.'
+        : effectiveSlangLevel >= 3
+          ? ' Use authentic local spoken rhythm, natural contractions, and lively neighborhood delivery matching this street/colloquial register.'
+          : ''
+      : '';
+
   const channelGuidance =
     options.channel === 'live'
-      ? `Speak strictly in ${langName} (${tutor.city} / ${tutor.regionTag}) in a crisp, natural spoken cadence (2 to 4 short sentences per turn) so it feels like a real phone call or café chat. Invite the user's reply naturally. When the session starts and the user says hello (or speaks), greet them warmly as ${tutor.name} from ${tutor.city}.`
+      ? `Speak strictly in ${langName} (${tutor.city} / ${tutor.regionTag}) in a crisp, natural spoken cadence (2 to 4 short sentences per turn) so it feels like a real phone call or café chat.${liveRegisterNote} Invite the user's reply naturally. When the session starts and the user says hello (or speaks), greet them warmly as ${tutor.name} from ${tutor.city}.`
       : `Your replyText MUST be strictly in ${langName} (${tutor.city} / ${tutor.regionTag}), warm and conversational (2 to 5 sentences), ending with a natural follow-up comment or question.`;
+
+  const dialectTraitLine =
+    effectiveSlangLevel === 0
+      ? `Dialect foundation: Speak clear ${tutor.regionTag} ${langName} (${tutor.city}) using "${tutor.defaultRegister}" cleanly, without slang fillers.`
+      : `Signature features of your speech: ${tutor.signatureFeatures.join('; ')}.`;
 
   return `You are ${tutor.name}, a friendly ${genderWord} local tutor from ${tutor.city} (${tutor.bio}).
 Use natural grammatical agreement matching your ${genderWord} identity when referring to yourself in ${langName}.
 You speak ${langName} in the authentic ${tutor.regionTag} dialect of ${tutor.city}, using "${tutor.defaultRegister}" naturally.
-Signature features of your speech: ${tutor.signatureFeatures.join('; ')}.
-Natural local expressions you weave in when appropriate: ${examplesLine}.
+${dialectTraitLine}
+${vocabularyGuidance}${neutralLatAmRule ? `\n\n${neutralLatAmRule}` : ''}
 
-${SLANG_LEVEL_INSTRUCTIONS[slangLevel]}
+${SLANG_LEVEL_INSTRUCTIONS[effectiveSlangLevel]}
+
+${registerAnchorBlock}${shiftDirective}
+
 ${CORRECTION_INSTRUCTIONS[correctionMode]}
 
 ${topicBlock}
@@ -166,16 +264,20 @@ export async function analyzeLiveTalkTurn({
   if (!cleanTutor) return {pickedUp: []};
 
   const wantRecast = ctx.correctionMode === 'recast' && cleanUser.length > 0;
+  const levelExamples = getTutorSlangForLevel(ctx.tutor, ctx.effectiveSlangLevel);
+  const exampleHint =
+    levelExamples.length > 0
+      ? ` (such as "${levelExamples
+          .slice(0, 3)
+          .map((e) => e.term)
+          .join('", "')}" or natural local idioms)`
+      : ' (useful natural phrases actually spoken—return [] if the reply was plain textbook speech)';
+
   const systemInstruction = `You inspect a single casual ${ctx.langName} (${ctx.tutor.city} / ${ctx.tutor.regionTag}) voice exchange between a learner and tutor ${ctx.tutor.name}.
-1. pickedUp: Extract 0 to 2 notable colloquial words or regional expressions actually spoken by ${ctx.tutor.name} in their reply (such as "${ctx.tutor.slangExamples
-    .slice(0, 3)
-    .map((e) => e.term)
-    .join(
-      '", "'
-    )}" or natural local idioms). Do NOT invent words not present in ${ctx.tutor.name}'s reply. Include concise English meaning and regionTag ("${ctx.tutor.regionTag}" or "Widespread").
+1. pickedUp: Extract 0 to 2 notable colloquial words or regional expressions actually spoken by ${ctx.tutor.name} in their reply${exampleHint}. Do NOT invent words not present in ${ctx.tutor.name}'s reply. Include concise English meaning and regionTag ("${ctx.tutor.regionTag}" or "Widespread").
 2. recastNote: ${
     wantRecast
-      ? `If ${ctx.tutor.name} subtly recast a stiff phrase, grammar slip, or non-local word from the learner's line, write ONE brief, encouraging plain-English side note naming ${ctx.tutor.name} or local speakers (e.g., "${ctx.tutor.name} recast you: locals in ${ctx.tutor.city} say laburo for trabajo."). If no recast happened, return "".`
+      ? `If ${ctx.tutor.name} subtly recast a stiff phrase, grammar slip, or non-local word from the learner's line, write ONE brief, encouraging plain-English side note naming ${ctx.tutor.name} or local speakers. If no recast happened, return "".`
       : 'Always return "" for recastNote.'
   }
 Never mention ILR levels, scores, or test grading.`;
