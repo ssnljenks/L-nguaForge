@@ -32,6 +32,7 @@ export function shouldAutoListenInOpi(params: {
  * Computes the primary status headline on OpiCallScreen across Hands-Free and Push-to-Talk modes.
  */
 export function resolveOpiCallStatusLine(params: {
+  isConnecting?: boolean;
   isThinking: boolean;
   isTranscribing?: boolean;
   isExaminerSpeaking: boolean;
@@ -44,6 +45,9 @@ export function resolveOpiCallStatusLine(params: {
   messageCount: number;
   speakerLabel: string;
 }): string {
+  if (params.isConnecting) {
+    return 'Connecting live voice…';
+  }
   if (params.isThinking) {
     return `${params.speakerLabel} thinking…`;
   }
@@ -55,10 +59,10 @@ export function resolveOpiCallStatusLine(params: {
   }
   if (params.isPttMode) {
     if (params.pttPhase === 'locked') {
-      return 'Mic locked · Listening to you…';
+      return 'Mic locked · Tap to send';
     }
     if (params.pttPhase === 'holding' || params.pttPhase === 'pressing') {
-      return 'Listening · Release to stop mic';
+      return 'Listening · Release to send';
     }
     if (params.mode === 'practice' && params.phase === 'wind_down' && params.messageCount > 0) {
       return 'Mic off · Hold or tap to wrap up';

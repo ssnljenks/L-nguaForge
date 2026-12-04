@@ -39,11 +39,10 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
   await page.getByRole('button', {name: 'Grade Redo vs Original'}).click();
   await expect(ceiling).toContainText('Stronger answer');
 
-  // Past sessions lists this call (today). New installs start with no sample session (cd381ce), so it is the only one.
+  // Past sessions lists this call (today).
   await page.getByRole('button', {name: 'Back to OPI prep'}).click();
   await expect(page.getByRole('button', {name: /Past sessions/})).toContainText('1 debrief available');
   await page.getByRole('button', {name: /Past sessions/}).click();
-  // The browser context runs in America/New_York (playwright.config.ts), so "today" must be computed there, not in the host's timezone.
   const today = new Date().toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
   await expect(page.locator('#debrief-session-select option')).toHaveCount(1);
   await expect(page.locator('#debrief-session-select option').first()).toContainText(`OPI · ${today}`);
@@ -61,7 +60,7 @@ for (const level of ['1', '3'] as const) {
 
     await expect(page.getByTestId('opi-call-screen')).toContainText('Practice');
     const transcript = page.getByTestId('opi-practice-transcript');
-    await expect(transcript).toContainText('día típico');
+    await expect(transcript).toContainText('día típico', {timeout: 15_000});
     await answerTurns(page, 1);
     await expect(transcript).toContainText(/Trabajo en una oficina/);
     await expect(page.getByTestId('opi-practice-phase')).toBeVisible();
@@ -72,9 +71,12 @@ for (const level of ['1', '3'] as const) {
   });
 }
 
-test('OPI Push-to-Talk: blocks idle noise, hold-to-talk, tap-to-lock + cancel discard, and mid-call toggle', async ({
+test('OPI Live Push-to-Talk: blocks idle noise, hold-to-talk auto-sends on release, tap-lock + cancel discard, and mid-call toggle', async ({
   page,
+  browserName,
 }, testInfo) => {
+  test.skip(browserName === 'webkit', 'live voice runs on Chromium only (fake microphone)');
+
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
 
@@ -94,67 +96,69 @@ test('OPI Push-to-Talk: blocks idle noise, hold-to-talk, tap-to-lock + cancel di
 
   const pttBtn = page.getByTestId('opi-ptt-btn-mobile');
   await expect(pttBtn).toBeEnabled({timeout: 15_000});
-  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk');
+  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
 
-  // While idle in Push-to-Talk, SpeechRecognition must NOT auto-start or capture ambient noise.
-  await page.waitForTimeout(600);
+  // While idle in Push-to-Talk, ambient audio must NOT open a turn or trigger keyboard.
+  await page.waitForTimeout(500);
   await expect(page.locator('#opi-call-response-input')).toHaveCount(0);
   await checkScreen(page, testInfo, '06b-opi-ptt-call');
 
-  // 1. Hold to talk (>= 280ms) -> captures speech while held, stops mic on release, keeps draft ready to send.
+  // 1. Hold to talk (>= 280ms) -> streams live PCM mic audio, shows live mic meter, and auto-sends on release.
   await pttBtn.dispatchEvent('pointerdown', {pointerId: 1, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'holding', {timeout: 2000});
-  await expect(pttBtn).toContainText('Release to stop mic');
-  await page.waitForTimeout(200);
+  await expect(pttBtn).toContainText('Release to send');
+  await expect(page.getByTestId('call-status-line')).toHaveText('Listening · Release to send');
+  await expect(page.getByTestId('opi-live-mic-meter')).toBeVisible({timeout: 3000});
+  await page.waitForTimeout(300);
+  await checkScreen(page, testInfo, '06d-opi-ptt-recording');
   await pttBtn.dispatchEvent('pointerup', {pointerId: 1, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'idle');
 
-  const input = page.locator('#opi-call-response-input');
-  await expect(input).toBeVisible({timeout: 5_000});
-  await expect(input).toHaveValue(/Trabajo en una oficina/);
-  await page.getByRole('button', {name: 'Send response'}).click();
+  // Auto-sent without clicking any Send button — examiner responds and returns to idle PTT.
+  await expect(page.locator('#opi-call-response-input')).toHaveCount(0);
   await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
 
-  // 2. Quick tap -> locks mic open; tapping Cancel aborts & discards any captured noise burst.
+  // 2. Quick tap -> locks mic open; tapping Cancel discards without sending a turn.
   await pttBtn.dispatchEvent('pointerdown', {pointerId: 2, pointerType: 'touch', isPrimary: true});
   await page.waitForTimeout(60);
   await pttBtn.dispatchEvent('pointerup', {pointerId: 2, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'locked');
-  await expect(pttBtn).toContainText('Mic locked · Tap to stop');
+  await expect(pttBtn).toContainText('Mic locked · Tap to send');
   const cancelBtn = page.getByTestId('opi-ptt-cancel-mobile');
   await expect(cancelBtn).toBeVisible();
-  await page.waitForTimeout(360);
+  await page.waitForTimeout(250);
   await cancelBtn.click();
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'idle');
-  await expect(page.locator('#opi-call-response-input')).toHaveCount(0);
+  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk');
 
-  // 3. Quick tap -> locks mic open; tapping PTT button again stops mic & keeps draft to send.
+  // 3. Quick tap -> locks mic open; tapping PTT button again auto-sends turn cleanly.
   await pttBtn.dispatchEvent('pointerdown', {pointerId: 3, pointerType: 'touch', isPrimary: true});
   await page.waitForTimeout(60);
   await pttBtn.dispatchEvent('pointerup', {pointerId: 3, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'locked');
-  await expect(input).toBeVisible({timeout: 5_000});
+  await page.waitForTimeout(300);
   await pttBtn.dispatchEvent('pointerdown', {pointerId: 4, pointerType: 'touch', isPrimary: true});
   await pttBtn.dispatchEvent('pointerup', {pointerId: 4, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'idle');
-  await expect(input).not.toHaveValue('');
-  await page.getByRole('button', {name: 'Send response'}).click();
   await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
 
   // 4. Mid-call toggle switches seamlessly between Push-to-Talk and Hands-Free.
   await page.getByTestId('opi-ptt-mode-toggle').click();
-  await expect(page.getByTestId('call-btn-mute')).toBeVisible();
+  await expect(page.getByTestId('call-btn-mute')).toBeVisible({timeout: 10_000});
   await page.getByTestId('opi-ptt-mode-toggle').click();
-  await expect(pttBtn).toBeVisible();
+  await expect(pttBtn).toBeVisible({timeout: 10_000});
 
   await page.getByTestId('call-btn-end').click();
   await expect(page.getByTestId('debrief-level-card')).toBeVisible({timeout: 20_000});
 });
 
-test('OPI Push-to-Talk direct-mic recording works when browser SpeechRecognition is absent', async ({
+test('OPI Live Push-to-Talk streams voice and transcripts with browser SpeechRecognition absent', async ({
   page,
-  api,
+  browserName,
 }, testInfo) => {
+  test.skip(browserName === 'webkit', 'live voice runs on Chromium only (fake microphone)');
+
+  // Completely remove browser SpeechRecognition to prove OPI uses Gemini Live PCM audio directly.
   await page.addInitScript(() => {
     Object.defineProperty(window, 'SpeechRecognition', {value: undefined, configurable: true});
     Object.defineProperty(window, 'webkitSpeechRecognition', {value: undefined, configurable: true});
@@ -162,40 +166,29 @@ test('OPI Push-to-Talk direct-mic recording works when browser SpeechRecognition
 
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
+  await page.getByRole('tab', {name: /Practice mode/}).click();
   await page.getByTestId('opi-input-push-to-talk').click();
   await expect(page.getByTestId('opi-input-push-to-talk')).toHaveAttribute('aria-checked', 'true');
 
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
-  const call = page.getByTestId('opi-call-screen');
-  await expect(call).toContainText('OPI Exam Call');
+  const transcript = page.getByTestId('opi-practice-transcript');
+  await expect(transcript).toContainText('día típico', {timeout: 15_000});
 
   const pttBtn = page.getByTestId('opi-ptt-btn-mobile');
   await expect(pttBtn).toBeEnabled({timeout: 15_000});
-  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk');
+  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
 
-  // Hold Push-to-Talk so real MediaRecorder captures the fake mic stream and drives the live mic meter.
+  // Hold PTT -> stream real 16 kHz PCM audio -> release -> auto-sends and streams user + examiner transcripts.
   await pttBtn.dispatchEvent('pointerdown', {pointerId: 10, pointerType: 'touch', isPrimary: true});
   await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'holding', {timeout: 2000});
   await expect(page.getByTestId('opi-live-mic-meter')).toBeVisible({timeout: 3000});
   await page.waitForTimeout(450);
-  await checkScreen(page, testInfo, '06d-opi-ptt-recording');
-  await page.waitForTimeout(200);
   await pttBtn.dispatchEvent('pointerup', {pointerId: 10, pointerType: 'touch', isPrimary: true});
 
-  // Audio clip is posted to /api/opi/transcribe and fills the editable answer box.
-  const input = page.locator('#opi-call-response-input');
-  await expect(input).toBeVisible({timeout: 10_000});
-  await expect(input).toHaveValue(/Trabajo en una oficina/, {timeout: 10_000});
-  await expect
-    .poll(() => api.filter((c) => c.path === '/api/opi/transcribe' && c.status === 200).length)
-    .toBeGreaterThanOrEqual(1);
-  await checkScreen(page, testInfo, '06c-opi-ptt-direct-mic');
-
-  await page.getByRole('button', {name: 'Send response'}).click();
+  await expect(transcript).toContainText(/Trabajo en una oficina/, {timeout: 15_000});
   await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
+  await checkScreen(page, testInfo, '06c-opi-ptt-practice-live');
 
   await page.getByTestId('call-btn-end').click();
   await expect(page.getByTestId('debrief-level-card')).toBeVisible({timeout: 20_000});
 });
-
-

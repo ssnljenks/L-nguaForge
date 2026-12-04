@@ -142,8 +142,10 @@ export function roleplayChecklistToAssessments(
   }));
 }
 
+export type RoleplayStage = 'opening' | 'complication' | 'negotiation' | 'closing';
+
 export interface RoleplayPacingDecision {
-  stage: 'opening' | 'complication' | 'negotiation' | 'closing';
+  stage: RoleplayStage;
   shouldIntroduceComplication: boolean;
   shouldWrapUp: boolean;
 }

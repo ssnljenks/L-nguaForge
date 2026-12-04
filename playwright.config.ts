@@ -71,6 +71,7 @@ export default defineConfig({
       TRUST_PROXY: '0',
       API_RATE_LIMIT_PER_MINUTE: '100000',
       MAX_LIVE_SESSIONS_PER_IP: '50',
+      LIVE_DAILY_SESSIONS_PER_IP: '0',
     },
   },
 });

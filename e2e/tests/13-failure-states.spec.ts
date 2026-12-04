@@ -2,15 +2,23 @@ import {answerTurns} from '../flows';
 import {expect, gotoTab, test} from '../support';
 
 /**
- * Failure states a first tester will hit on a phone: rate limits, a lost scenario, the news feed being down,
- * the browser refusing audio or voice input, and the live-voice socket dropping. Every one must say what
+ * Failure states a first tester will hit on a phone: rate limits, a lost scenario, blocked microphone,
+ * the browser refusing fallback audio, and the live-voice socket dropping. Every one must say what
  * happened, keep what the learner already did, and offer a way to carry on.
  */
 
 const JSON_HEADERS = {'Content-Type': 'application/json'};
 const RATE_LIMIT = 'Gemini API rate limit reached. Please wait a moment and try again.';
 
-test('OPI: a rate-limit error keeps the answer in the box and Send works again', async ({page}) => {
+async function blockMicInBrowser(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+}
+
+test('OPI fallback: a rate-limit error keeps the answer in the box and Send works again', async ({page}) => {
+  await blockMicInBrowser(page);
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
@@ -20,10 +28,10 @@ test('OPI: a rate-limit error keeps the answer in the box and Send works again',
   await page.route(
     '**/api/opi/turn',
     (route) => route.fulfill({status: 429, headers: JSON_HEADERS, body: JSON.stringify({error: RATE_LIMIT})}),
-    {
-      times: 1,
-    }
+    {times: 1}
   );
+  const input = page.locator('#opi-call-response-input');
+  await input.fill('Ayer fui al parque con mi familia.');
   const send = page.getByRole('button', {name: 'Send response'});
   await expect(send).toBeEnabled({timeout: 15_000});
   await send.click();
@@ -31,36 +39,40 @@ test('OPI: a rate-limit error keeps the answer in the box and Send works again',
   await expect(call.getByRole('alert')).toContainText(RATE_LIMIT);
   await expect(call.getByRole('alert')).toContainText('tap Send to try again');
   // The answer is still there to send, not lost and not counted twice.
-  await expect(page.locator('#opi-call-response-input')).not.toHaveValue('');
+  await expect(input).toHaveValue('Ayer fui al parque con mi familia.');
   await expect(send).toBeEnabled();
   await send.click();
   await expect(call.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking/i, {timeout: 15_000});
+  await expect(page.getByTestId('call-status-line')).not.toHaveText(/thinking/i, {timeout: 15_000});
 });
 
-test('OPI: going offline mid-call explains it, keeps the answer, and recovers when back online', async ({
+test('OPI fallback: going offline mid-call explains it, keeps the answer, and recovers when back online', async ({
   page,
   context,
 }) => {
+  await blockMicInBrowser(page);
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await answerTurns(page, 1);
 
+  const input = page.locator('#opi-call-response-input');
+  await input.fill('Creo que la ciudad necesita más parques.');
   const send = page.getByRole('button', {name: 'Send response'});
   await expect(send).toBeEnabled({timeout: 15_000});
   await context.setOffline(true);
   await send.click();
   await expect(call.getByRole('alert')).toContainText("You're offline");
-  await expect(page.locator('#opi-call-response-input')).not.toHaveValue('');
+  await expect(input).toHaveValue('Creo que la ciudad necesita más parques.');
 
   await context.setOffline(false);
   await send.click();
   await expect(call.getByRole('alert')).toHaveCount(0);
 });
 
-test('OPI: a failed first request offers Try again', async ({page}) => {
+test('OPI fallback: a failed first request offers Try again', async ({page}) => {
+  await blockMicInBrowser(page);
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
   await page.route(
@@ -73,19 +85,20 @@ test('OPI: a failed first request offers Try again', async ({page}) => {
           error: 'Gemini is experiencing a brief demand spike. Please tap Send again in a moment.',
         }),
       }),
-    {
-      times: 1,
-    }
+    {times: 1}
   );
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
-  await expect(call.getByRole('alert')).toContainText('demand spike');
+  await expect(call.getByRole('alert')).toContainText('demand spike', {timeout: 15_000});
   await call.getByTestId('call-retry-start').click();
   await expect(call.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking|Connecting/i, {timeout: 15_000});
+  await expect(page.getByTestId('call-status-line')).not.toHaveText(/thinking|connecting/i, {timeout: 15_000});
 });
 
-test('role-play: a scenario that can no longer be opened says so and the conversation is kept', async ({page}) => {
+test('role-play fallback: a scenario that can no longer be opened says so and the conversation is kept', async ({
+  page,
+}) => {
+  await blockMicInBrowser(page);
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'L2', exact: true}).click();
@@ -94,7 +107,8 @@ test('role-play: a scenario that can no longer be opened says so and the convers
   await page.getByRole('button', {name: 'Start role-play'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await expect(call).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Send response'})).toBeEnabled({timeout: 15_000});
+  const input = page.locator('#opi-call-response-input');
+  await expect(input).toBeVisible({timeout: 15_000});
 
   await page.route(
     '**/api/opi/roleplay/turn',
@@ -110,6 +124,7 @@ test('role-play: a scenario that can no longer be opened says so and the convers
       }),
     {times: 1}
   );
+  await input.fill('Compré esta lámpara ayer y no funciona.');
   await page.getByRole('button', {name: 'Send response'}).click();
   await expect(call.getByRole('alert')).toContainText('no longer available');
   await expect(call.getByRole('alert')).toContainText('End call');
@@ -118,11 +133,10 @@ test('role-play: a scenario that can no longer be opened says so and the convers
   await expect(page.getByTestId('roleplay-debrief-card')).toBeVisible({timeout: 20_000});
 });
 
-// The DLPT tab's outage and offline states are covered in 07-dlpt.spec.ts.
-
-test('OPI: when the browser refuses to speak, the examiner can be heard with a tap or read as text', async ({page}) => {
-  // Speech that never starts, like iOS before audio is unlocked: the browser voice stays silent and the natural
-  // (Gemini TTS) clip is refused by the autoplay policy.
+test('OPI fallback: when the browser refuses fallback speech, the examiner can be heard with a tap or read as text', async ({
+  page,
+}) => {
+  await blockMicInBrowser(page);
   await page.addInitScript(() => {
     (window.speechSynthesis as unknown as {speak: () => void}).speak = () => {};
     (window as unknown as {e2eAudio: {refuse: (on: boolean) => void}}).e2eAudio.refuse(true);
@@ -132,44 +146,25 @@ test('OPI: when the browser refuses to speak, the examiner can be heard with a t
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
   await expect(call.getByTestId('call-tap-to-hear')).toBeVisible({timeout: 15_000});
-  // Exam mode hides the transcript; the fallback must not leave the learner with no question at all.
   await call.getByRole('button', {name: 'Show the question as text'}).click();
   await expect(call.getByTestId('call-audio-fallback')).toContainText(/\w{4,}/);
-  // The call keeps going: answering still works.
-  await expect(page.getByRole('button', {name: 'Send response'})).toBeEnabled({timeout: 15_000});
+  const input = page.locator('#opi-call-response-input');
+  await expect(input).toBeVisible();
 });
 
-test('OPI: when voice input is refused, typing opens by itself and the reason is shown', async ({page}) => {
-  await page.addInitScript(() => {
-    class RefusingRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = '';
-      onresult: ((e: unknown) => void) | null = null;
-      onerror: ((e: {error: string}) => void) | null = null;
-      onend: (() => void) | null = null;
-      start() {
-        setTimeout(() => {
-          this.onerror?.({error: 'service-not-allowed'});
-          this.onend?.();
-        }, 50);
-      }
-      stop() {}
-      abort() {}
-    }
-    Object.defineProperty(window, 'SpeechRecognition', {value: RefusingRecognition, configurable: true});
-    Object.defineProperty(window, 'webkitSpeechRecognition', {value: RefusingRecognition, configurable: true});
-  });
+test('OPI: when microphone access is blocked, typing opens by itself and the reason is shown', async ({page}) => {
+  await blockMicInBrowser(page);
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
-  await expect(call).toContainText(/Voice input/);
+  await expect(call.getByTestId('opi-live-error')).toContainText(/Microphone access is blocked/i, {timeout: 15_000});
+  await expect(call.getByTestId('opi-reconnect-live')).toBeVisible();
   const input = page.locator('#opi-call-response-input');
   await expect(input).toBeVisible();
   await input.fill('Trabajo en una oficina y tomo el autobús.');
   await page.getByRole('button', {name: 'Send response'}).click();
-  await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking/i, {timeout: 15_000});
+  await expect(page.getByTestId('call-status-line')).not.toHaveText(/thinking/i, {timeout: 15_000});
 });
 
 test.describe('live voice', () => {
@@ -185,11 +180,35 @@ test.describe('live voice', () => {
       .click();
   }
 
-  test('a blocked microphone says how to allow it and leaves typing available', async ({page}) => {
-    await page.addInitScript(() => {
-      navigator.mediaDevices.getUserMedia = () =>
-        Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  test('OPI: a dropped live voice connection keeps the transcript, says so, and typing fallback works', async ({
+    page,
+  }) => {
+    await page.routeWebSocket('**/ws/live', (ws) => {
+      ws.connectToServer();
+      setTimeout(() => ws.close({code: 1011, reason: 'test drop'}), 2200);
     });
+    await page.goto('/');
+    await gotoTab(page, 'OPI prep');
+    await page.getByRole('tab', {name: /Practice mode/}).click();
+    await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
+
+    const transcript = page.getByTestId('opi-practice-transcript');
+    await expect(transcript).toContainText('día típico', {timeout: 15_000});
+
+    await expect(page.getByTestId('opi-live-error')).toContainText(/connection dropped/i, {timeout: 15_000});
+    await expect(page.getByTestId('opi-live-error')).toContainText('conversation so far is saved');
+    await expect(page.getByTestId('opi-reconnect-live')).toBeVisible();
+
+    // Typing opens automatically and falls back to HTTP cleanly while preserving the opening transcript.
+    const input = page.locator('#opi-call-response-input');
+    await expect(input).toBeVisible();
+    await input.fill('Trabajo en una oficina y regreso en metro.');
+    await page.getByRole('button', {name: 'Send response'}).click();
+    await expect(transcript).toContainText('Trabajo en una oficina y regreso en metro.', {timeout: 15_000});
+  });
+
+  test('a blocked microphone says how to allow it and leaves typing available', async ({page}) => {
+    await blockMicInBrowser(page);
     await openTalk(page);
     await page.getByRole('button', {name: 'Start Live Voice'}).filter({visible: true}).first().click();
     await expect(page.getByRole('alert').filter({hasText: 'Microphone access is blocked'})).toBeVisible();

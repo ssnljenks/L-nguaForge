@@ -1,15 +1,37 @@
 import type {Page} from '@playwright/test';
 import {expect, gotoTab} from './support';
 
-/** Answers examiner turns: the speech stub "hears" the next utterance, then the learner taps Send. */
+const SAMPLE_OPI_ANSWERS = [
+  'Trabajo en una oficina cerca del centro y tomo el autobús todos los días.',
+  'Ayer tuve una reunión larga y después fui al mercado con mi familia.',
+  'Creo que el transporte público mejorará si la ciudad invierte en más rutas.',
+  'Si las oficinas cerraran, la gente trabajaría desde casa con horarios flexibles.',
+];
+
+/**
+ * Answers examiner or role-play turns deterministically via the call keyboard input
+ * (which flows over live WebSocket when connected, or HTTP turn fallback when voice is off).
+ */
 export async function answerTurns(page: Page, turns: number) {
+  const status = page.getByTestId('call-status-line');
+  await expect(status).not.toHaveText(/Connecting|thinking/i, {timeout: 15_000});
+
+  const input = page.locator('#opi-call-response-input');
+  if (!(await input.isVisible())) {
+    const toggle = page.getByTestId('opi-keyboard-toggle');
+    if (await toggle.isVisible()) {
+      await toggle.click();
+    }
+  }
+  await expect(input).toBeVisible({timeout: 10_000});
+
   for (let i = 0; i < turns; i++) {
+    await input.fill(SAMPLE_OPI_ANSWERS[i % SAMPLE_OPI_ANSWERS.length]);
     const send = page.getByRole('button', {name: 'Send response'});
     await expect(send).toBeEnabled({timeout: 15_000});
     await send.click();
-    await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking|Examiner is speaking/i, {
-      timeout: 15_000,
-    });
+    await expect(input).toHaveValue('', {timeout: 15_000});
+    await expect(status).not.toHaveText(/Connecting|thinking/i, {timeout: 15_000});
   }
 }
 

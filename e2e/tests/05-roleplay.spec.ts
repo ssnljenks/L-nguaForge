@@ -1,3 +1,4 @@
+import {answerTurns} from '../flows';
 import {checkScreen, expect, gotoTab, test} from '../support';
 
 // From server/fixtures/roleplay-scenario.json: server-side secrets that must stay hidden until the debrief.
@@ -5,10 +6,21 @@ const HIDDEN_GOAL = 'The clerk needs the original receipt and will offer a same-
 const COMPLICATION = "The shop's policy says no refunds after 24 hours.";
 
 for (const level of [1, 2, 3] as const) {
-  test(`role-play level ${level}: hidden goal never leaves the server before the debrief`, async ({
+  test(`role-play level ${level}: hidden goal never leaves the server over WS or HTTP before the debrief`, async ({
     page,
     api,
   }, testInfo) => {
+    const wsReceivedFrames: string[] = [];
+    page.on('websocket', (ws) => {
+      if (ws.url().includes('/ws/live')) {
+        ws.on('framereceived', (frame) => {
+          if (typeof frame.payload === 'string') {
+            wsReceivedFrames.push(frame.payload);
+          }
+        });
+      }
+    });
+
     await page.goto('/');
     await gotoTab(page, 'OPI prep');
     await page.getByRole('button', {name: `L${level}`, exact: true}).click();
@@ -24,12 +36,8 @@ for (const level of [1, 2, 3] as const) {
 
     await page.getByRole('button', {name: 'Start role-play'}).filter({visible: true}).first().click();
     await expect(page.getByTestId('opi-call-screen')).toBeVisible();
-    for (let turn = 0; turn < 2; turn++) {
-      const send = page.getByRole('button', {name: 'Send response'});
-      await expect(send).toBeEnabled({timeout: 15_000});
-      await send.click();
-      await expect(page.getByTestId('call-status-line')).not.toHaveText(/Thinking/i, {timeout: 15_000});
-    }
+    await answerTurns(page, 2);
+
     await expect(page.getByRole('main')).not.toContainText(HIDDEN_GOAL);
     await page.getByTestId('call-btn-end').click();
 
@@ -42,17 +50,21 @@ for (const level of [1, 2, 3] as const) {
     await expect(card.locator('[data-testid^="roleplay-check-"]')).toHaveCount(3);
     if (level === 2) await checkScreen(page, testInfo, '09-roleplay-debrief');
 
-    // Network: every role-play response before the debrief is free of the secrets; the debrief carries them.
+    // Network: every HTTP response and every live WebSocket frame before debrief is free of the secrets.
     await page.waitForLoadState('networkidle');
     const debriefIndex = api.findIndex((c) => c.path === '/api/opi/roleplay/debrief');
     expect(debriefIndex, 'debrief request was made').toBeGreaterThan(0);
     const before = api.slice(0, debriefIndex);
     expect(before.some((c) => c.path === '/api/opi/roleplay/scenario')).toBe(true);
-    expect(before.some((c) => c.path === '/api/opi/roleplay/turn')).toBe(true);
     for (const call of before) {
       expect(call.responseBody, `${call.path} response`).not.toContain(HIDDEN_GOAL);
       expect(call.responseBody, `${call.path} response`).not.toContain(COMPLICATION);
       expect(call.responseBody, `${call.path} response`).not.toMatch(/"(hiddenGoal|complication)"\s*:/);
+    }
+    for (const frame of wsReceivedFrames) {
+      expect(frame, 'WS frame before debrief').not.toContain(HIDDEN_GOAL);
+      expect(frame, 'WS frame before debrief').not.toContain(COMPLICATION);
+      expect(frame, 'WS frame before debrief').not.toMatch(/"(hiddenGoal|complication)"\s*:/);
     }
     expect(api[debriefIndex].responseBody).toContain(HIDDEN_GOAL);
   });

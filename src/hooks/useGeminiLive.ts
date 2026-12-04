@@ -1,12 +1,20 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {IlrBaseLevel, IlrFunctionKey} from '../data/ilrSpeakingLevels';
 import type {
   GeminiLiveVoice,
   LiveInputMode,
   LiveMicSensitivity,
   MilitaryDomain,
+  OpiFocusLevel,
+  OpiPhase,
+  OpiProbeLevel,
+  OpiTopicSource,
+  OpiWorkingLevel,
+  RoleplayRegister,
   TalkCorrectionMode,
   TalkPickedUpItem,
   TargetLanguage,
+  TurnAssessment,
 } from '../types';
 import {base64PcmToFloat32, computeRmsLevel, mergeTranscriptChunk, pcm16BytesToFloat32} from '../utils/liveAudio';
 import {
@@ -23,7 +31,52 @@ export type {GeminiLiveVoice};
 
 export type GeminiLiveStatus = 'idle' | 'connecting' | 'listening' | 'speaking' | 'error';
 
+export type LiveSessionMode = 'talk' | 'opi' | 'roleplay';
+
+export interface LiveResumeTurn {
+  role: 'examiner' | 'candidate';
+  text: string;
+}
+
+export interface LiveOpiStartPayload {
+  focusLevel: OpiFocusLevel;
+  includeRoleplay: boolean;
+  roleplayDone: boolean;
+  topicSource: OpiTopicSource;
+  briefStory?: {
+    title: string;
+    summary: string;
+    orientationLine?: string;
+    topic?: string;
+  };
+  targetFunctionKey?: IlrFunctionKey;
+  durationTargetSeconds: number;
+  phase: OpiPhase;
+  workingLevel: OpiWorkingLevel;
+  probeLevel: OpiProbeLevel;
+  elapsedSeconds: number;
+  candidateTurnCount: number;
+  resumeHistory?: LiveResumeTurn[];
+}
+
+export interface LiveRoleplayStartPayload {
+  scenarioId: string;
+  scenarioToken?: string;
+  level: IlrBaseLevel;
+  situationEnglish: string;
+  learnerGoal: string;
+  register: RoleplayRegister;
+  characterRole: string;
+  elapsedSeconds: number;
+  candidateTurnCount: number;
+  complicationIntroduced: boolean;
+  knownHiddenGoal?: string;
+  knownComplication?: string;
+  resumeHistory?: LiveResumeTurn[];
+}
+
 export interface LiveSessionStartOptions {
+  mode?: LiveSessionMode;
   language: TargetLanguage;
   dialect: string;
   domain?: MilitaryDomain;
@@ -35,6 +88,8 @@ export interface LiveSessionStartOptions {
   workTalk?: boolean;
   slangLevel?: number;
   correctionMode?: TalkCorrectionMode;
+  opi?: LiveOpiStartPayload;
+  roleplay?: LiveRoleplayStartPayload;
 }
 
 export interface TalkNotePayload {
@@ -42,9 +97,28 @@ export interface TalkNotePayload {
   pickedUp: TalkPickedUpItem[];
 }
 
+export interface LiveOpiStatePayload {
+  phase: OpiPhase;
+  workingLevel: OpiWorkingLevel;
+  probeLevel: OpiProbeLevel;
+  targetFunctionKey?: IlrFunctionKey;
+  lastTurnAssessment?: TurnAssessment;
+  nextReason?: string;
+}
+
+export interface LiveRoleplayStatePayload {
+  stage: string;
+  complicationIntroduced: boolean;
+  resolved: boolean;
+  assessment?: TurnAssessment;
+}
+
 export interface UseGeminiLiveCallbacks {
   onTurnComplete?: (role: 'user' | 'assistant', text: string) => void;
   onTalkNote?: (note: TalkNotePayload) => void;
+  onOpiState?: (state: LiveOpiStatePayload) => void;
+  onRoleplayState?: (state: LiveRoleplayStatePayload) => void;
+  onErrorCode?: (code: string, message: string) => void;
 }
 
 /** How long to wait for the server's `ready` before giving up on a connection that never completes. */
@@ -79,7 +153,9 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
   const [isMuted, setIsMuted] = useState(false);
   const [activeInputMode, setActiveInputMode] = useState<LiveInputMode>('hands_free');
   const [isPttSpeaking, setIsPttSpeaking] = useState(false);
+  const [isAwaitingReply, setIsAwaitingReply] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [micLevel, setMicLevel] = useState(0);
   const [aiLevel, setAiLevel] = useState(0);
   const [liveUserTranscript, setLiveUserTranscript] = useState('');
@@ -97,6 +173,9 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
   const statusRef = useRef<GeminiLiveStatus>('idle');
+  const sessionSeqRef = useRef(0);
+  const sessionModeRef = useRef<LiveSessionMode>('talk');
+  const expectsOpeningRef = useRef(false);
   const isMutedRef = useRef(false);
   const inputModeRef = useRef<LiveInputMode>('hands_free');
   const pttActiveRef = useRef(false);
@@ -110,6 +189,11 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
   const micGateRef = useRef<LiveMicGate>(new LiveMicGate('balanced'));
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
+
+  const reconnectHint = () =>
+    sessionModeRef.current === 'talk'
+      ? 'Tap Start Live Voice to reconnect.'
+      : 'Tap Reconnect voice or type your answer below.';
 
   const setMicSensitivity = useCallback((next: LiveMicSensitivity) => {
     const normalized = normalizeLiveMicSensitivity(next);
@@ -221,6 +305,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
     pttActiveRef.current = false;
     setIsPttSpeaking(false);
+    setIsAwaitingReply(false);
     setMicLevel(0);
     setAiLevel(0);
   }, [stopQueuedPlayback]);
@@ -275,6 +360,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
   );
 
   const endSession = useCallback(() => {
+    sessionSeqRef.current += 1;
     userEndedRef.current = true;
     flushUserDraft();
     flushPartnerDraft();
@@ -283,14 +369,22 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
     isMutedRef.current = false;
     updateStatus('idle');
     setError(null);
+    setErrorCode(null);
   }, [cleanupResources, flushPartnerDraft, flushUserDraft, updateStatus]);
 
   const startSession = useCallback(
     async (options: LiveSessionStartOptions) => {
+      const seq = ++sessionSeqRef.current;
       userEndedRef.current = true;
       cleanupResources();
       userEndedRef.current = false;
+      sessionModeRef.current = options.mode ?? 'talk';
+      expectsOpeningRef.current =
+        (options.mode === 'opi' && !(options.opi?.resumeHistory && options.opi.resumeHistory.length > 0)) ||
+        (options.mode === 'roleplay' && !(options.roleplay?.resumeHistory && options.roleplay.resumeHistory.length > 0));
       setError(null);
+      setErrorCode(null);
+      setIsAwaitingReply(false);
       setIsMuted(false);
       isMutedRef.current = false;
       userDraftRef.current = '';
@@ -329,14 +423,43 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
         // 2. Capture microphone with echo cancellation so speaker output doesn't barge-in falsely.
         //    Disable autoGainControl in noisy/outdoors or push-to-talk mode so distant TV/birds aren't boosted.
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: mode === 'push_to_talk' ? false : MIC_GATE_PROFILES[sensitivity].autoGainControl,
-          },
-        });
+        const audioConstraints: MediaTrackConstraints = {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: mode === 'push_to_talk' ? false : MIC_GATE_PROFILES[sensitivity].autoGainControl,
+        };
+        let stream: MediaStream | null = null;
+        let lastMicErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const attemptConstraints: MediaTrackConstraints | boolean =
+              attempt < 2 ? audioConstraints : {echoCancellation: true, noiseSuppression: true};
+            stream = await navigator.mediaDevices.getUserMedia({audio: attemptConstraints});
+            break;
+          } catch (err) {
+            lastMicErr = err;
+            const errName = err instanceof DOMException ? err.name : '';
+            const isTransientFocus =
+              errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError';
+            if (
+              attempt < 2 &&
+              isTransientFocus &&
+              sessionSeqRef.current === seq &&
+              !userEndedRef.current
+            ) {
+              await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+              if (sessionSeqRef.current !== seq || userEndedRef.current) return;
+              continue;
+            }
+            throw err;
+          }
+        }
+        if (!stream) throw lastMicErr ?? new Error('Unable to access microphone.');
+        if (sessionSeqRef.current !== seq || userEndedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         streamRef.current = stream;
 
         const audioTrack = stream.getAudioTracks()[0];
@@ -347,7 +470,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               flushPartnerDraft();
               cleanupResources();
               setError(
-                'Microphone input stopped unexpectedly. Your conversation so far is saved. Tap Start Live Voice to resume.'
+                `Microphone input stopped unexpectedly. Your conversation so far is saved. ${reconnectHint()}`
               );
               updateStatus('error');
               reportClientEvent('live', 'microphone track ended unexpectedly');
@@ -368,8 +491,16 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         keepAwake(outputCtx);
 
         await unlocking;
+        if (sessionSeqRef.current !== seq || userEndedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         if (inputCtx.state === 'suspended') await inputCtx.resume();
         if (outputCtx.state === 'suspended') await outputCtx.resume();
+        if (sessionSeqRef.current !== seq || userEndedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
 
         // 3. Open WebSocket to our server-side Gemini Live bridge
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -385,7 +516,9 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           flushPartnerDraft();
           cleanupResources();
           setError(
-            "Couldn't connect to live voice. Check your connection and tap Start Live Voice to try again, or use the text box."
+            sessionModeRef.current === 'talk'
+              ? "Couldn't connect to live voice. Check your connection and tap Start Live Voice to try again, or use the text box."
+              : "Couldn't connect to live voice. Check your connection and tap Reconnect voice, or type your answer below."
           );
           updateStatus('error');
           reportClientEvent('live', 'connect timeout');
@@ -395,6 +528,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           ws.send(
             JSON.stringify({
               type: 'start',
+              ...(options.mode ? {mode: options.mode} : {}),
               language: options.language,
               dialect: options.dialect,
               ...(options.domain ? {domain: options.domain} : {}),
@@ -406,6 +540,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               ...(typeof options.workTalk === 'boolean' ? {workTalk: options.workTalk} : {}),
               ...(typeof options.slangLevel === 'number' ? {slangLevel: options.slangLevel} : {}),
               ...(options.correctionMode ? {correctionMode: options.correctionMode} : {}),
+              ...(options.opi ? {opi: options.opi} : {}),
+              ...(options.roleplay ? {roleplay: options.roleplay} : {}),
               // Ask the server for raw binary PCM frames instead of base64-in-JSON (~33% smaller).
               binaryAudio: true,
             })
@@ -415,6 +551,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         ws.onmessage = (event) => {
           if (event.data instanceof ArrayBuffer) {
             // Binary frame: model audio as 24 kHz Int16 PCM.
+            setIsAwaitingReply(false);
             flushUserDraft();
             scheduleAudioChunk(pcm16BytesToFloat32(new Uint8Array(event.data)));
             return;
@@ -433,12 +570,22 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               connectTimerRef.current = null;
             }
             isReadyRef.current = true;
+            if (payload.opiState && typeof payload.opiState === 'object') {
+              callbacksRef.current?.onOpiState?.(payload.opiState as LiveOpiStatePayload);
+            }
+            if (payload.roleplayState && typeof payload.roleplayState === 'object') {
+              callbacksRef.current?.onRoleplayState?.(payload.roleplayState as LiveRoleplayStatePayload);
+            }
+            if (expectsOpeningRef.current) {
+              setIsAwaitingReply(true);
+            }
             updateStatus('listening');
             return;
           }
 
           if (payload.type === 'audio' && typeof payload.data === 'string') {
             // Legacy JSON/base64 audio (servers without binary support).
+            setIsAwaitingReply(false);
             flushUserDraft();
             scheduleAudioChunk(base64PcmToFloat32(payload.data));
             return;
@@ -451,6 +598,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           }
 
           if (payload.type === 'output_transcript' && typeof payload.text === 'string') {
+            setIsAwaitingReply(false);
             flushUserDraft();
             partnerDraftRef.current = mergeTranscriptChunk(partnerDraftRef.current, payload.text);
             setLivePartnerTranscript(partnerDraftRef.current);
@@ -458,6 +606,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           }
 
           if (payload.type === 'interrupted') {
+            setIsAwaitingReply(false);
             stopQueuedPlayback();
             flushPartnerDraft();
             updateStatus('listening');
@@ -465,11 +614,22 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           }
 
           if (payload.type === 'turn_complete') {
+            setIsAwaitingReply(false);
             flushUserDraft();
             flushPartnerDraft();
             if (activeSourcesRef.current.size === 0) {
               updateStatus('listening');
             }
+            return;
+          }
+
+          if (payload.type === 'opi_state') {
+            callbacksRef.current?.onOpiState?.(payload as unknown as LiveOpiStatePayload);
+            return;
+          }
+
+          if (payload.type === 'roleplay_state') {
+            callbacksRef.current?.onRoleplayState?.(payload as unknown as LiveRoleplayStatePayload);
             return;
           }
 
@@ -487,6 +647,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
           if (payload.type === 'text_rejected' && typeof payload.error === 'string') {
             // Typed text blocked by the server's classification guard; the call keeps running.
+            setIsAwaitingReply(false);
             setError(payload.error);
             return;
           }
@@ -495,7 +656,10 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
             userEndedRef.current = true;
             flushUserDraft();
             flushPartnerDraft();
+            const code = typeof payload.code === 'string' ? payload.code : null;
+            setErrorCode(code);
             setError(payload.error);
+            if (code) callbacksRef.current?.onErrorCode?.(code, payload.error);
             cleanupResources();
             updateStatus('error');
             return;
@@ -510,8 +674,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
             if (!wasUserEnded && statusRef.current !== 'error') {
               setError(
                 reason
-                  ? `Live voice session ended (${reason}). Tap Start Live Voice to continue.`
-                  : 'Live voice session closed by the server. Tap Start Live Voice to continue.'
+                  ? `Live voice session ended (${reason}). ${reconnectHint()}`
+                  : `Live voice session closed by the server. ${reconnectHint()}`
               );
               updateStatus('error');
             } else {
@@ -524,9 +688,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           userEndedRef.current = true;
           flushUserDraft();
           flushPartnerDraft();
-          setError(
-            'Live voice connection interrupted. Your conversation so far is saved. Tap Start Live Voice to reconnect.'
-          );
+          setError(`Live voice connection interrupted. Your conversation so far is saved. ${reconnectHint()}`);
           cleanupResources();
           updateStatus('error');
           reportClientEvent('live', 'websocket error');
@@ -539,9 +701,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           cleanupResources();
           if (!wasUserEnded && statusRef.current !== 'error') {
             const suffix = closeEvent.code && closeEvent.code !== 1000 ? ` (code ${closeEvent.code})` : '';
-            setError(
-              `Live voice connection dropped${suffix}. Your conversation so far is saved. Tap Start Live Voice to reconnect.`
-            );
+            setError(`Live voice connection dropped${suffix}. Your conversation so far is saved. ${reconnectHint()}`);
             updateStatus('error');
             reportClientEvent('live', `websocket closed unexpectedly (${closeEvent.code || 'no code'})`);
           } else {
@@ -582,13 +742,15 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
           if (activeWs.bufferedAmount > 256 * 1024) return;
           activeWs.send(output as Int16Array<ArrayBuffer>);
         });
-        // The session may have been ended while the worklet module was loading.
-        if (inputAudioCtxRef.current !== inputCtx) {
+        // The session may have been ended or superseded while the worklet module was loading.
+        if (sessionSeqRef.current !== seq || userEndedRef.current || inputAudioCtxRef.current !== inputCtx) {
           capture.stop();
           return;
         }
         captureRef.current = capture;
       } catch (err) {
+        // Ignore rejections from an older/cancelled startSession so they cannot tear down a newer session.
+        if (sessionSeqRef.current !== seq || userEndedRef.current) return;
         userEndedRef.current = true;
         cleanupResources();
         setError(describeMicError(err, {...getBrowserEnv(), secureContext: window.isSecureContext}));
@@ -641,19 +803,49 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
     pttActiveRef.current = false;
     setIsPttSpeaking(false);
     setMicLevel(0);
+    const activeWs = wsRef.current;
     if (options?.cancel) {
       userDraftRef.current = '';
       setLiveUserTranscript('');
+      setIsAwaitingReply(false);
+      if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+        try {
+          activeWs.send(JSON.stringify({type: 'activity_cancel'}));
+        } catch {
+          // Ignore send errors on teardown
+        }
+      }
+      return;
     }
-    const activeWs = wsRef.current;
     if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+      setIsAwaitingReply(true);
       try {
         activeWs.send(JSON.stringify({type: 'activity_end'}));
       } catch {
-        // Ignore send errors on teardown
+        setIsAwaitingReply(false);
       }
     }
   }, []);
+
+  const requestRepeat = useCallback((): boolean => {
+    const activeWs = wsRef.current;
+    if (!isReadyRef.current || !activeWs || activeWs.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    if (pttActiveRef.current) {
+      endPushToTalkTurn({cancel: true});
+    }
+    stopQueuedPlayback();
+    flushPartnerDraft();
+    setIsAwaitingReply(true);
+    try {
+      activeWs.send(JSON.stringify({type: 'repeat'}));
+      return true;
+    } catch {
+      setIsAwaitingReply(false);
+      return false;
+    }
+  }, [endPushToTalkTurn, flushPartnerDraft, stopQueuedPlayback]);
 
   const sendLiveText = useCallback(
     (text: string): boolean => {
@@ -663,11 +855,17 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         return false;
       }
       if (pttActiveRef.current) {
-        endPushToTalkTurn();
+        endPushToTalkTurn({cancel: true});
       }
       stopQueuedPlayback();
       flushPartnerDraft();
-      activeWs.send(JSON.stringify({type: 'text', text: clean}));
+      setIsAwaitingReply(true);
+      try {
+        activeWs.send(JSON.stringify({type: 'text', text: clean}));
+      } catch {
+        setIsAwaitingReply(false);
+        return false;
+      }
       callbacksRef.current?.onTurnComplete?.('user', clean);
       return true;
     },
@@ -676,6 +874,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
 
   useEffect(() => {
     return () => {
+      sessionSeqRef.current += 1;
       userEndedRef.current = true;
       cleanupResources();
     };
@@ -699,7 +898,9 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
     };
     const onOffline = () =>
       endWith(
-        "You went offline, so live voice stopped. Your conversation so far is saved. Tap Start Live Voice when you're back online, or use the text box.",
+        sessionModeRef.current === 'talk'
+          ? "You went offline, so live voice stopped. Your conversation so far is saved. Tap Start Live Voice when you're back online, or use the text box."
+          : "You went offline, so live voice stopped. Your conversation so far is saved. Tap Reconnect voice when you're back online, or type your answer below.",
         'went offline during live call'
       );
     const onVisible = () => {
@@ -715,7 +916,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
         const socketOpen = wsRef.current?.readyState === WebSocket.OPEN;
         if (!socketOpen || !track || track.readyState === 'ended' || track.muted) {
           endWith(
-            'Live voice paused while the app was in the background. Your conversation so far is saved. Tap Start Live Voice to continue.',
+            `Live voice paused while the app was in the background. Your conversation so far is saved. ${reconnectHint()}`,
             'live call paused by background or screen lock'
           );
         }
@@ -736,7 +937,9 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       isMuted,
       activeInputMode,
       isPttSpeaking,
+      isAwaitingReply,
       error,
+      errorCode,
       micLevel,
       aiLevel,
       liveUserTranscript,
@@ -747,6 +950,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       setMicSensitivity,
       beginPushToTalkTurn,
       endPushToTalkTurn,
+      requestRepeat,
       sendLiveText,
     }),
     [
@@ -756,12 +960,15 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       endPushToTalkTurn,
       endSession,
       error,
+      errorCode,
+      isAwaitingReply,
       isLive,
       isMuted,
       isPttSpeaking,
       livePartnerTranscript,
       liveUserTranscript,
       micLevel,
+      requestRepeat,
       sendLiveText,
       setMicSensitivity,
       startSession,

@@ -90,10 +90,11 @@ test('resolveOpiCallStatusLine reflects Push-to-Talk phases and priorities', () 
     speakerLabel: 'Examiner',
   };
 
+  assert.equal(resolveOpiCallStatusLine({...base, isConnecting: true}), 'Connecting live voice…');
   assert.equal(resolveOpiCallStatusLine(base), 'Mic off · Hold or tap to talk');
-  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'pressing'}), 'Listening · Release to stop mic');
-  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'holding'}), 'Listening · Release to stop mic');
-  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'locked'}), 'Mic locked · Listening to you…');
+  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'pressing'}), 'Listening · Release to send');
+  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'holding'}), 'Listening · Release to send');
+  assert.equal(resolveOpiCallStatusLine({...base, pttPhase: 'locked'}), 'Mic locked · Tap to send');
   assert.equal(
     resolveOpiCallStatusLine({...base, mode: 'practice', phase: 'wind_down', messageCount: 3}),
     'Mic off · Hold or tap to wrap up'

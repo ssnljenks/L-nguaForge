@@ -5,7 +5,9 @@ import type {AddressInfo} from 'net';
 import {ActivityHandling, type GoogleGenAI, StartSensitivity} from '@google/genai';
 import {WebSocket} from 'ws';
 import {loadConfig, type ServerConfig} from './config.ts';
+import type {GenerateStructured} from './gemini.ts';
 import {attachLiveBridge, type LiveBridgeDeps, TALK_NOTE_LIMITS, TalkNoteBudget} from './live.ts';
+import {createRoleplayTokenSealer, type RoleplayTokenSealer} from './roleplayToken.ts';
 
 interface FakeLiveConnectConfig {
   systemInstruction?: string;
@@ -28,19 +30,25 @@ interface FakeLive {
   sentActivityStarts: number;
   sentActivityEnds: number;
   sentText: string[];
+  contextUpdates: string[];
   emit: (message: unknown) => void;
 }
 
 const servers: http.Server[] = [];
 after(() => servers.forEach((s) => s.close()));
 
-async function startBridge(overrides: Partial<ServerConfig> = {}, analyzeTalkTurn?: LiveBridgeDeps['analyzeTalkTurn']) {
+async function startBridge(
+  overrides: Partial<ServerConfig> = {},
+  analyzeTalkTurn?: LiveBridgeDeps['analyzeTalkTurn'],
+  extraDeps?: {generate?: GenerateStructured; roleplayTokens?: RoleplayTokenSealer}
+) {
   const fake: FakeLive = {
     connectCalls: [],
     sentAudio: [],
     sentActivityStarts: 0,
     sentActivityEnds: 0,
     sentText: [],
+    contextUpdates: [],
     emit: () => {},
   };
   const client = {
@@ -59,6 +67,7 @@ async function startBridge(overrides: Partial<ServerConfig> = {}, analyzeTalkTur
             if (input.activityEnd !== undefined) fake.sentActivityEnds += 1;
           },
           sendClientContent: (c: {turns: {parts: {text: string}[]}[]}) => fake.sentText.push(c.turns[0].parts[0].text),
+          sendContextUpdate: (u: {systemInstruction: string}) => fake.contextUpdates.push(u.systemInstruction),
           close: () => {},
         };
       },
@@ -67,7 +76,12 @@ async function startBridge(overrides: Partial<ServerConfig> = {}, analyzeTalkTur
   const server = http.createServer();
   servers.push(server);
   const config = {...loadConfig({TRUST_PROXY: '0'}), ...overrides};
-  attachLiveBridge(server, config, {getClient: () => client, analyzeTalkTurn});
+  attachLiveBridge(server, config, {
+    getClient: () => client,
+    analyzeTalkTurn,
+    generate: extraDeps?.generate,
+    roleplayTokens: extraDeps?.roleplayTokens,
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const {port} = server.address() as AddressInfo;
   return {fake, url: `ws://127.0.0.1:${port}/ws/live`, origin: `http://127.0.0.1:${port}`};
@@ -385,3 +399,146 @@ test('Push-to-Talk disables automatic VAD, allows immediate interruption, drops 
   assert.equal(fake.sentAudio.length, 1);
   ws.close();
 });
+
+test('OPI live mode auto-triggers opening greeting, supports activity_cancel & repeat, and emits opi_state', async () => {
+  const fakeGenerate: GenerateStructured = async () => ({
+    examinerText: 'ok',
+    phase: 'level_check',
+    workingLevel: 2,
+    probeLevel: 3,
+    targetFunctionKey: 'l2_narration_timeframes',
+    lastTurnAssessment: {
+      functionKey: 'l2_concrete_descriptions',
+      outcome: 'sustained',
+      evidence: 'Candidate described daily schedule concretely.',
+    },
+    nextReason: 'Continue checking Level 2 floor.',
+  });
+
+  const {fake, url, origin} = await startBridge({maxLiveSessionsPerIp: 4}, undefined, {generate: fakeGenerate});
+  const {ws, received} = await connect(url, origin);
+  ws.send(
+    JSON.stringify({
+      type: 'start',
+      mode: 'opi',
+      language: 'es',
+      dialect: 'mexican',
+      inputMode: 'push_to_talk',
+      binaryAudio: true,
+      opi: {
+        focusLevel: 'adaptive',
+        includeRoleplay: true,
+        phase: 'level_check',
+        workingLevel: 2,
+        probeLevel: 3,
+        elapsedSeconds: 95,
+        candidateTurnCount: 1,
+      },
+    })
+  );
+
+  await waitFor(() => received.json.some((m) => m.type === 'ready'), 'opi ready');
+  const ready = received.json.find((m) => m.type === 'ready');
+  assert.ok(ready?.opiState, 'ready includes initial opiState');
+  assert.equal(fake.sentText.length, 1, 'fresh OPI call triggers opening greeting automatically');
+  assert.match(fake.sentText[0], /INTERNAL_START/);
+
+  // activity_cancel closes manual turn without calling activityEnd so ambient noise is discarded.
+  ws.send(JSON.stringify({type: 'activity_start'}));
+  ws.send(JSON.stringify({type: 'activity_cancel'}));
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(fake.sentActivityStarts, 1);
+  assert.equal(fake.sentActivityEnds, 0);
+
+  // repeat sends INTERNAL_REPEAT without adding a candidate turn.
+  ws.send(JSON.stringify({type: 'repeat'}));
+  await waitFor(() => fake.sentText.length === 2, 'repeat trigger');
+  assert.match(fake.sentText[1], /INTERNAL_REPEAT/);
+
+  // Completed candidate + examiner turn triggers background assessment and emits opi_state.
+  fake.emit({serverContent: {inputTranscription: {text: 'Trabajo en una oficina cerca del centro.'}}});
+  fake.emit({serverContent: {outputTranscription: {text: 'Cuénteme qué hizo ayer después del trabajo.'}}});
+  fake.emit({serverContent: {turnComplete: true}});
+
+  await waitFor(() => received.json.some((m) => m.type === 'opi_state'), 'opi_state emitted');
+  const opiStateMsg = received.json.find((m) => m.type === 'opi_state');
+  assert.equal(opiStateMsg?.workingLevel, 2);
+  assert.ok(opiStateMsg?.lastTurnAssessment);
+  ws.close();
+});
+
+test('Role-play live mode unseals token, rejects expired tokens with scenario_expired, and never leaks secrets over WS', async () => {
+  const sealer = createRoleplayTokenSealer(['ws-test-roleplay-secret-key-32-bytes']);
+  const HIDDEN_GOAL = 'SECRET_GOAL_NEVER_OVER_WIRE';
+  const COMPLICATION = 'SECRET_COMPLICATION_NEVER_OVER_WIRE';
+  const token = sealer.seal({
+    scenarioId: 'rp-live-1',
+    level: 2,
+    language: 'es',
+    dialect: 'mexican',
+    situationEnglish: 'Returning a defective kettle.',
+    learnerGoal: 'Get a replacement kettle.',
+    register: 'usted',
+    characterRole: 'Shop clerk',
+    hiddenGoal: HIDDEN_GOAL,
+    complication: COMPLICATION,
+  });
+
+  const fakeGenerate: GenerateStructured = async () => ({
+    characterText: 'Sin recibo no puedo hacer devolución.',
+    complicationIntroduced: true,
+    resolved: false,
+    assessment: {
+      functionKey: 'l2_resolve_complication',
+      outcome: 'partial',
+      evidence: 'Caller asked politely about a replacement.',
+    },
+  });
+
+  const {fake, url, origin} = await startBridge({maxLiveSessionsPerIp: 6}, undefined, {
+    generate: fakeGenerate,
+    roleplayTokens: sealer,
+  });
+
+  // 1. Expired / tampered token returns error with code 'scenario_expired'
+  const badConn = await connect(url, origin);
+  badConn.ws.send(
+    JSON.stringify({
+      type: 'start',
+      mode: 'roleplay',
+      language: 'es',
+      dialect: 'mexican',
+      roleplay: {scenarioToken: 'invalid-token'},
+    })
+  );
+  await waitFor(() => badConn.received.json.some((m) => m.type === 'error'), 'expired error');
+  assert.equal(badConn.received.json[0]?.code, 'scenario_expired');
+  badConn.ws.close();
+
+  // 2. Valid token connects, keeps hiddenGoal/complication in systemInstruction only, and emits clean roleplay_state
+  const goodConn = await connect(url, origin);
+  goodConn.ws.send(
+    JSON.stringify({
+      type: 'start',
+      mode: 'roleplay',
+      language: 'es',
+      dialect: 'mexican',
+      inputMode: 'push_to_talk',
+      roleplay: {scenarioToken: token, candidateTurnCount: 1, elapsedSeconds: 90},
+    })
+  );
+  await waitFor(() => goodConn.received.json.some((m) => m.type === 'ready'), 'roleplay ready');
+  assert.match(fake.connectCalls[0].config.systemInstruction ?? '', new RegExp(HIDDEN_GOAL));
+
+  fake.emit({serverContent: {inputTranscription: {text: 'Compré esta tetera ayer pero no funciona.'}}});
+  fake.emit({serverContent: {outputTranscription: {text: 'Lo siento, necesito ver el recibo original.'}}});
+  fake.emit({serverContent: {turnComplete: true}});
+
+  await waitFor(() => goodConn.received.json.some((m) => m.type === 'roleplay_state'), 'roleplay_state');
+  const allWireFrames = JSON.stringify(goodConn.received.json);
+  assert.ok(!allWireFrames.includes(HIDDEN_GOAL), 'hiddenGoal never sent over WebSocket');
+  assert.ok(!allWireFrames.includes(COMPLICATION), 'complication never sent over WebSocket');
+  assert.ok(fake.contextUpdates.length >= 1, 'complication transition pushes updated context');
+  goodConn.ws.close();
+});
+

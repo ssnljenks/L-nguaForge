@@ -22,8 +22,10 @@ import {
   createGeminiGenerator,
   createGeminiSpeechSynthesizer,
   createGeminiSpeechTranscriber,
+  getLiveAiClient,
 } from './server/gemini.ts';
 import {attachLiveBridge} from './server/live.ts';
+import {createRoleplayTokenSealerFromEnv} from './server/roleplayToken.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +39,8 @@ async function startServer() {
   const synthesizeSpeech = config.geminiFake ? createFakeSpeechSynthesizer() : createGeminiSpeechSynthesizer();
   const transcribeAudio = config.geminiFake ? createFakeAudioTranscriber() : createGeminiAudioTranscriber();
   const transcribeSpeech = config.geminiFake ? createFakeSpeechTranscriber() : createGeminiSpeechTranscriber();
-  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio, transcribeSpeech});
+  const roleplayTokens = createRoleplayTokenSealerFromEnv();
+  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio, transcribeSpeech, roleplayTokens});
   const httpServer = http.createServer(app);
   if (config.geminiFake) {
     // Test-only: canned Gemini answers, fixed Brief items and their audio (see server/fakeGemini.ts).
@@ -56,10 +59,16 @@ async function startServer() {
     });
     attachLiveBridge(httpServer, config, {
       getClient: createFakeLiveClient(),
+      generate,
+      roleplayTokens,
       analyzeTalkTurn: (ctx, userText, tutorText) => analyzeLiveTalkTurn({ctx, userText, tutorText, generate}),
     });
   } else {
-    attachLiveBridge(httpServer, config);
+    attachLiveBridge(httpServer, config, {
+      getClient: getLiveAiClient,
+      generate,
+      roleplayTokens,
+    });
   }
 
   if (!config.serveDist) {

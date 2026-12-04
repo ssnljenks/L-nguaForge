@@ -14,9 +14,23 @@ import {mergeTranscriptChunk} from '../src/utils/liveAudio.ts';
 import {getServerVadConfig, normalizeLiveInputMode, normalizeLiveMicSensitivity} from '../src/utils/liveMicGate.ts';
 import {LIVE_WS_MAX_PAYLOAD_BYTES, MODELS, type ServerConfig, VALID_LIVE_VOICES} from './config.ts';
 import {toPublicError} from './errors.ts';
-import {createGeminiGenerator, getAiClient, getLiveAiClient} from './gemini.ts';
+import {createGeminiGenerator, type GenerateStructured, getAiClient, getLiveAiClient} from './gemini.ts';
 import {describeError, log, scrubText} from './logger.ts';
+import {
+  assessLiveOpiTurn,
+  assessLiveRoleplayTurn,
+  buildOpiLiveSystemInstruction,
+  buildOpiOpeningTrigger,
+  buildRepeatControlTrigger,
+  buildRoleplayLiveSystemInstruction,
+  buildRoleplayOpeningTrigger,
+  type OpiLiveSessionState,
+  resolveOpiLiveState,
+  resolveRoleplayLiveState,
+  type RoleplayLiveSessionState,
+} from './opiLivePrompt.ts';
 import {createDailyKeyedCounter} from './quota.ts';
+import {createRoleplayTokenSealerFromEnv, type RoleplayTokenSealer} from './roleplayToken.ts';
 import {getClientIp, isAllowedWebSocketOrigin, rejectUpgrade} from './security.ts';
 import {
   analyzeLiveTalkTurn,
@@ -31,15 +45,17 @@ import {resolveTrainingContext, sanitizeString, validateRegisterMode} from './va
  * Real-time Gemini Live bidirectional voice bridge on /ws/live.
  *
  * Protocol (client -> server):
- *   {type:'start', language, dialect, domain?, tutorId?, sceneId?, workTalk?, slangLevel?, correctionMode?, registerMode?, voiceName, micSensitivity?, inputMode?, binaryAudio?}
+ *   {type:'start', mode?:'talk'|'opi'|'roleplay', language, dialect, domain?, tutorId?, sceneId?, workTalk?, slangLevel?, correctionMode?, registerMode?, voiceName, micSensitivity?, inputMode?, binaryAudio?, opi?, roleplay?}
  *   binary frame                     16 kHz mono Int16 little-endian PCM (mic audio)
  *   {type:'audio', data:<base64>}    legacy mic audio (older cached clients)
  *   {type:'activity_start'}          manual push-to-talk turn start (interrupts model if speaking)
  *   {type:'activity_end'}            manual push-to-talk turn end (commits learner turn)
+ *   {type:'activity_cancel'}         aborts a locked push-to-talk burst without committing a turn
+ *   {type:'repeat'}                  asks the examiner or role-play character to repeat their last line
  *   {type:'text', text}              typed turn
  *   {type:'stop'}
  * Protocol (server -> client):
- *   {type:'ready'|'input_transcript'|'output_transcript'|'talk_note'|'interrupted'|'turn_complete'|'error'|'closed', ...}
+ *   {type:'ready'|'input_transcript'|'output_transcript'|'talk_note'|'opi_state'|'roleplay_state'|'interrupted'|'turn_complete'|'error'|'closed', ...}
  *   binary frame (if start.binaryAudio) or {type:'audio', data:<base64>}: 24 kHz mono Int16 PCM
  */
 
@@ -117,22 +133,59 @@ function countWords(text: string): number {
 
 export interface LiveBridgeDeps {
   getClient: () => GoogleGenAI;
+  generate?: GenerateStructured;
+  roleplayTokens?: RoleplayTokenSealer;
   analyzeTalkTurn?: (ctx: TalkSessionContext, userText: string, tutorText: string) => Promise<LiveTalkTurnNote>;
-  /** Per-connection Talk note budget; defaults to TALK_NOTE_LIMITS. */
+  /** Per-connection Talk note / background assessment budget; defaults to TALK_NOTE_LIMITS. */
   createTalkNoteBudget?: () => TalkNoteBudget;
 }
 
-function buildSessionInstruction(msg: Record<string, unknown>): {
+function buildSessionInstruction(
+  msg: Record<string, unknown>,
+  roleplayTokens: RoleplayTokenSealer
+): {
   systemInstruction: string;
   voiceName: string;
   micSensitivity: LiveMicSensitivity;
   inputMode: LiveInputMode;
   talkContext: TalkSessionContext | null;
+  opiState: OpiLiveSessionState | null;
+  roleplayState: RoleplayLiveSessionState | null;
+  openingTrigger: string | null;
 } {
   const rawVoice = sanitizeString(msg.voiceName, 40);
   const requestedVoice = (VALID_LIVE_VOICES as readonly string[]).includes(rawVoice) ? rawVoice : 'Zephyr';
   const micSensitivity = normalizeLiveMicSensitivity(msg.micSensitivity);
   const inputMode = normalizeLiveInputMode(msg.inputMode);
+  const sessionMode = msg.mode === 'opi' ? 'opi' : msg.mode === 'roleplay' ? 'roleplay' : 'talk';
+
+  if (sessionMode === 'opi') {
+    const opiState = resolveOpiLiveState(msg);
+    return {
+      systemInstruction: buildOpiLiveSystemInstruction(opiState),
+      voiceName: requestedVoice,
+      micSensitivity,
+      inputMode,
+      talkContext: null,
+      opiState,
+      roleplayState: null,
+      openingTrigger: opiState.resumeHistory.length === 0 ? buildOpiOpeningTrigger(opiState) : null,
+    };
+  }
+
+  if (sessionMode === 'roleplay') {
+    const roleplayState = resolveRoleplayLiveState(msg, roleplayTokens);
+    return {
+      systemInstruction: buildRoleplayLiveSystemInstruction(roleplayState),
+      voiceName: requestedVoice,
+      micSensitivity,
+      inputMode,
+      talkContext: null,
+      opiState: null,
+      roleplayState,
+      openingTrigger: roleplayState.resumeHistory.length === 0 ? buildRoleplayOpeningTrigger(roleplayState) : null,
+    };
+  }
 
   if (typeof msg.tutorId === 'string' && msg.tutorId.trim()) {
     const talkContext = resolveTalkSessionContext(msg);
@@ -144,6 +197,9 @@ function buildSessionInstruction(msg: Record<string, unknown>): {
       micSensitivity,
       inputMode,
       talkContext,
+      opiState: null,
+      roleplayState: null,
+      openingTrigger: null,
     };
   }
 
@@ -157,7 +213,16 @@ BACKGROUND NOISE RULE: If the microphone picks up ambient sounds (birds, wind, t
 The user's current operational domain context is "${domainLabel}", which you can touch on if they bring it up, or follow any topic they want to talk about.
 If the user asks how to say something in ${langName} or slips into English for a word, smoothly give them the natural ${langName} expression in-voice and keep the conversation moving naturally without lecturing.
 Greet the user briefly in ${langName} as soon as they speak, and always invite their next reply.`;
-  return {systemInstruction, voiceName: requestedVoice, micSensitivity, inputMode, talkContext: null};
+  return {
+    systemInstruction,
+    voiceName: requestedVoice,
+    micSensitivity,
+    inputMode,
+    talkContext: null,
+    opiState: null,
+    roleplayState: null,
+    openingTrigger: null,
+  };
 }
 
 const defaultAnalyzeTalkTurn: NonNullable<LiveBridgeDeps['analyzeTalkTurn']> = (ctx, userText, tutorText) =>
@@ -173,6 +238,8 @@ export function attachLiveBridge(
   config: ServerConfig,
   deps: LiveBridgeDeps = {getClient: getLiveAiClient, analyzeTalkTurn: defaultAnalyzeTalkTurn}
 ): WebSocketServer {
+  const sharedRoleplayTokens = deps.roleplayTokens ?? createRoleplayTokenSealerFromEnv();
+  const sharedGenerate = deps.generate ?? createGeminiGenerator(getAiClient);
   const liveWss = new WebSocketServer({noServer: true, maxPayload: LIVE_WS_MAX_PAYLOAD_BYTES});
   const connectionsByIp = new Map<string, number>();
   const dailyStarts = createDailyKeyedCounter();
@@ -204,10 +271,13 @@ export function attachLiveBridge(
     let manualActivityOpen = false;
     let sessionTimer: NodeJS.Timeout | null = null;
     let activeTalkContext: TalkSessionContext | null = null;
+    let activeOpiState: OpiLiveSessionState | null = null;
+    let activeRoleplayState: RoleplayLiveSessionState | null = null;
     let currentUserTranscript = '';
     let currentTutorTranscript = '';
     const talkNoteBudget = deps.createTalkNoteBudget?.() ?? new TalkNoteBudget();
     let talkNoteInFlight = false;
+    let assessmentInFlight = false;
 
     const sendJson = (payload: Record<string, unknown>) => {
       if (clientWs.readyState === WebSocket.OPEN) clientWs.send(JSON.stringify(payload));
@@ -258,6 +328,7 @@ export function attachLiveBridge(
     const startTimeout = setTimeout(() => {
       if (!sessionStarted) clientWs.close(1008, 'Session start timeout');
     }, START_TIMEOUT_MS);
+    startTimeout.unref();
 
     const closeLiveSession = () => {
       if (isClosing) return;
@@ -309,15 +380,118 @@ export function attachLiveBridge(
       }
     };
 
-    const maybeEmitTalkNote = () => {
-      const ctx = activeTalkContext;
-      const analyzer = deps.analyzeTalkTurn ?? defaultAnalyzeTalkTurn;
+    const signalActivityCancel = () => {
+      if (activeInputMode !== 'push_to_talk') return;
+      manualActivityOpen = false;
+      currentUserTranscript = '';
+    };
+
+    const signalRepeat = () => {
+      if (!liveSession || isClosing) return;
+      const langName = activeOpiState?.langName ?? activeRoleplayState?.langName ?? 'the target language';
+      const trigger = buildRepeatControlTrigger(langName, activeRoleplayState?.register);
+      // Do not record the internal repeat instruction as a learner turn.
+      currentUserTranscript = '';
+      try {
+        liveSession.sendClientContent({turns: [{role: 'user', parts: [{text: trigger}]}], turnComplete: true});
+      } catch {
+        // Ignore errors during teardown
+      }
+    };
+
+    const pushUpdatedLiveInstruction = (nextInstruction: string) => {
+      if (!liveSession || isClosing) return;
+      const sessionWithUpdate = liveSession as LiveSession & {
+        sendContextUpdate?: (params: {systemInstruction: string}) => void;
+      };
+      if (typeof sessionWithUpdate.sendContextUpdate !== 'function') return;
+      try {
+        sessionWithUpdate.sendContextUpdate({systemInstruction: nextInstruction});
+      } catch {
+        // Context update is best-effort and must never disrupt the live voice stream
+      }
+    };
+
+    const maybeHandleCompletedTurn = () => {
       const userSnap = currentUserTranscript.trim();
       const tutorSnap = currentTutorTranscript.trim();
       if (!tutorSnap) return;
       currentUserTranscript = '';
       currentTutorTranscript = '';
-      if (!ctx || isClosing) return;
+      if (isClosing) return;
+
+      // 1. OPI live background turn assessment + deterministic ILR phase steering
+      if (activeOpiState) {
+        if (!userSnap || assessmentInFlight || !talkNoteBudget.tryTake()) return;
+        const opiState = activeOpiState;
+        assessmentInFlight = true;
+        void assessLiveOpiTurn({
+          state: opiState,
+          userText: userSnap,
+          examinerText: tutorSnap,
+          generate: sharedGenerate,
+        })
+          .then((result) => {
+            if (isClosing || clientWs.readyState !== WebSocket.OPEN) return;
+            if (result.contextChanged) {
+              pushUpdatedLiveInstruction(buildOpiLiveSystemInstruction(opiState));
+            }
+            sendJson({
+              type: 'opi_state',
+              phase: result.phase,
+              workingLevel: result.workingLevel,
+              probeLevel: result.probeLevel,
+              targetFunctionKey: result.targetFunctionKey,
+              lastTurnAssessment: result.lastTurnAssessment,
+              nextReason: result.nextReason,
+            });
+          })
+          .catch(() => {
+            // Assessment is non-blocking and must never interrupt the live interview
+          })
+          .finally(() => {
+            assessmentInFlight = false;
+          });
+        return;
+      }
+
+      // 2. Role-play live background pacing + complication trigger (hidden details stay strictly server-side)
+      if (activeRoleplayState) {
+        if (!userSnap || assessmentInFlight || !talkNoteBudget.tryTake()) return;
+        const rpState = activeRoleplayState;
+        assessmentInFlight = true;
+        void assessLiveRoleplayTurn({
+          state: rpState,
+          userText: userSnap,
+          characterText: tutorSnap,
+          generate: sharedGenerate,
+        })
+          .then((result) => {
+            if (isClosing || clientWs.readyState !== WebSocket.OPEN) return;
+            if (result.contextChanged) {
+              pushUpdatedLiveInstruction(buildRoleplayLiveSystemInstruction(rpState));
+            }
+            sendJson({
+              type: 'roleplay_state',
+              stage: result.stage,
+              complicationIntroduced: result.complicationIntroduced,
+              resolved: result.resolved,
+              assessment: result.assessment,
+            });
+          })
+          .catch(() => {
+            // Assessment is non-blocking and must never interrupt the live role-play
+          })
+          .finally(() => {
+            assessmentInFlight = false;
+          });
+        return;
+      }
+
+      // 3. Talk live side-note extraction (unchanged)
+      const ctx = activeTalkContext;
+      const analyzer = deps.analyzeTalkTurn ?? defaultAnalyzeTalkTurn;
+      if (!ctx) return;
       if (countWords(userSnap) < TALK_NOTE_LIMITS.minUserWords) return;
       if (talkNoteInFlight || !talkNoteBudget.tryTake()) return;
 
@@ -347,11 +521,22 @@ export function attachLiveBridge(
       binaryAudio = msg.binaryAudio === true;
       clearTimeout(startTimeout);
       try {
-        const {systemInstruction, voiceName, micSensitivity, inputMode, talkContext} = buildSessionInstruction(msg);
+        const {
+          systemInstruction,
+          voiceName,
+          micSensitivity,
+          inputMode,
+          talkContext,
+          opiState,
+          roleplayState,
+          openingTrigger,
+        } = buildSessionInstruction(msg, sharedRoleplayTokens);
         const vad = getServerVadConfig(micSensitivity);
         activeInputMode = inputMode;
         manualActivityOpen = false;
         activeTalkContext = talkContext;
+        activeOpiState = opiState;
+        activeRoleplayState = roleplayState;
         const realtimeInputConfig =
           inputMode === 'push_to_talk'
             ? {
@@ -404,12 +589,13 @@ export function attachLiveBridge(
               if (content?.interrupted) sendJson({type: 'interrupted'});
               if (content?.turnComplete) {
                 sendJson({type: 'turn_complete'});
-                maybeEmitTalkNote();
+                maybeHandleCompletedTurn();
               }
             },
             onerror: (err) => {
               log.error('live_upstream_error', describeError(err));
-              sendJson({type: 'error', error: toPublicError(err).message});
+              const pub = toPublicError(err);
+              sendJson({type: 'error', error: pub.message, ...(pub.code ? {code: pub.code} : {})});
             },
             onclose: (event) => {
               const rawEvent = event as {code?: number; reason?: string} | undefined;
@@ -435,16 +621,50 @@ export function attachLiveBridge(
           sessionTimer = setTimeout(() => {
             sendJson({
               type: 'error',
-              error: `Live voice sessions are limited to ${config.maxLiveSessionMinutes} minutes. Tap Start Live Voice to begin a new one.`,
+              error: `Live voice sessions are limited to ${config.maxLiveSessionMinutes} minutes. ${activeOpiState || activeRoleplayState ? 'Tap Reconnect voice' : 'Tap Start Live Voice'} to begin a new one.`,
             });
             closeLiveSession();
             clientWs.close(1000, 'Session time limit reached');
           }, config.maxLiveSessionMinutes * 60_000);
+          sessionTimer.unref();
         }
-        sendJson({type: 'ready', voiceName, micSensitivity, inputMode});
+        sendJson({
+          type: 'ready',
+          voiceName,
+          micSensitivity,
+          inputMode,
+          ...(opiState
+            ? {
+                opiState: {
+                  phase: opiState.phase,
+                  workingLevel: opiState.workingLevel,
+                  probeLevel: opiState.probeLevel,
+                  targetFunctionKey: opiState.currentFunctionKey,
+                },
+              }
+            : {}),
+          ...(roleplayState
+            ? {
+                roleplayState: {
+                  stage: roleplayState.stage,
+                  complicationIntroduced: roleplayState.complicationIntroduced,
+                  resolved: roleplayState.resolved,
+                },
+              }
+            : {}),
+        });
+        // For fresh OPI & Role-play calls, prompt the examiner/character to speak the opening greeting right away.
+        if (openingTrigger) {
+          try {
+            session.sendClientContent({turns: [{role: 'user', parts: [{text: openingTrigger}]}], turnComplete: true});
+          } catch {
+            // Ignore send errors during teardown
+          }
+        }
       } catch (err) {
         log.error('live_start_failed', describeError(err));
-        sendJson({type: 'error', error: toPublicError(err).message});
+        const pub = toPublicError(err);
+        sendJson({type: 'error', error: pub.message, ...(pub.code ? {code: pub.code} : {})});
         closeLiveSession();
       }
     };
@@ -478,6 +698,12 @@ export function attachLiveBridge(
           return;
         case 'activity_end':
           signalActivityEnd();
+          return;
+        case 'activity_cancel':
+          signalActivityCancel();
+          return;
+        case 'repeat':
+          signalRepeat();
           return;
         case 'text': {
           const cleanText = sanitizeString(msg.text, 2000);

@@ -168,6 +168,7 @@ type LiveCallbacks = {onmessage: (message: unknown) => void; onclose?: (event: u
 
 interface FakeLiveConnectArgs {
   config?: {
+    systemInstruction?: string;
     realtimeInputConfig?: {
       automaticActivityDetection?: {
         disabled?: boolean;
@@ -183,15 +184,45 @@ interface FakeRealtimeInput {
   activityEnd?: Record<string, never>;
 }
 
-/** A minimal GoogleGenAI stand-in whose live.connect() replays server/fixtures/live.json. */
+const FAKE_OPI_USER_UTTERANCES = [
+  'Trabajo en una oficina en el centro y tomo el autobús todos los días.',
+  'El fin de semana pasado fui al mercado con mi familia y compramos fruta.',
+  'Para las vacaciones voy a viajar a la playa con mis amigos.',
+  'Si las oficinas cierran, la gente va a usar menos el metro.',
+  'Muchas gracias a usted.',
+];
+
+/** A minimal GoogleGenAI stand-in whose live.connect() replays live.json (Talk), opi-turn.json (OPI), or roleplay-turn.json (Role-play). */
 export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
-  const {responses} = loadFixture('live.json', dir);
-  const turns = responses as LiveTurnFixture[];
+  const talkTurns = loadFixture('live.json', dir).responses as LiveTurnFixture[];
+  const opiExaminerTurns = (loadFixture('opi-turn.json', dir).responses as Array<{examinerText?: string}>).map(
+    (r) => r.examinerText ?? '¿Puede contarme un poco sobre su día típico?'
+  );
+  const roleplayCharTurns = (loadFixture('roleplay-turn.json', dir).responses as Array<{characterText?: string}>).map(
+    (r) => r.characterText ?? 'Buenos días, ¿en qué le puedo ayudar hoy?'
+  );
+
   const client = {
     live: {
       connect: async ({config, callbacks}: FakeLiveConnectArgs) => {
+        const instruction = String(config?.systemInstruction ?? '');
+        const isOpi = instruction.includes('ILR Oral Proficiency Interview (OPI)');
+        const isRoleplay = instruction.includes('live voice role-play');
+        const turns: LiveTurnFixture[] = isOpi
+          ? opiExaminerTurns.map((tutor, idx) => ({
+              user: FAKE_OPI_USER_UTTERANCES[idx % FAKE_OPI_USER_UTTERANCES.length],
+              tutor,
+            }))
+          : isRoleplay
+            ? roleplayCharTurns.map((tutor, idx) => ({
+                user: FAKE_OPI_USER_UTTERANCES[idx % FAKE_OPI_USER_UTTERANCES.length],
+                tutor,
+              }))
+            : talkTurns;
+
         const manualVad = config?.realtimeInputConfig?.automaticActivityDetection?.disabled === true;
         let turn = 0;
+        let userIdx = 0;
         let micBytes = 0;
         let manualActive = false;
         let replying = false;
@@ -217,7 +248,7 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
         const reply = (userText: string | null) => {
           if (replying || closed) return;
           replying = true;
-          const script = turns[turn % turns.length];
+          const script = turns[Math.min(turn, turns.length - 1)];
           turn++;
           replyTimer = setTimeout(() => {
             replyTimer = null;
@@ -231,8 +262,16 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
               emit({serverContent: {turnComplete: true}});
               replying = false;
               micBytes = 0;
-            }, 400);
-          }, 200);
+            }, 350);
+          }, 180);
+        };
+
+        const nextSpokenUser = () => {
+          const text = isOpi || isRoleplay
+            ? FAKE_OPI_USER_UTTERANCES[userIdx % FAKE_OPI_USER_UTTERANCES.length]
+            : turns[userIdx % turns.length].user;
+          userIdx += 1;
+          return text;
         };
 
         return {
@@ -251,19 +290,20 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
             if (input.activityEnd !== undefined) {
               if (!manualActive) return;
               manualActive = false;
-              reply(turns[turn % turns.length].user);
+              reply(nextSpokenUser());
               return;
             }
             if (input.audio?.data) {
               if (manualVad && !manualActive) return;
               micBytes += Buffer.from(input.audio.data, 'base64').length;
               if (!manualVad && micBytes >= MIC_BYTES_PER_TURN) {
-                reply(turns[turn % turns.length].user);
+                reply(nextSpokenUser());
               }
             }
           },
-          // Typed turns: the bridge already records the learner's text; only the tutor answers.
+          // Typed turns & internal opening/repeat triggers: bridge records typed text; only the examiner/partner answers.
           sendClientContent: () => reply(null),
+          sendContextUpdate: () => {},
           close: () => {
             closed = true;
             clearReplyTimers();

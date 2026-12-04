@@ -26,6 +26,9 @@ export async function startMicCapture(
   let node: AudioNode;
   if (ctx.audioWorklet) {
     await ctx.audioWorklet.addModule(pcmCaptureWorkletUrl);
+    if (ctx.state === 'closed') {
+      return {stop: () => {}};
+    }
     const workletNode = new AudioWorkletNode(ctx, 'pcm-capture', {numberOfInputs: 1, numberOfOutputs: 1});
     workletNode.port.onmessage = (event: MessageEvent<{pcm: ArrayBuffer; rms: number}>) => {
       onChunk(new Int16Array(event.data.pcm), event.data.rms);

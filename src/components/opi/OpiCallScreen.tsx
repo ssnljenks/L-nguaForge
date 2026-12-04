@@ -1,7 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {HelpCircle, Keyboard, Loader2, Mic, MicOff, PhoneOff, RotateCcw, Send, Volume2} from 'lucide-react';
+import {HelpCircle, Keyboard, Loader2, Mic, MicOff, PhoneOff, RefreshCw, RotateCcw, Send, Volume2} from 'lucide-react';
 import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';
-import {getBrowserEnv, IOS_VOICE_TIP, voiceInputIsFragile} from '../../audio/capabilities';
 import {getFunctionSpec, type IlrFunctionKey} from '../../data/ilrSpeakingLevels';
 import type {
   LiveInputMode,
@@ -15,7 +14,6 @@ import type {
 import {formatSecondsClock, getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {buildWaveformBars, formatPhaseLabel} from '../../utils/opiLogic';
 import {resolveOpiCallStatusLine} from '../../utils/opiPushToTalk';
-import {computeEffectiveMicWaveformLevel} from '../../utils/opiVoiceCapture';
 import type {SaveVocabFn, useWordLookup} from '../../hooks/useWordLookup';
 import {TappableText} from '../shared/TappableText';
 import {WordLookupPopover} from '../shared/WordLookupPopover';
@@ -38,28 +36,27 @@ interface OpiCallScreenProps {
   elapsedSeconds: number;
   phase: OpiPhase;
   messages: OpiMessage[];
+  isConnecting?: boolean;
   isThinking: boolean;
-  /** True while a recorded Push-to-Talk answer is being transcribed on the server. */
-  isTranscribing?: boolean;
   isExaminerSpeaking: boolean;
   isListening: boolean;
   isMuted: boolean;
   micLevel: number;
-  /** True when micLevel is backed by a live AnalyserNode measuring actual microphone energy. */
+  aiLevel?: number;
+  /** True when micLevel is backed by live audio capture. */
   hasLiveMicMeter?: boolean;
-  sttSupported: boolean;
-  /** True when MediaRecorder + getUserMedia direct Push-to-Talk transcription is supported. */
-  directPttAvailable?: boolean;
-  /** Voice input failed in a way retrying won't fix (permission, service off): typing moves to the front. */
-  sttUnavailable?: boolean;
+  isLiveConnected?: boolean;
+  liveUserTranscript?: string;
+  liveExaminerTranscript?: string;
   sttError: string | null;
+  onReconnectLive?: () => void;
   onOpenPermissions?: () => void;
-  /** The browser has no speech synthesis, so the examiner's line is shown as text instead of spoken. */
+  /** The browser has no speech synthesis during HTTP fallback, so the examiner's line is shown as text. */
   ttsUnsupported?: boolean;
-  /** The browser refused to speak the last line (autoplay rules); offer a tap to hear it. */
+  /** The browser refused to speak the last fallback line (autoplay rules); offer a tap to hear it. */
   ttsBlocked?: boolean;
   onPlayBlocked?: () => void;
-  /** Shown instead of the status line's "Connecting call…" when the opening request failed. */
+  /** Shown instead of "Connecting…" when the opening request failed. */
   onRetryStart?: () => void;
   apiError: string | null;
   draftResponse: string;
@@ -89,17 +86,19 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   elapsedSeconds,
   phase,
   messages,
+  isConnecting = false,
   isThinking,
-  isTranscribing = false,
   isExaminerSpeaking,
   isListening,
   isMuted,
   micLevel,
+  aiLevel = 0,
   hasLiveMicMeter = false,
-  sttSupported,
-  directPttAvailable = false,
-  sttUnavailable = false,
+  isLiveConnected = false,
+  liveUserTranscript = '',
+  liveExaminerTranscript = '',
   sttError,
+  onReconnectLive,
   onOpenPermissions,
   ttsUnsupported = false,
   ttsBlocked = false,
@@ -127,30 +126,30 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   // The call screen exists only while a call is active; keep the phone awake for it.
   useScreenWakeLock(true);
   const [hintOpen, setHintOpen] = useState(false);
-  const canUsePttVoice = directPttAvailable || (sttSupported && !sttUnavailable);
-  const isPttMode = inputMode === 'push_to_talk' && canUsePttVoice;
-  const voiceFragile = sttSupported && voiceInputIsFragile(getBrowserEnv());
-  const canUseDirectPttAtStart = inputMode === 'push_to_talk' && directPttAvailable;
-  const [showKeyboard, setShowKeyboard] = useState(!canUseDirectPttAtStart && (!sttSupported || voiceFragile));
+  const [showKeyboard, setShowKeyboard] = useState(false);
   const [showExaminerText, setShowExaminerText] = useState(false);
-  // When voice input breaks mid-call in Hands-Free, typing is the immediate fallback: show it without being asked.
-  const keyboardOpen = showKeyboard || (sttUnavailable && !isPttMode);
-  const lastExaminerLine = [...messages].reverse().find((m) => m.role === 'examiner')?.text ?? '';
   const [waveTick, setWaveTick] = useState(0);
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const isPttMode = inputMode === 'push_to_talk' && (isLiveConnected || isConnecting);
+  // If live voice drops or microphone access is denied, open typing immediately so the call keeps moving.
+  const keyboardOpen = showKeyboard || (!isLiveConnected && !isConnecting);
+  const lastExaminerLine = [...messages].reverse().find((m) => m.role === 'examiner')?.text ?? '';
   const isRoleplayScreen = Boolean(situationReminder);
   const effectiveSpeakerLabel = speakerLabel || 'Examiner';
-  const pttReady = isPttMode && !isThinking && !isTranscribing && Boolean(onPttStart && onPttEnd);
+
+  const pttReady =
+    inputMode === 'push_to_talk' && isLiveConnected && !isConnecting && !isThinking && Boolean(onPttStart && onPttEnd);
   const ptt = usePushToTalkController({
     enabled: pttReady,
     onStartTurn: () => onPttStart?.() ?? false,
     onEndTurn: (opts) => onPttEnd?.(opts),
   });
   const isPttActive = isPttMode && ptt.isMicOpen;
+
   const isWaveActive = isPttMode
-    ? isExaminerSpeaking || isPttActive || isThinking || isTranscribing
-    : !isMuted && (isExaminerSpeaking || isListening || isThinking || isTranscribing);
+    ? isExaminerSpeaking || isPttActive || isThinking || isConnecting
+    : !isMuted && (isExaminerSpeaking || isListening || isThinking || isConnecting);
   const targetFnSpec = targetFunctionKey ? getFunctionSpec(targetFunctionKey) : undefined;
   const activeStepLevel = phase === 'probe' || phase === 'roleplay' ? probeLevel : workingLevel;
 
@@ -170,22 +169,21 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
       el.scrollTop = el.scrollHeight;
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [mode, messages, isThinking]);
+  }, [mode, messages, liveUserTranscript, liveExaminerTranscript, isThinking]);
 
-  const effectiveAudioLevel = computeEffectiveMicWaveformLevel({
-    isExaminerSpeaking,
-    isListeningOrCapturing: isPttActive || (!isPttMode && isListening && !isMuted),
-    isThinking: isThinking || isTranscribing,
-    micLevel,
-    hasLiveMicMeter,
-    waveTick,
-  });
+  const effectiveAudioLevel = isExaminerSpeaking
+    ? Math.max(0.24, Math.min(1, aiLevel > 0 ? aiLevel * 1.45 : 0.35 + ((waveTick % 4) * 0.08)))
+    : isPttActive || (!isPttMode && isListening && !isMuted)
+      ? Math.max(0.12, Math.min(1, micLevel * 1.6))
+      : isThinking || isConnecting
+        ? 0.14
+        : 0;
 
   const waveformBars = buildWaveformBars(effectiveAudioLevel, isWaveActive, waveTick, 20);
 
   const statusLine = resolveOpiCallStatusLine({
+    isConnecting,
     isThinking,
-    isTranscribing,
     isExaminerSpeaking,
     isMuted,
     isListening,
@@ -201,7 +199,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
     ? 'border-[#D99B26] shadow-[0_0_48px_rgba(217,155,38,0.22)]'
     : isPttActive
       ? 'border-emerald-400 shadow-[0_0_42px_rgba(52,211,153,0.22)]'
-      : isTranscribing
+      : isConnecting
         ? 'border-[#7DD3FC] shadow-[0_0_36px_rgba(125,211,252,0.18)]'
         : !isPttMode && isListening && !isMuted
           ? 'border-[#7DD3FC] shadow-[0_0_42px_rgba(125,211,252,0.18)]'
@@ -217,12 +215,12 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
 
   const handleSubmitDraft = (e: React.FormEvent) => {
     e.preventDefault();
-    if (ptt.isMicOpen) ptt.reset();
+    if (ptt.isMicOpen) ptt.handleCancel();
     onSendResponse();
   };
 
   const handleRepeatClick = () => {
-    if (ptt.isMicOpen) ptt.reset();
+    if (ptt.isMicOpen) ptt.handleCancel();
     onRepeatExaminer();
   };
 
@@ -232,7 +230,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   };
 
   const handleSwitchInputMode = (next: LiveInputMode) => {
-    if (ptt.isMicOpen) ptt.reset();
+    if (ptt.isMicOpen) ptt.handleCancel();
     onChangeInputMode?.(next);
   };
 
@@ -297,15 +295,15 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
       </header>
 
       {/* Main Call Stage */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-col">
-        <div className="w-full max-w-2xl mx-auto flex-1 flex flex-col justify-between gap-3 sm:gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-col">
+        <div className="w-full max-w-2xl mx-auto flex-1 min-h-0 flex flex-col justify-between gap-3 sm:gap-4">
           {apiError && (
             <div
               role="alert"
               className="rounded-lg border border-[#F87171]/40 bg-red-950/30 px-4 py-2.5 text-xs sm:text-sm text-red-200 space-y-2"
             >
               <p>{apiError}</p>
-              {onRetryStart && messages.length === 0 && !isThinking && (
+              {onRetryStart && messages.length === 0 && !isThinking && !isConnecting && (
                 <button
                   type="button"
                   data-testid="call-retry-start"
@@ -406,7 +404,9 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 aria-live="polite"
                 className="font-display text-lg sm:text-xl font-semibold text-[#F8FAFC] inline-flex items-center justify-center gap-2"
               >
-                {isTranscribing && <Loader2 className="w-4 h-4 animate-spin text-[#7DD3FC]" aria-hidden="true" />}
+                {(isConnecting || isThinking) && (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#7DD3FC]" aria-hidden="true" />
+                )}
                 <span>{statusLine}</span>
               </p>
               {isPttActive && hasLiveMicMeter && (
@@ -426,20 +426,17 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
               <p className="text-xs text-[#94A3B8]">
                 {isPttMode
                   ? mode === 'exam'
-                    ? 'Hold to talk or tap to lock · Outside noise stays blocked'
-                    : 'Hold or tap to talk · Tap any examiner word below to save'
+                    ? 'Hold to talk & release to send · Outside noise stays blocked'
+                    : 'Hold to talk & release to send · Tap any word below to save'
                   : mode === 'exam'
-                    ? 'Phone-call conditions · Speak naturally when ready'
+                    ? 'Live voice phone conditions · Speak naturally when ready'
                     : 'Tap any examiner word below to look up or save to Vocab'}
               </p>
             </div>
 
-            {/* Subtle turn submission bar when user has spoken/typed draft or toggled keyboard */}
+            {/* Optional or automatic fallback typing bar */}
             {(draftResponse.trim() || keyboardOpen) && (
-              <form
-                onSubmit={handleSubmitDraft}
-                className="mt-5 w-full max-w-lg flex items-center gap-2"
-              >
+              <form onSubmit={handleSubmitDraft} className="mt-5 w-full max-w-lg flex items-center gap-2">
                 <label htmlFor="opi-call-response-input" className="sr-only">
                   Your spoken or typed response
                 </label>
@@ -453,7 +450,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={!draftResponse.trim() || isThinking}
+                  disabled={!draftResponse.trim() || isThinking || isConnecting}
                   aria-label="Send response"
                   className="min-h-[52px] min-w-[48px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
                 >
@@ -464,17 +461,30 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
             )}
 
             {sttError && (
-              <div className="mt-2 max-w-md space-y-2">
-                <p className="text-xs text-amber-300">{sttError}</p>
-                {onOpenPermissions && (
-                  <button
-                    type="button"
-                    onClick={onOpenPermissions}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#7DD3FC] hover:text-white hover:border-[#7DD3FC]/60 transition-colors"
-                  >
-                    Check iPhone &amp; Mic Permissions
-                  </button>
-                )}
+              <div data-testid="opi-live-error" className="mt-3 max-w-md space-y-2">
+                <p className="text-xs text-amber-300 leading-relaxed">{sttError}</p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {!isLiveConnected && !isConnecting && onReconnectLive && (
+                    <button
+                      type="button"
+                      data-testid="opi-reconnect-live"
+                      onClick={onReconnectLive}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-4 rounded-lg bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reconnect voice</span>
+                    </button>
+                  )}
+                  {onOpenPermissions && (
+                    <button
+                      type="button"
+                      onClick={onOpenPermissions}
+                      className="inline-flex items-center justify-center min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#7DD3FC] hover:text-white hover:border-[#7DD3FC]/60 transition-colors"
+                    >
+                      Check Mic Permissions
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -484,10 +494,10 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
             <section
               data-testid="opi-practice-transcript"
               aria-label="Live practice transcript"
-              className="rounded-xl border border-[#23303E] bg-[#111922] flex flex-col flex-1 min-h-[168px] max-h-[340px]"
+              className="rounded-xl border border-[#23303E] bg-[#111922] flex flex-col flex-1 min-h-[150px] overflow-hidden"
             >
               <div className="px-4 py-2.5 border-b border-[#23303E] flex items-center justify-between text-xs text-[#94A3B8]">
-                <span>Live Transcript · Tap any examiner word to save</span>
+                <span>Live Transcript · Tap any {effectiveSpeakerLabel.toLowerCase()} word to save</span>
                 <span className="font-mono tabular-nums text-[#7D8FA3]">{messages.length} turns</span>
               </div>
 
@@ -497,7 +507,9 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                   return (
                     <div key={msg.id} className={`flex flex-col ${isExaminer ? 'items-start' : 'items-end'}`}>
                       <div className="flex items-center gap-2 text-xs text-[#7D8FA3] mb-1 px-1">
-                        <span className="font-medium text-[#CBD5E1]">{isExaminer ? 'Examiner' : 'You'}</span>
+                        <span className="font-medium text-[#CBD5E1]">
+                          {isExaminer ? effectiveSpeakerLabel : 'You'}
+                        </span>
                         {typeof msg.elapsedSeconds === 'number' && (
                           <span className="font-mono tabular-nums">{formatSecondsClock(msg.elapsedSeconds)}</span>
                         )}
@@ -544,10 +556,30 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                   );
                 })}
 
-                {isThinking && (
+                {liveUserTranscript.trim() && (
+                  <div data-testid="opi-live-user-draft" className="flex flex-col items-end">
+                    <span className="text-xs font-medium text-emerald-300 mb-1 px-1">You (speaking…)</span>
+                    <div className="max-w-[92%] sm:max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed bg-[#1D2835]/80 border border-emerald-400/40 text-[#E6EDF3] italic">
+                      {liveUserTranscript}
+                    </div>
+                  </div>
+                )}
+
+                {liveExaminerTranscript.trim() && (
+                  <div data-testid="opi-live-examiner-draft" className="flex flex-col items-start">
+                    <span className="text-xs font-medium text-[#F3C669] mb-1 px-1">
+                      {effectiveSpeakerLabel} (speaking…)
+                    </span>
+                    <div className="max-w-[92%] sm:max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed bg-[#16202B]/80 border border-[#D99B26]/40 text-[#F1F5F9] italic">
+                      {liveExaminerTranscript}
+                    </div>
+                  </div>
+                )}
+
+                {(isThinking || isConnecting) && !liveExaminerTranscript.trim() && (
                   <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D99B26]" />
-                    <span>Examiner speaking next…</span>
+                    <span>{isConnecting ? 'Connecting live voice…' : `${effectiveSpeakerLabel} speaking next…`}</span>
                   </div>
                 )}
               </div>
@@ -556,7 +588,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom Call Control Dock: Push-to-Talk bar OR 3 Round Buttons (Mute, End call, Repeat) */}
+      {/* Bottom Call Control Dock: Live Push-to-Talk bar OR Hands-Free 3 Round Buttons */}
       <footer className="px-safe-4 sm:px-6 pt-3.5 pb-safe-4 border-t border-[#1D2835] bg-[#0D141C]/95 shrink-0">
         {isPttMode ? (
           <div className="max-w-md mx-auto space-y-2.5">
@@ -566,7 +598,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 partnerSpeaking={isExaminerSpeaking}
                 disabled={!pttReady}
                 variant="mobile-dock"
-                actionType="capture"
+                actionType="send"
                 testIdPrefix="opi-ptt"
               />
             </div>
@@ -576,7 +608,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 type="button"
                 data-testid="call-btn-repeat"
                 onClick={handleRepeatClick}
-                disabled={isThinking || messages.length === 0}
+                disabled={isThinking || isConnecting || messages.length === 0}
                 aria-label="Ask examiner to repeat"
                 className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3.5 rounded-xl border border-[#2E4054] bg-[#16202B] text-xs font-medium text-[#F8FAFC] hover:bg-[#1E2C3A] disabled:opacity-40 transition-colors"
               >
@@ -595,7 +627,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 <span>End call</span>
               </button>
 
-              {onChangeInputMode && sttSupported && !sttUnavailable ? (
+              {onChangeInputMode ? (
                 <button
                   type="button"
                   data-testid="opi-ptt-mode-toggle"
@@ -619,9 +651,10 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 type="button"
                 data-testid="call-btn-mute"
                 onClick={onToggleMute}
+                disabled={!isLiveConnected}
                 aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
                 aria-pressed={isMuted}
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border flex items-center justify-center transition-colors ${
+                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border flex items-center justify-center transition-colors disabled:opacity-40 ${
                   isMuted
                     ? 'border-[#D99B26] bg-[#D99B26]/20 text-[#F3C669]'
                     : 'border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A]'
@@ -652,7 +685,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 type="button"
                 data-testid="call-btn-repeat"
                 onClick={handleRepeatClick}
-                disabled={isThinking || messages.length === 0}
+                disabled={isThinking || isConnecting || messages.length === 0}
                 aria-label="Ask examiner to repeat"
                 className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A] disabled:opacity-40 flex items-center justify-center transition-colors"
               >
@@ -663,19 +696,10 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
           </div>
         )}
 
-        {voiceFragile && (
-          <p
-            data-testid="call-voice-tip"
-            className="mt-2 text-center text-[11px] leading-snug text-[#94A3B8] max-w-md mx-auto"
-          >
-            {IOS_VOICE_TIP}
-          </p>
-        )}
-
         {/* Unobtrusive mode & keyboard toggles */}
-        {(canUsePttVoice || (sttSupported && !sttUnavailable)) && (
+        {isLiveConnected && (
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            {!isPttMode && canUsePttVoice && onChangeInputMode && (
+            {!isPttMode && onChangeInputMode && (
               <button
                 type="button"
                 data-testid="opi-ptt-mode-toggle"
@@ -686,16 +710,15 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                 <span>Use Push-to-Talk</span>
               </button>
             )}
-            {!sttUnavailable && (
-              <button
-                type="button"
-                onClick={() => setShowKeyboard((s) => !s)}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg text-xs text-[#94A3B8] hover:text-[#E6EDF3] transition-colors"
-              >
-                <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{showKeyboard ? 'Hide keyboard input' : 'Type answer instead'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              data-testid="opi-keyboard-toggle"
+              onClick={() => setShowKeyboard((s) => !s)}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg text-xs text-[#94A3B8] hover:text-[#E6EDF3] transition-colors"
+            >
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{showKeyboard ? 'Hide keyboard input' : 'Type answer instead'}</span>
+            </button>
           </div>
         )}
       </footer>

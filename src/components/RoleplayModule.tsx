@@ -9,18 +9,13 @@ import type {
   TurnAssessment,
   VocabItem,
 } from '../types';
-import {getBrowserEnv} from '../audio/capabilities';
 import {getDialectInfo} from '../utils/ilrLogic';
-import {normalizeLiveInputMode} from '../utils/liveMicGate';
-import {mergePttDraft, shouldAutoListenInOpi} from '../utils/opiPushToTalk';
-import {describeSilentVoiceCapture, type OpiPttEngine, selectOpiPttEngine} from '../utils/opiVoiceCapture';
+import {normalizeLiveInputMode, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
 import {ROLEPLAY_DURATION_SECONDS} from '../utils/opiRoleplay';
-import {saveLastOpiAudio} from '../utils/opiAudioStore';
 import {fetchRoleplayScenario, requestRoleplayTurn} from '../services/api';
 import {ApiRequestError} from '../services/http';
-import {useSpeechRecognition, useSpeechSynthesis} from '../hooks/useSpeech';
-import {useCallAudio} from '../hooks/useCallAudio';
-import {useOpiVoiceRecorder} from '../hooks/useOpiVoiceRecorder';
+import {useGeminiLive} from '../hooks/useGeminiLive';
+import {useSpeechSynthesis} from '../hooks/useSpeech';
 import {type SaveVocabFn, useWordLookup} from '../hooks/useWordLookup';
 import {createId} from '../utils/ids';
 import {OpiCallScreen} from './opi/OpiCallScreen';
@@ -79,49 +74,73 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
   const [complicationIntroduced, setComplicationIntroduced] = useState(false);
   const [draftResponse, setDraftResponse] = useState('');
-  const [isThinking, setIsThinking] = useState(false);
+  const [isHttpThinking, setIsHttpThinking] = useState(false);
   const [callError, setCallError] = useState<string | null>(null);
-  const [preferDirectRecorder, setPreferDirectRecorder] = useState(false);
-  const [pttNotice, setPttNotice] = useState<string | null>(null);
 
   const wordLookup = useWordLookup({config, vocabItems, onSaveVocab, vocabSource: 'opi', omitDomain: true});
   const tts = useSpeechSynthesis();
-  const stt = useSpeechRecognition();
-  const callAudio = useCallAudio();
-  const voiceRecorder = useOpiVoiceRecorder();
 
   const callActiveRef = useRef(false);
-  const isMutedRef = useRef(false);
   const inputModeRef = useRef<LiveInputMode>(inputMode);
-  const draftResponseRef = useRef('');
-  const pttBaseDraftRef = useRef('');
-  const activePttEngineRef = useRef<OpiPttEngine>('none');
-  const pttSttStartedAtRef = useRef(0);
-  const pttSttGotWordsRef = useRef(false);
-  const pttSilentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scenarioRef = useRef<RoleplayScenarioPublic | null>(scenario);
   const messagesRef = useRef<OpiMessage[]>([]);
   const assessmentsRef = useRef<TurnAssessment[]>([]);
   const elapsedRef = useRef(0);
   const complicationRef = useRef(false);
+  const httpOpeningAttemptedRef = useRef(false);
   const consumedReplayTokenRef = useRef<number | null>(null);
   const loadSeqRef = useRef(0);
 
-  const clearPttSilentTimer = useCallback(() => {
-    if (pttSilentTimerRef.current) {
-      clearTimeout(pttSilentTimerRef.current);
-      pttSilentTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearPttSilentTimer(), [clearPttSilentTimer]);
+  const live = useGeminiLive({
+    onTurnComplete: (role, text) => {
+      if (!callActiveRef.current) return;
+      const clean = text.trim();
+      const activeScenario = scenarioRef.current;
+      if (!clean || !activeScenario) return;
+      const workingLvl = activeScenario.level;
+      const probeLvl = workingLvl === 1 ? 2 : 3;
+      const msg: OpiMessage = {
+        id: createId(role === 'user' ? 'rp-cand' : 'rp-ex'),
+        role: role === 'user' ? 'candidate' : 'examiner',
+        text: clean,
+        timestamp: new Date().toISOString(),
+        elapsedSeconds: elapsedRef.current,
+        workingLevel: workingLvl,
+        probeLevel: probeLvl,
+        phase: 'roleplay',
+      };
+      const next = [...messagesRef.current, msg];
+      messagesRef.current = next;
+      setMessages(next);
+    },
+    onRoleplayState: (state) => {
+      if (!callActiveRef.current) return;
+      complicationRef.current = state.complicationIntroduced;
+      setComplicationIntroduced(state.complicationIntroduced);
+      if (state.assessment) {
+        const nextAssessments = [...assessmentsRef.current, state.assessment];
+        assessmentsRef.current = nextAssessments;
+        setAssessments(nextAssessments);
+      }
+    },
+    onErrorCode: (code, message) => {
+      if (code === 'scenario_expired') {
+        setCallError(`${message} Tap End call to see feedback on what you said so far.`);
+      }
+    },
+  });
 
   useEffect(() => {
     inputModeRef.current = inputMode;
   }, [inputMode]);
 
   useEffect(() => {
-    draftResponseRef.current = draftResponse;
-  }, [draftResponse]);
+    live.setMicSensitivity(normalizeLiveMicSensitivity(config.liveMicSensitivity));
+  }, [config.liveMicSensitivity, live]);
+
+  useEffect(() => {
+    scenarioRef.current = scenario;
+  }, [scenario]);
 
   useEffect(() => {
     callActiveRef.current = callActive;
@@ -133,10 +152,6 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
       onCallActiveChange?.(false);
     };
   }, [onCallActiveChange]);
-
-  useEffect(() => {
-    isMutedRef.current = callAudio.isMuted;
-  }, [callAudio.isMuted]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -213,44 +228,11 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
     return () => window.clearInterval(id);
   }, [sessionStartedAt, callActive]);
 
-  useEffect(() => {
-    if (!callActive) return;
-    const combined = `${stt.finalTranscript} ${stt.interimTranscript}`.trim();
-    if (combined) {
-      pttSttGotWordsRef.current = true;
-      clearPttSilentTimer();
-      setPttNotice(null);
-      setDraftResponse(
-        inputModeRef.current === 'push_to_talk'
-          ? mergePttDraft(pttBaseDraftRef.current, stt.finalTranscript, stt.interimTranscript)
-          : combined
-      );
-    }
-  }, [callActive, clearPttSilentTimer, stt.finalTranscript, stt.interimTranscript]);
-
   const candidateTurns = useMemo(() => messages.filter((m) => m.role === 'candidate').length, [messages]);
 
-  const startListeningIfUnmuted = useCallback(() => {
-    if (
-      !shouldAutoListenInOpi({
-        inputMode: inputModeRef.current,
-        callActive: callActiveRef.current,
-        isMuted: isMutedRef.current,
-        sttSupported: stt.supported,
-      })
-    ) {
-      return;
-    }
-    stt.resetTranscript();
-    stt.startListening({lang: dialectInfo.bcp47, continuous: true});
-  }, [dialectInfo.bcp47, stt]);
-
-  const speakCharacterTurn = useCallback(
+  const speakFallbackCharacterTurn = useCallback(
     (text: string) => {
-      if (!config.autoSpeakExaminer) {
-        startListeningIfUnmuted();
-        return;
-      }
+      if (!config.autoSpeakExaminer) return;
       tts.speak(text, {
         lang: dialectInfo.bcp47,
         rate: config.speechRate,
@@ -260,9 +242,6 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         language: config.language,
         dialect: dialectInfo.id,
         persona: 'roleplay',
-        onEnd: () => {
-          startListeningIfUnmuted();
-        },
       });
     },
     [
@@ -273,60 +252,61 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
       config.voiceURI,
       dialectInfo.bcp47,
       dialectInfo.id,
-      startListeningIfUnmuted,
       tts,
     ]
   );
 
-  const handleChangeLevel = (nextLevel: IlrBaseLevel) => {
-    setLevel(nextLevel);
-    setKnownTwist(null);
-    setScenario(null);
-  };
-
-  const handleRefreshScenario = () => {
-    setKnownTwist(null);
-    void loadScenarioForLevel(level);
-  };
-
-  const handleStartCall = async () => {
-    if (!scenario || isThinking) return;
-
-    tts.stop();
-    stt.stopListening();
-    stt.resetTranscript();
-    voiceRecorder.cancel();
-    clearPttSilentTimer();
-    wordLookup.close();
-    pttBaseDraftRef.current = '';
-    setPttNotice(null);
-    callAudio.setMuted(inputModeRef.current === 'push_to_talk');
-
-    setMessages([]);
-    setAssessments([]);
-    assessmentsRef.current = [];
-    setComplicationIntroduced(false);
-    complicationRef.current = false;
-    setDraftResponse('');
-    setElapsedSeconds(0);
-    setCallError(null);
-    setSessionStartedAt(Date.now());
-    setCallActive(true);
-    setIsThinking(true);
-
-    void callAudio.startCapture({inputMode: inputModeRef.current});
-
-    try {
-      const openTurn = await requestRoleplayTurn({
-        scenarioId: scenario.scenarioId,
-        scenarioToken: scenario.scenarioToken,
+  const startLiveRoleplay = useCallback(
+    (options: {
+      activeScenario: RoleplayScenarioPublic;
+      nextInputMode: LiveInputMode;
+      elapsedSeconds: number;
+      candidateTurnCount: number;
+      complicationIntroduced: boolean;
+      resumeHistory: Array<{role: 'examiner' | 'candidate'; text: string}>;
+    }) => {
+      const {activeScenario} = options;
+      void live.startSession({
+        mode: 'roleplay',
         language: config.language,
         dialect: dialectInfo.id,
-        level: scenario.level,
-        situationEnglish: scenario.situationEnglish,
-        learnerGoal: scenario.learnerGoal,
-        register: scenario.register,
-        characterRole: scenario.characterRole,
+        voiceName: config.liveVoice,
+        micSensitivity: config.liveMicSensitivity,
+        inputMode: options.nextInputMode,
+        roleplay: {
+          scenarioId: activeScenario.scenarioId,
+          scenarioToken: activeScenario.scenarioToken,
+          level: activeScenario.level,
+          situationEnglish: activeScenario.situationEnglish,
+          learnerGoal: activeScenario.learnerGoal,
+          register: activeScenario.register,
+          characterRole: activeScenario.characterRole,
+          elapsedSeconds: options.elapsedSeconds,
+          candidateTurnCount: options.candidateTurnCount,
+          complicationIntroduced: options.complicationIntroduced,
+          ...(knownTwist ? {knownHiddenGoal: knownTwist.hiddenGoal, knownComplication: knownTwist.complication} : {}),
+          resumeHistory: options.resumeHistory,
+        },
+      });
+    },
+    [config.language, config.liveMicSensitivity, config.liveVoice, dialectInfo.id, knownTwist, live]
+  );
+
+  const launchHttpOpeningFallback = useCallback(async () => {
+    const activeScenario = scenarioRef.current;
+    if (!callActiveRef.current || !activeScenario) return;
+    setIsHttpThinking(true);
+    try {
+      const openTurn = await requestRoleplayTurn({
+        scenarioId: activeScenario.scenarioId,
+        scenarioToken: activeScenario.scenarioToken,
+        language: config.language,
+        dialect: dialectInfo.id,
+        level: activeScenario.level,
+        situationEnglish: activeScenario.situationEnglish,
+        learnerGoal: activeScenario.learnerGoal,
+        register: activeScenario.register,
+        characterRole: activeScenario.characterRole,
         candidateTurnCount: 0,
         elapsedSeconds: 0,
         complicationIntroduced: false,
@@ -335,7 +315,8 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         isOpening: true,
       });
 
-      const workingLvl = scenario.level;
+      if (!callActiveRef.current) return;
+      const workingLvl = activeScenario.level;
       const probeLvl = workingLvl === 1 ? 2 : 3;
       const openMsg: OpiMessage = {
         id: createId('rp-ex'),
@@ -348,31 +329,104 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         phase: 'roleplay',
         targetFunctionKey: openTurn.assessment.functionKey,
       };
+      messagesRef.current = [openMsg];
       setMessages([openMsg]);
+      complicationRef.current = openTurn.complicationIntroduced;
       setComplicationIntroduced(openTurn.complicationIntroduced);
-      speakCharacterTurn(openTurn.characterText);
+      speakFallbackCharacterTurn(openTurn.characterText);
     } catch (err) {
-      setCallError(err instanceof Error ? err.message : 'Unable to start role-play call.');
+      if (err instanceof ApiRequestError && err.code === 'scenario_expired') {
+        setCallError(`${err.message} Tap End call to see feedback on what you said so far.`);
+      } else {
+        setCallError(err instanceof Error ? err.message : 'Unable to start role-play call.');
+      }
     } finally {
-      setIsThinking(false);
+      setIsHttpThinking(false);
     }
+  }, [config.language, dialectInfo.id, knownTwist, speakFallbackCharacterTurn]);
+
+  // If live voice fails before opening greeting (e.g. mic blocked), open via HTTP so typing still works.
+  useEffect(() => {
+    if (!callActive) return;
+    if (live.status !== 'error') return;
+    if (live.errorCode === 'scenario_expired') return;
+    if (messagesRef.current.length > 0 || httpOpeningAttemptedRef.current) return;
+    httpOpeningAttemptedRef.current = true;
+    void launchHttpOpeningFallback();
+  }, [callActive, launchHttpOpeningFallback, live.errorCode, live.status]);
+
+  const handleChangeLevel = (nextLevel: IlrBaseLevel) => {
+    setLevel(nextLevel);
+    setKnownTwist(null);
+    setScenario(null);
   };
+
+  const handleRefreshScenario = () => {
+    setKnownTwist(null);
+    void loadScenarioForLevel(level);
+  };
+
+  const handleStartCall = () => {
+    if (!scenario || isHttpThinking) return;
+
+    tts.stop();
+    wordLookup.close();
+    httpOpeningAttemptedRef.current = false;
+
+    messagesRef.current = [];
+    assessmentsRef.current = [];
+    complicationRef.current = false;
+    elapsedRef.current = 0;
+
+    setMessages([]);
+    setAssessments([]);
+    setComplicationIntroduced(false);
+    setDraftResponse('');
+    setElapsedSeconds(0);
+    setCallError(null);
+    setSessionStartedAt(Date.now());
+    callActiveRef.current = true;
+    setCallActive(true);
+
+    startLiveRoleplay({
+      activeScenario: scenario,
+      nextInputMode: inputModeRef.current,
+      elapsedSeconds: 0,
+      candidateTurnCount: 0,
+      complicationIntroduced: false,
+      resumeHistory: [],
+    });
+  };
+
+  const handleReconnectLive = useCallback(() => {
+    const activeScenario = scenarioRef.current;
+    if (!callActiveRef.current || !activeScenario) return;
+    tts.stop();
+    setCallError(null);
+    startLiveRoleplay({
+      activeScenario,
+      nextInputMode: inputModeRef.current,
+      elapsedSeconds: elapsedRef.current,
+      candidateTurnCount: messagesRef.current.filter((m) => m.role === 'candidate').length,
+      complicationIntroduced: complicationRef.current,
+      resumeHistory: messagesRef.current.slice(-14).map((m) => ({role: m.role, text: m.text})),
+    });
+  }, [startLiveRoleplay, tts]);
 
   const handleSendResponse = async (overrideText?: string) => {
     if (!scenario) return;
     const cleanText = (overrideText ?? draftResponse).trim();
-    if (!cleanText || isThinking) return;
+    if (!cleanText || isHttpThinking) return;
 
-    stt.stopListening();
-    stt.resetTranscript();
-    voiceRecorder.cancel();
-    clearPttSilentTimer();
-    tts.stop();
-    pttBaseDraftRef.current = '';
-    setPttNotice(null);
-    if (inputModeRef.current === 'push_to_talk') {
-      callAudio.setMuted(true);
+    if (live.isLive && live.status !== 'connecting') {
+      if (live.sendLiveText(cleanText)) {
+        setDraftResponse('');
+        setCallError(null);
+        return;
+      }
     }
+
+    tts.stop();
     setDraftResponse('');
     setCallError(null);
 
@@ -392,8 +446,9 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
     };
 
     const nextMessages = [...messagesRef.current, candidateMsg];
+    messagesRef.current = nextMessages;
     setMessages(nextMessages);
-    setIsThinking(true);
+    setIsHttpThinking(true);
 
     try {
       const turn = await requestRoleplayTurn({
@@ -424,6 +479,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
       const nextAssessments = [...assessmentsRef.current, assessment];
       assessmentsRef.current = nextAssessments;
       setAssessments(nextAssessments);
+      complicationRef.current = turn.complicationIntroduced;
       setComplicationIntroduced(turn.complicationIntroduced);
 
       const charMsg: OpiMessage = {
@@ -437,14 +493,14 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         phase: 'roleplay',
         targetFunctionKey: turn.assessment.functionKey,
       };
-      setMessages((prev) => [...prev, charMsg]);
-      speakCharacterTurn(turn.characterText);
+      const updated = [...messagesRef.current, charMsg];
+      messagesRef.current = updated;
+      setMessages(updated);
+      speakFallbackCharacterTurn(turn.characterText);
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === 'scenario_expired') {
-        // The scenario can't continue, but nothing the learner said is lost: End call grades what was said.
         setCallError(`${err.message} Tap End call to see feedback on what you said so far.`);
       } else {
-        // Put the answer back in the box and out of the transcript so it can be sent again, not counted twice.
         messagesRef.current = messagesRef.current.filter((m) => m.id !== candidateMsg.id);
         setMessages((prev) => prev.filter((m) => m.id !== candidateMsg.id));
         setDraftResponse(cleanText);
@@ -453,154 +509,43 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         );
       }
     } finally {
-      setIsThinking(false);
+      setIsHttpThinking(false);
     }
   };
-
-  const handleToggleMute = () => {
-    const nextMuted = callAudio.toggleMuted();
-    if (nextMuted) {
-      stt.stopListening();
-    } else if (inputModeRef.current !== 'push_to_talk' && !tts.isSpeaking && !isThinking && stt.supported) {
-      stt.resetTranscript();
-      stt.startListening({lang: dialectInfo.bcp47, continuous: true});
-    }
-  };
-
-  const handlePttStart = useCallback((): boolean => {
-    if (!callActiveRef.current || isThinking || voiceRecorder.isTranscribing) return false;
-    const engine = selectOpiPttEngine({
-      platform: getBrowserEnv().platform,
-      sttSupported: stt.supported,
-      sttFailed: stt.failed,
-      canRecordAudio: voiceRecorder.supported,
-      preferDirectRecorder,
-    });
-    if (engine === 'none') return false;
-
-    clearPttSilentTimer();
-    setPttNotice(null);
-    voiceRecorder.clearError();
-    if (tts.isSpeaking) tts.stop();
-    pttBaseDraftRef.current = draftResponseRef.current.trim();
-    activePttEngineRef.current = engine;
-
-    if (engine === 'recorder') {
-      stt.stopListening();
-      callAudio.setMuted(true);
-      return voiceRecorder.start();
-    }
-
-    pttSttStartedAtRef.current = Date.now();
-    pttSttGotWordsRef.current = false;
-    callAudio.setMuted(false);
-    stt.resetTranscript();
-    const started = stt.startListening({lang: dialectInfo.bcp47, continuous: true});
-    if (!started) {
-      callAudio.setMuted(true);
-      if (voiceRecorder.supported) {
-        activePttEngineRef.current = 'recorder';
-        setPreferDirectRecorder(true);
-        return voiceRecorder.start();
-      }
-      return false;
-    }
-    return true;
-  }, [
-    callAudio,
-    clearPttSilentTimer,
-    dialectInfo.bcp47,
-    isThinking,
-    preferDirectRecorder,
-    stt,
-    tts,
-    voiceRecorder,
-  ]);
-
-  const handlePttEnd = useCallback(
-    (options?: {cancel?: boolean}) => {
-      const engine = activePttEngineRef.current;
-      activePttEngineRef.current = 'none';
-
-      if (engine === 'recorder') {
-        if (options?.cancel) {
-          voiceRecorder.cancel();
-          setDraftResponse(pttBaseDraftRef.current);
-        } else {
-          void voiceRecorder.stop({
-            language: config.language,
-            dialect: dialectInfo.id,
-            onTranscript: (spoken) => {
-              setPttNotice(null);
-              setDraftResponse(mergePttDraft(pttBaseDraftRef.current, spoken, ''));
-            },
-          });
-        }
-        return;
-      }
-
-      callAudio.setMuted(true);
-      if (options?.cancel) {
-        clearPttSilentTimer();
-        stt.abortListening();
-        setDraftResponse(pttBaseDraftRef.current);
-      } else {
-        const durationMs = Math.max(0, Date.now() - pttSttStartedAtRef.current);
-        stt.stopListening();
-        if (durationMs >= 600 && !pttSttGotWordsRef.current && voiceRecorder.supported) {
-          clearPttSilentTimer();
-          pttSilentTimerRef.current = setTimeout(() => {
-            pttSilentTimerRef.current = null;
-            if (!pttSttGotWordsRef.current && callActiveRef.current && inputModeRef.current === 'push_to_talk') {
-              setPreferDirectRecorder(true);
-              setPttNotice(describeSilentVoiceCapture({hadAudioSignal: false, durationMs, switchedToDirectMic: true}));
-            }
-          }, 420);
-        }
-      }
-    },
-    [callAudio, clearPttSilentTimer, config.language, dialectInfo.id, stt, voiceRecorder]
-  );
 
   const handleChangeInputMode = useCallback(
     (next: LiveInputMode) => {
+      if (inputModeRef.current === next) return;
       inputModeRef.current = next;
       onUpdateConfig?.({liveInputMode: next});
-      if (!callActiveRef.current) return;
-      clearPttSilentTimer();
-      setPttNotice(null);
-      if (next === 'push_to_talk') {
-        stt.stopListening();
-        callAudio.setMuted(true);
-        void callAudio.stopCapture();
-      } else {
-        voiceRecorder.cancel();
-        pttBaseDraftRef.current = '';
-        callAudio.setMuted(false);
-        if (!tts.isSpeaking && !isThinking && stt.supported) {
-          stt.resetTranscript();
-          stt.startListening({lang: dialectInfo.bcp47, continuous: true});
-        }
+      const activeScenario = scenarioRef.current;
+      if (!callActiveRef.current || !activeScenario) return;
+      if (live.isLive) {
+        startLiveRoleplay({
+          activeScenario,
+          nextInputMode: next,
+          elapsedSeconds: elapsedRef.current,
+          candidateTurnCount: messagesRef.current.filter((m) => m.role === 'candidate').length,
+          complicationIntroduced: complicationRef.current,
+          resumeHistory: messagesRef.current.slice(-14).map((m) => ({role: m.role, text: m.text})),
+        });
       }
     },
-    [callAudio, clearPttSilentTimer, dialectInfo.bcp47, isThinking, onUpdateConfig, stt, tts.isSpeaking, voiceRecorder]
+    [live.isLive, onUpdateConfig, startLiveRoleplay]
   );
 
   const handleRepeat = async () => {
-    if (!scenario || isThinking) return;
+    if (!scenario || isHttpThinking) return;
+    if (live.isLive && live.status !== 'connecting') {
+      if (live.requestRepeat()) return;
+    }
+
     const lastChar = [...messagesRef.current].reverse().find((m) => m.role === 'examiner');
     if (!lastChar) return;
 
-    stt.stopListening();
-    voiceRecorder.cancel();
-    clearPttSilentTimer();
     tts.stop();
-    if (inputModeRef.current === 'push_to_talk') {
-      callAudio.setMuted(true);
-    }
     setCallError(null);
-    setIsThinking(true);
-
+    setIsHttpThinking(true);
     try {
       const turn = await requestRoleplayTurn({
         scenarioId: scenario.scenarioId,
@@ -633,30 +578,24 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         probeLevel: probeLvl,
         phase: 'roleplay',
       };
-      setMessages((prev) => [...prev, repeatMsg]);
-      speakCharacterTurn(turn.characterText);
+      const updated = [...messagesRef.current, repeatMsg];
+      messagesRef.current = updated;
+      setMessages(updated);
+      speakFallbackCharacterTurn(turn.characterText);
     } catch {
-      speakCharacterTurn(lastChar.text);
+      speakFallbackCharacterTurn(lastChar.text);
     } finally {
-      setIsThinking(false);
+      setIsHttpThinking(false);
     }
   };
 
   const handleEndCall = async () => {
     if (!scenario) return;
+    live.endSession();
     tts.stop();
-    stt.stopListening();
-    voiceRecorder.cancel();
-    clearPttSilentTimer();
-    const audioBlob = await callAudio.stopCapture();
 
     const finalDuration = Math.max(elapsedRef.current, messagesRef.current.length * 15);
     const sessionId = createId('rp');
-    let savedAudio = false;
-    if (audioBlob) {
-      savedAudio = await saveLastOpiAudio(sessionId, audioBlob, finalDuration);
-    }
-
     const workingLvl = scenario.level;
     const probeLvl = workingLvl === 1 ? 2 : 3;
     const finalMessages = [...messagesRef.current];
@@ -676,6 +615,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
 
     const capturedAssessments = [...assessmentsRef.current];
     setSessionStartedAt(null);
+    callActiveRef.current = false;
     setCallActive(false);
     setDraftResponse('');
 
@@ -687,7 +627,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
       mode: 'practice',
       focusLevel: scenario.level,
       durationTargetSeconds: ROLEPLAY_DURATION_SECONDS,
-      hasLocalAudio: savedAudio,
+      hasLocalAudio: false,
       startedAt: new Date().toISOString(),
       durationSeconds: finalDuration,
       messages: finalMessages,
@@ -697,6 +637,13 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
 
     onCompleteSession(session);
   };
+
+  const isLiveConnected = live.status === 'listening' || live.status === 'speaking';
+  const isConnecting = live.status === 'connecting';
+  const isThinking = isHttpThinking || live.isAwaitingReply;
+  const isCharacterSpeaking = live.status === 'speaking' || tts.isSpeaking;
+  const isListening =
+    inputMode === 'push_to_talk' ? live.isPttSpeaking : live.status === 'listening' && !live.isMuted;
 
   if (callActive && scenario) {
     return (
@@ -708,24 +655,24 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         elapsedSeconds={elapsedSeconds}
         phase="roleplay"
         messages={messages}
+        isConnecting={isConnecting}
         isThinking={isThinking}
-        isTranscribing={voiceRecorder.isTranscribing}
-        isExaminerSpeaking={tts.isSpeaking}
-        isListening={stt.isListening || voiceRecorder.isCapturing}
-        isMuted={callAudio.isMuted}
-        micLevel={voiceRecorder.isCapturing ? voiceRecorder.micLevel : callAudio.micLevel}
-        hasLiveMicMeter={voiceRecorder.isCapturing ? voiceRecorder.hasLiveMicMeter : callAudio.hasLiveMicMeter}
-        sttSupported={stt.supported}
-        directPttAvailable={voiceRecorder.supported}
-        sttUnavailable={stt.failed}
-        sttError={voiceRecorder.error ?? pttNotice ?? stt.error ?? callAudio.micError}
+        isExaminerSpeaking={isCharacterSpeaking}
+        isListening={isListening}
+        isMuted={live.isMuted}
+        micLevel={live.micLevel}
+        aiLevel={live.aiLevel}
+        hasLiveMicMeter={isLiveConnected}
+        isLiveConnected={isLiveConnected}
+        liveUserTranscript={live.liveUserTranscript}
+        liveExaminerTranscript={live.livePartnerTranscript}
+        sttError={live.errorCode === 'scenario_expired' ? null : live.error}
+        onReconnectLive={live.errorCode === 'scenario_expired' ? undefined : handleReconnectLive}
         onOpenPermissions={onOpenPermissions}
-        ttsUnsupported={!tts.supported}
-        ttsBlocked={tts.blocked}
+        ttsUnsupported={!isLiveConnected && !tts.supported}
+        ttsBlocked={!isLiveConnected && tts.blocked}
         onPlayBlocked={tts.playBlocked}
-        onRetryStart={() => {
-          void callAudio.stopCapture().then(() => handleStartCall());
-        }}
+        onRetryStart={handleStartCall}
         apiError={callError}
         draftResponse={draftResponse}
         wordLookup={wordLookup}
@@ -739,11 +686,11 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         }}
         onChangeDraft={setDraftResponse}
         onSendResponse={handleSendResponse}
-        onToggleMute={handleToggleMute}
+        onToggleMute={live.toggleMute}
         inputMode={inputMode}
         onChangeInputMode={handleChangeInputMode}
-        onPttStart={handlePttStart}
-        onPttEnd={handlePttEnd}
+        onPttStart={live.beginPushToTalkTurn}
+        onPttEnd={live.endPushToTalkTurn}
         onRepeatExaminer={handleRepeat}
         onEndCall={handleEndCall}
         onSpeakText={(text) =>
@@ -770,13 +717,13 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
       scenario={scenario}
       knownTwist={knownTwist}
       isLoadingScenario={isLoadingScenario}
-      isStartingCall={isThinking}
+      isStartingCall={isConnecting || isHttpThinking}
       error={setupError}
       onChangeLevel={handleChangeLevel}
       onRefreshScenario={handleRefreshScenario}
       onClearReplayTwist={() => setKnownTwist(null)}
       onBack={onBackToTestPrep}
-      onStartCall={() => void handleStartCall()}
+      onStartCall={handleStartCall}
     />
   );
 };
