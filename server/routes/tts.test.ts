@@ -253,6 +253,30 @@ test('text over the limit is refused, not truncated; non-audio output is refused
   assert.equal(wrapped.audio.subarray(0, 4).toString('ascii'), 'RIFF');
   assert.equal(wrapped.audio.readUInt32LE(24), 24000);
   assert.equal(wrapped.audio.length, 44 + 480);
-  assert.equal(toPlayableAudio(pcm, 'audio/wav')?.mimeType, 'audio/wav');
+
+  // Headerless PCM16 mislabeled as audio/wav or empty mimeType gets a valid WAV header
+  const mislabeledWav = toPlayableAudio(pcm, 'audio/wav');
+  assert.ok(mislabeledWav);
+  assert.equal(mislabeledWav.mimeType, 'audio/wav');
+  assert.equal(mislabeledWav.audio.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(mislabeledWav.audio.length, 44 + 480);
+
+  const emptyMime = toPlayableAudio(pcm, '');
+  assert.ok(emptyMime);
+  assert.equal(emptyMime.mimeType, 'audio/wav');
+  assert.equal(emptyMime.audio.subarray(0, 4).toString('ascii'), 'RIFF');
+
+  // Streaming WAV with placeholder 0xFFFFFFFF sizes is repaired for Chrome Android & Safari
+  const streamingWav = Buffer.from(wrapped.audio);
+  streamingWav.writeUInt32LE(0xffffffff, 4);
+  streamingWav.writeUInt32LE(0xffffffff, 40);
+  const repaired = toPlayableAudio(streamingWav, 'audio/wav');
+  assert.ok(repaired);
+  assert.equal(repaired.audio.readUInt32LE(4), streamingWav.length - 8);
+  assert.equal(repaired.audio.readUInt32LE(40), 480);
+
+  // Non-audio payloads mislabeled as audio/wav or empty mimeType are still rejected
+  assert.equal(toPlayableAudio(Buffer.from('<html>oops</html>'), 'audio/wav'), null);
+  assert.equal(toPlayableAudio(Buffer.from('{"error":"bad"}'), ''), null);
   assert.equal(toPlayableAudio(pcm, 'application/json'), null);
 });

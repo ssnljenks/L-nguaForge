@@ -1,6 +1,7 @@
 import React from 'react';
 import {Headphones, Loader2, Play, RotateCcw, Volume2} from 'lucide-react';
 import type {DlptPassage} from '../../types';
+import {resolvePassageDialect} from '../../utils/dlptAudio';
 import type {PassageAudio} from './usePassageAudio';
 
 interface DlptListeningPlayerProps {
@@ -11,6 +12,8 @@ interface DlptListeningPlayerProps {
   tone: boolean;
   /** Use Gemini's natural voice when available (else the device voice). */
   naturalVoice: boolean;
+  /** Learner's chosen dialect from Settings (used when a passage has neutral/generic dialect metadata). */
+  learnerDialect?: string;
   /** True once the session considers this passage's audio finished (including Continue without audio). */
   audioDone?: boolean;
   /** True when the learner has already answered at least one question on this passage. */
@@ -30,6 +33,7 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
   plays,
   tone,
   naturalVoice,
+  learnerDialect,
   audioDone = false,
   hasAnswers = false,
   onDone,
@@ -52,7 +56,7 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
       passageId: passage.id,
       text: passage.text,
       language: passage.language,
-      dialect: passage.dialectId,
+      dialect: resolvePassageDialect(passage.dialectId, learnerDialect),
       times: testLike ? limit - done : 1,
       tone,
       natural: naturalVoice,
@@ -113,15 +117,22 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
       </div>
 
       {mine && state.status === 'blocked' && (
-        <button
-          type="button"
-          data-testid="dlpt-audio-resume"
-          onClick={audio.resume}
-          className="inline-flex items-center gap-2 px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
-        >
-          <Play className="w-4 h-4" aria-hidden="true" />
-          Your browser paused the audio. Tap to continue
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            data-testid="dlpt-audio-resume"
+            onClick={audio.resume}
+            className="inline-flex items-center gap-2 px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
+          >
+            <Play className="w-4 h-4" aria-hidden="true" />
+            Your browser paused the audio. Tap to continue
+          </button>
+          {state.errorDetails && (
+            <p data-testid="dlpt-audio-blocked-details" className="text-[11px] text-[#94A3B8]">
+              Details: {state.errorDetails}
+            </p>
+          )}
+        </div>
       )}
 
       {hasError && (
@@ -130,12 +141,19 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
           data-testid="dlpt-audio-error"
           className="rounded-lg border border-[#F87171]/40 bg-red-950/30 p-3 space-y-2.5"
         >
-          <p className="text-xs sm:text-sm text-red-200">
-            {state.error ?? 'The audio could not play.'}{' '}
-            {canContinueWithoutAudio
-              ? 'You can retry the remaining audio, continue without audio, or skip this passage.'
-              : 'Try playing the audio again, or skip this passage.'}
-          </p>
+          <div className="space-y-1">
+            <p className="text-xs sm:text-sm text-red-200">
+              {state.error ?? 'The audio could not play.'}{' '}
+              {canContinueWithoutAudio
+                ? 'You can retry the remaining audio, continue without audio, or skip this passage.'
+                : 'Try playing the audio again, or skip this passage.'}
+            </p>
+            {state.errorDetails && (
+              <p data-testid="dlpt-audio-error-details" className="text-[11px] text-[#FCA5A5]">
+                Details: {state.errorDetails}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {!exhausted && (
               <button
@@ -175,12 +193,13 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
         </div>
       )}
 
-      {mine && state.voice && (
-        <p className="text-[11px] text-[#7D8FA3]">
-          {state.voice === 'natural'
-            ? 'Natural computer voice reading the article text.'
-            : 'Your device’s voice is reading the article text (the natural voice is unavailable right now).'}
+      {mine && !hasError && state.voice === 'device' && (
+        <p data-testid="dlpt-device-voice-note" className="text-xs text-[#94A3B8]">
+          Using your phone&apos;s voice
         </p>
+      )}
+      {mine && !hasError && state.voice === 'natural' && (
+        <p className="text-[11px] text-[#7D8FA3]">Natural computer voice reading the article text.</p>
       )}
     </div>
   );

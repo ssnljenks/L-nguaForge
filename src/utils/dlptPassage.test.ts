@@ -64,6 +64,8 @@ test('paragraph breaks are kept; too-short or single-paragraph texts are refused
 test('the passage is read aloud in the dialect’s language tag', () => {
   assert.equal(speechLangFor('pt', 'eu_portuguese'), 'pt-PT');
   assert.equal(speechLangFor('pt', 'br_standard'), 'pt-BR');
+  assert.equal(speechLangFor('es', 'mexican'), 'es-MX');
+  assert.equal(speechLangFor('es', 'neutral_latam'), 'es-MX');
   assert.equal(speechLangFor('es', 'rioplatense'), 'es-AR');
   assert.equal(speechLangFor('es', 'unknown'), 'es-ES');
 });

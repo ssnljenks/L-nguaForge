@@ -5,10 +5,13 @@ import {
   buildClientTtsCacheKey,
   clampNaturalPlaybackRate,
   clearClientTtsCacheForTests,
+  describeNaturalFetchError,
+  describeNaturalPlaybackError,
   fetchNaturalSpeechAudio,
   isNaturalSpeechAvailable,
   NATURAL_SPEECH_BACKOFF_MS,
   NATURAL_SPEECH_UNAVAILABLE_BACKOFF_MS,
+  NaturalSpeechHttpError,
   normalizeClientTtsText,
   playNaturalAudioBlob,
   resetNaturalSpeechAvailabilityForTests,
@@ -173,4 +176,23 @@ test('a natural clip that never starts, or never advances, counts as blocked ins
   } finally {
     g.Audio = realAudio;
   }
+});
+
+test('describeNaturalFetchError and describeNaturalPlaybackError map stage failures to safe user-facing details', () => {
+  assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(503, 'tts_unavailable')), 'natural voice unavailable');
+  assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(504, undefined)), 'natural voice timed out');
+  assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(429, undefined)), 'natural voice rate limited');
+  assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(502, undefined)), 'audio format not supported');
+  assert.equal(describeNaturalFetchError(new DOMException('aborted', 'AbortError')), 'natural voice timed out');
+
+  assert.equal(describeNaturalPlaybackError(null, 4), 'audio format not supported');
+  assert.equal(describeNaturalPlaybackError(null, 3), 'audio decoding failed');
+  assert.equal(
+    describeNaturalPlaybackError(new DOMException('gesture needed', 'NotAllowedError')),
+    'playback blocked by the browser'
+  );
+  assert.equal(
+    describeNaturalPlaybackError(new DOMException('bad audio', 'EncodingError')),
+    'audio decoding failed'
+  );
 });

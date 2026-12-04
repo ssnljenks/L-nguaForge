@@ -14,7 +14,7 @@ export interface NaturalSpeechRequest {
 }
 
 export const CLIENT_TTS_CACHE_MAX_ENTRIES = 40;
-const TTS_FETCH_TIMEOUT_MS = 18_000;
+const TTS_FETCH_TIMEOUT_MS = 22_000;
 
 export function normalizeClientTtsText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
@@ -79,7 +79,10 @@ export class BlobUrlLruCache {
   }
 }
 
+const blobArrayBuffers = new Map<string, ArrayBuffer>();
+
 const blobUrlCache = new BlobUrlLruCache(CLIENT_TTS_CACHE_MAX_ENTRIES, (url) => {
+  blobArrayBuffers.delete(url);
   try {
     URL.revokeObjectURL(url);
   } catch {
@@ -109,14 +112,51 @@ export function resetNaturalSpeechAvailabilityForTests(): void {
   naturalSpeechPausedUntil = 0;
 }
 
-class NaturalSpeechHttpError extends Error {
+export class NaturalSpeechHttpError extends Error {
   readonly status: number;
   readonly code: string | undefined;
   constructor(status: number, code: string | undefined) {
     super(`TTS request failed with status ${status}`);
+    this.name = 'NaturalSpeechHttpError';
     this.status = status;
     this.code = code;
   }
+}
+
+/**
+ * Turns a natural-voice fetch failure into a short, safe stage description for the Details line.
+ * Never includes API keys, URLs, or passage content.
+ */
+export function describeNaturalFetchError(err: unknown): string {
+  if (err instanceof NaturalSpeechHttpError) {
+    if (err.code === 'tts_unavailable' || err.status === 503) return 'natural voice unavailable';
+    if (err.status === 504) return 'natural voice timed out';
+    if (err.status === 429) return 'natural voice rate limited';
+    if (err.status === 413) return 'passage too long for natural voice';
+    if (err.status === 502) return 'audio format not supported';
+    return `natural voice error (${err.status})`;
+  }
+  const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
+  if (name === 'AbortError' || name === 'TimeoutError') return 'natural voice timed out';
+  const message = err instanceof Error ? err.message.toLowerCase() : '';
+  if (message.includes('empty audio')) return 'natural voice returned empty audio';
+  return 'natural voice unavailable';
+}
+
+/**
+ * Turns an HTMLAudioElement / Web Audio playback error into a short, safe stage description.
+ */
+export function describeNaturalPlaybackError(err: unknown, mediaErrorCode?: number): string {
+  if (mediaErrorCode === 4) return 'audio format not supported';
+  if (mediaErrorCode === 3) return 'audio decoding failed';
+  if (mediaErrorCode === 2) return 'network error loading audio';
+  if (mediaErrorCode === 1) return 'audio playback interrupted';
+  const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
+  if (name === 'NotAllowedError') return 'playback blocked by the browser';
+  if (name === 'NotSupportedError') return 'audio format not supported';
+  if (name === 'EncodingError' || name === 'DecodeError') return 'audio decoding failed';
+  if (name === 'AbortError') return 'audio playback interrupted';
+  return 'audio playback failed';
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -195,6 +235,13 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
         }
         const wavBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], {type: 'audio/wav'});
         const blobUrl = URL.createObjectURL(wavBlob);
+        if (typeof wavBlob.arrayBuffer === 'function') {
+          try {
+            blobArrayBuffers.set(blobUrl, await wavBlob.arrayBuffer());
+          } catch {
+            // Optional Web Audio decode backup; HTMLAudioElement still works with blobUrl.
+          }
+        }
         blobUrlCache.set(cacheKey, blobUrl);
         return blobUrl;
       } catch (err) {
@@ -222,8 +269,52 @@ export async function fetchNaturalSpeechAudio(req: NaturalSpeechRequest): Promis
 // ---------------------------------------------------------------------------
 
 let sharedAudioEl: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
 let silentWavUrl: string | null = null;
 let naturalUnlockInstalled = false;
+
+function getAudioContextCtor(): (new () => AudioContext) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    AudioContext?: new () => AudioContext;
+    webkitAudioContext?: new () => AudioContext;
+  };
+  return w.AudioContext ?? w.webkitAudioContext ?? null;
+}
+
+/**
+ * Synchronously creates or resumes a shared AudioContext inside a user tap.
+ * Once resumed during a gesture, Chrome for Android and iOS Safari keep Web Audio unlocked even
+ * after a slow LTE/VPN network fetch finishes.
+ */
+export function unlockPlaybackAudioContext(): AudioContext | null {
+  ensurePlaybackAudioSession();
+  const Ctx = getAudioContextCtor();
+  if (!Ctx) return null;
+  try {
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume().catch(() => undefined);
+    }
+    // Schedule a 1-sample silent buffer synchronously inside the tap to satisfy Safari/Android unlock rules.
+    const silent = sharedAudioCtx.createBuffer(1, 1, 22_050);
+    const src = sharedAudioCtx.createBufferSource();
+    src.buffer = silent;
+    src.connect(sharedAudioCtx.destination);
+    src.start(0);
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+export function getUnlockedAudioContext(): AudioContext | null {
+  if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') return sharedAudioCtx;
+  return unlockPlaybackAudioContext();
+}
 
 function buildSilentWavBlob(): Blob {
   const sampleRate = 8000;
@@ -276,11 +367,12 @@ function ensurePlaybackAudioSession(): void {
 }
 
 /**
- * Synchronously primes the shared HTMLAudioElement inside a user tap so mobile Safari/iPadOS
- * allows subsequent async AI voice playback without autoplay errors.
+ * Synchronously primes both the shared AudioContext and HTMLAudioElement inside a user tap so
+ * Chrome for Android and mobile Safari allow subsequent async AI voice playback without autoplay errors.
  */
 export function primeNaturalAudioElement(): void {
   ensurePlaybackAudioSession();
+  unlockPlaybackAudioContext();
   const audio = getSharedAudioElement();
   if (!audio) return;
   try {
@@ -290,8 +382,16 @@ export function primeNaturalAudioElement(): void {
     // Only prime when not already playing real speech
     if (!audio.paused && audio.src && audio.src !== silentWavUrl) return;
     audio.src = silentWavUrl;
-    audio.muted = true;
-    audio.volume = 0;
+    // On real HTMLAudioElement, playing a zero-filled silent WAV UNMUTED unlocks unmuted autoplay on Chrome Android
+    // (muted play() takes Chrome's muted fast-path and does not unlock later unmuted playback after an async delay).
+    const isNativeAudioEl = typeof HTMLAudioElement !== 'undefined' && audio instanceof HTMLAudioElement;
+    if (isNativeAudioEl) {
+      audio.muted = false;
+      audio.volume = 1;
+    } else {
+      audio.muted = true;
+      audio.volume = 0;
+    }
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.then === 'function') {
       void playPromise
@@ -325,7 +425,26 @@ export function installNaturalAudioUnlock(): void {
   for (const name of events) document.addEventListener(name, unlock, {capture: true});
 }
 
+function stopActiveBufferSource(): void {
+  if (!activeBufferSource) return;
+  const src = activeBufferSource;
+  activeBufferSource = null;
+  src.onended = null;
+  try {
+    src.stop();
+  } catch {
+    // Already stopped
+  }
+  try {
+    src.disconnect();
+  } catch {
+    // Already disconnected
+  }
+}
+
 export function stopNaturalAudio(): void {
+  playToken += 1;
+  stopActiveBufferSource();
   const audio = sharedAudioEl;
   if (!audio) return;
   audio.onended = null;
@@ -402,8 +521,53 @@ export function playNaturalAudioBlob(
   audio.volume = 1;
   audio.playbackRate = clampNaturalPlaybackRate(rate);
 
+  const tryWebAudioRescue = (fallbackErr: unknown, mediaErrorCode?: number): boolean => {
+    const raw = blobArrayBuffers.get(blobUrl);
+    if (!raw || !sharedAudioCtx || sharedAudioCtx.state === 'closed') return false;
+    const ctx = sharedAudioCtx;
+    if (watchdog) clearTimeout(watchdog);
+    audio.onended = null;
+    audio.onerror = null;
+    audio.onplay = null;
+    void (async () => {
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        if (settled || token !== playToken) return;
+        const decoded = await ctx.decodeAudioData(raw.slice(0));
+        if (settled || token !== playToken) return;
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        src.playbackRate.value = clampNaturalPlaybackRate(rate);
+        src.connect(ctx.destination);
+        activeBufferSource = src;
+        src.onended = () => {
+          if (activeBufferSource === src) activeBufferSource = null;
+          settle(callbacks.onEnd);
+        };
+        callbacks.onStart?.();
+        src.start(0);
+      } catch (decodeErr) {
+        if (settled || token !== playToken) return;
+        const reason = describeNaturalPlaybackError(decodeErr ?? fallbackErr, mediaErrorCode);
+        settle(() => callbacks.onError?.(Object.assign(new Error(reason), {cause: decodeErr ?? fallbackErr})));
+      }
+    })();
+    return true;
+  };
+
   audio.onended = () => settle(callbacks.onEnd);
-  audio.onerror = () => settle(() => callbacks.onError?.(new Error('Natural audio playback failed.')));
+  audio.onerror = () => {
+    const mediaCode = audio.error?.code;
+    const mediaMsg = audio.error?.message;
+    const detail = describeNaturalPlaybackError(null, mediaCode);
+    const err = Object.assign(new Error(mediaMsg ? `${detail} (${mediaMsg})` : detail), {mediaErrorCode: mediaCode});
+    if ((mediaCode === 3 || mediaCode === 4) && tryWebAudioRescue(err, mediaCode)) {
+      return;
+    }
+    settle(() => callbacks.onError?.(err));
+  };
 
   const onPlaying = () => {
     if (settled) return;
@@ -418,6 +582,12 @@ export function playNaturalAudioBlob(
   const refused = (err: unknown) => {
     const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
     if (name === 'NotAllowedError') {
+      // On real mobile HTMLAudioElement where an async fetch outlived user gesture activation,
+      // try the already-unlocked AudioContext if it is running before surfacing a blocked tap prompt.
+      const isNativeAudioEl = typeof HTMLAudioElement !== 'undefined' && audio instanceof HTMLAudioElement;
+      if (isNativeAudioEl && sharedAudioCtx?.state === 'running' && tryWebAudioRescue(err)) {
+        return;
+      }
       settle(callbacks.onBlocked);
     } else {
       settle(() => callbacks.onError?.(err));
@@ -439,5 +609,6 @@ export function playNaturalAudioBlob(
 
 export function clearClientTtsCacheForTests(): void {
   blobUrlCache.clear();
+  blobArrayBuffers.clear();
   inFlightRequests.clear();
 }

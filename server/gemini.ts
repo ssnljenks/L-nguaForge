@@ -359,19 +359,21 @@ export function createGeminiSpeechSynthesizer(getClient: () => GoogleGenAI = get
       throw err;
     }
 
-    const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    const parts = response.candidates?.[0]?.content?.parts ?? [];
+    const inline = parts.find((p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0)?.inlineData;
     const base64Audio = inline?.data;
     if (!base64Audio) {
       throw new UserFacingError(502, 'Voice synthesis returned empty audio. Please try again.');
     }
     const audio = Buffer.from(base64Audio, 'base64');
-    const mimeType = typeof inline?.mimeType === 'string' && inline.mimeType.trim() ? inline.mimeType : 'audio/wav';
+    const mimeType = typeof inline?.mimeType === 'string' ? inline.mimeType.trim() : '';
     log.info('gemini_tts_call', {
       model: request.model,
       voiceName: request.voiceName,
       attempts,
       ms: Date.now() - startedAt,
       bytes: audio.length,
+      mimeType: mimeType || '(empty)',
       ...usageFields(response),
     });
     return {audio, mimeType};

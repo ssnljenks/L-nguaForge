@@ -533,6 +533,7 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
                 audioPlays={rules.audioPlays}
                 tone={rules.toneBeforeSecondPlay}
                 naturalVoice={naturalVoice}
+                learnerDialect={config.dialect}
                 audioDone={Boolean(session.audioDone[payload.passage.id])}
                 hasAnswers={hasAnswers}
                 onAudioDone={() => dispatch({type: 'audioDone', id: payload.passage.id})}

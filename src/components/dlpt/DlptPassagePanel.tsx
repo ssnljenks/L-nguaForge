@@ -124,6 +124,7 @@ interface DlptPassagePanelProps {
   audioPlays: number | null;
   tone: boolean;
   naturalVoice: boolean;
+  learnerDialect?: string;
   audioDone?: boolean;
   hasAnswers?: boolean;
   onAudioDone: () => void;
@@ -143,6 +144,7 @@ export const DlptPassagePanel: React.FC<DlptPassagePanelProps> = ({
   audioPlays,
   tone,
   naturalVoice,
+  learnerDialect,
   audioDone = false,
   hasAnswers = false,
   onAudioDone,
@@ -170,6 +172,7 @@ export const DlptPassagePanel: React.FC<DlptPassagePanelProps> = ({
           plays={audioPlays}
           tone={tone}
           naturalVoice={naturalVoice}
+          learnerDialect={learnerDialect}
           audioDone={audioDone}
           hasAnswers={hasAnswers}
           onDone={onAudioDone}

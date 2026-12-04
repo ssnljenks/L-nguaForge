@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {TargetLanguage} from '../../types';
 import {
+  describeNaturalFetchError,
+  describeNaturalPlaybackError,
   fetchNaturalSpeechAudio,
   installNaturalAudioUnlock,
   isNaturalSpeechAvailable,
@@ -8,11 +10,18 @@ import {
   primeNaturalAudioElement,
   stopNaturalAudio,
 } from '../../services/ttsService';
-import {speechLangFor} from '../../utils/dlptPassage';
+import {
+  type ChunkPlaybackResult,
+  type PassageAudioStatus,
+  type PassageAudioVoice,
+  runPassageAudioPlayback,
+  type SpeechSynthLike,
+  speakWithDeviceVoice,
+  type UtteranceLike,
+} from '../../utils/dlptAudio';
 import {playTone} from '../shared/audioTone';
-import {splitIntoSpeechChunks} from '../../utils/dlptSession';
 
-export type PassageAudioStatus = 'idle' | 'loading' | 'playing' | 'tone' | 'blocked' | 'error';
+export type {PassageAudioStatus};
 
 export interface PassageAudioState {
   /** Passage whose audio this state describes. */
@@ -22,9 +31,11 @@ export interface PassageAudioState {
   playNumber: number;
   /** Completed plays per passage. */
   playsDone: Record<string, number>;
-  /** Which voice was heard last: Gemini natural voice or the device's built-in voice. */
-  voice: 'natural' | 'device' | null;
+  /** Which voice is playing or was heard last: Gemini natural voice or the device's built-in voice. */
+  voice: PassageAudioVoice;
   error: string | null;
+  /** Specific stage reason shown under an audio error (never contains keys or passage text). */
+  errorDetails: string | null;
 }
 
 interface PlayRequest {
@@ -40,10 +51,23 @@ interface PlayRequest {
   onFinished?: () => void;
 }
 
+/** Triggers mobile voice loading and clears a paused queue synchronously inside a user tap. */
+function primeDeviceSpeechSynthesis(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.getVoices();
+    if (synth.paused) synth.resume();
+  } catch {
+    // Ignore speechSynthesis priming failures
+  }
+}
+
 /**
  * Plays a passage's text aloud: Gemini's natural voice through /api/tts/speak (server circuit breaker and client
- * back-off apply), falling back to the device voice per chunk. One press plays the passage `times` times in a row.
- * A play counts only when it reaches the end; if the browser blocks audio, the learner taps to continue.
+ * back-off apply), falling back immediately to the device voice when natural voice is unavailable or fails.
+ * One press plays the passage `times` times in a row. A play counts only when it reaches the end; if the browser
+ * blocks audio, the learner taps to continue.
  */
 export function usePassageAudio() {
   const [state, setState] = useState<PassageAudioState>({
@@ -53,6 +77,7 @@ export function usePassageAudio() {
     playsDone: {},
     voice: null,
     error: null,
+    errorDetails: null,
   });
   const runRef = useRef(0);
   const resumeRef = useRef<(() => void) | null>(null);
@@ -63,11 +88,13 @@ export function usePassageAudio() {
     resumeRef.current = null;
     stopNaturalAudio();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-    setState((prev) => ({...prev, status: 'idle', error: null}));
+    setState((prev) => ({...prev, status: 'idle', error: null, errorDetails: null}));
   }, []);
 
   const clearError = useCallback(() => {
-    setState((prev) => (prev.status === 'error' ? {...prev, status: 'idle', error: null} : prev));
+    setState((prev) =>
+      prev.status === 'error' ? {...prev, status: 'idle', error: null, errorDetails: null} : prev
+    );
   }, []);
 
   useEffect(() => {
@@ -82,153 +109,118 @@ export function usePassageAudio() {
   const play = useCallback((req: PlayRequest) => {
     const run = ++runRef.current;
     const alive = () => runRef.current === run;
-    primeNaturalAudioElement(); // inside the tap, so phones allow the clip that follows
-    // Each chunk stays under the server's 1,200-character natural-voice limit.
-    const chunks = splitIntoSpeechChunks(req.text, 1100);
-    const lang = speechLangFor(req.language, req.dialect);
-    const hasDeviceVoice = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    // Synchronously unlock both AudioContext + HTMLAudioElement and trigger voice loading inside the tap.
+    primeNaturalAudioElement();
+    primeDeviceSpeechSynthesis();
+
+    const hasDeviceVoice =
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined';
     const baseDone = playsDoneRef.current[req.passageId] ?? 0;
+
     setState((prev) => ({
       ...prev,
       passageId: req.passageId,
       status: 'loading',
       playNumber: baseDone + 1,
+      voice: null,
       error: null,
+      errorDetails: null,
     }));
 
-    const fail = (message: string) => {
-      if (!alive()) return;
-      setState((prev) => ({...prev, status: 'error', error: message}));
+    const logError = (stage: string, info: Record<string, unknown>) => {
+      console.error(`[DLPT audio] ${stage}`, info);
     };
 
-    /** Speaks one chunk with the device voice. Resolves true when it ends, false when blocked. */
-    const speakDevice = (text: string): Promise<'ended' | 'blocked' | 'error'> =>
-      new Promise((resolve) => {
-        if (!hasDeviceVoice) {
-          resolve('error');
-          return;
-        }
-        const synth = window.speechSynthesis;
-        synth.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = lang;
-        const voice =
-          synth.getVoices().find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
-          synth.getVoices().find((v) => v.lang.toLowerCase().startsWith(req.language));
-        if (voice) utterance.voice = voice;
-        let started = false;
-        let settled = false;
-        const settle = (r: 'ended' | 'blocked' | 'error') => {
-          if (settled) return;
-          settled = true;
-          resolve(r);
-        };
-        utterance.onstart = () => {
-          started = true;
-        };
-        utterance.onend = () => settle('ended');
-        // Refused, or cut off by the phone (lock screen, a call): resumable with a tap. Anything else is fatal.
-        utterance.onerror = (e) => {
-          const code = (e as SpeechSynthesisErrorEvent).error;
-          settle(code === 'not-allowed' || code === 'interrupted' || code === 'canceled' ? 'blocked' : 'error');
-        };
-        // A voice that never starts is treated as blocked (tap to continue).
-        setTimeout(() => {
-          if (!started && !synth.speaking) settle('blocked');
-        }, 4000);
-        // Some browsers never fire `end`: stop waiting after a generous estimate.
-        setTimeout(() => settle('ended'), Math.max(10_000, text.length * 120));
-        synth.speak(utterance);
-      });
-
-    const playNatural = (url: string): Promise<'ended' | 'blocked' | 'error'> =>
+    const playNatural = (url: string): Promise<ChunkPlaybackResult> =>
       new Promise((resolve) => {
         playNaturalAudioBlob(url, 1, {
-          onEnd: () => resolve('ended'),
-          onBlocked: () => resolve('blocked'),
-          onError: () => resolve('error'),
+          onEnd: () => resolve({outcome: 'ended'}),
+          onBlocked: () => resolve({outcome: 'blocked', detail: 'playback blocked by the browser'}),
+          onError: (err) => {
+            const mediaCode =
+              err && typeof err === 'object' && 'mediaErrorCode' in err
+                ? Number((err as {mediaErrorCode?: unknown}).mediaErrorCode)
+                : undefined;
+            resolve({
+              outcome: 'error',
+              detail: describeNaturalPlaybackError(err, Number.isFinite(mediaCode) ? mediaCode : undefined),
+            });
+          },
         });
       });
 
-    void (async () => {
-      // Fetch every chunk first so the passage plays without gaps; any failure falls back to the device voice.
-      let urls: (string | null)[] = chunks.map(() => null);
-      if (req.natural && isNaturalSpeechAvailable() && navigator.onLine !== false) {
-        urls = await Promise.all(
-          chunks.map((text) =>
-            fetchNaturalSpeechAudio({
-              text,
-              lang,
-              language: req.language,
-              dialect: req.dialect,
-              persona: 'briefing',
-            }).catch(() => null)
-          )
-        );
+    const speakDevice = (text: string, lang: string): Promise<ChunkPlaybackResult> => {
+      if (!hasDeviceVoice) {
+        return Promise.resolve({outcome: 'error', detail: 'device voice is not supported in this browser'});
       }
-      if (!alive()) return;
-      if (urls.some((u) => u === null) && !hasDeviceVoice) {
-        fail('Audio is not available on this device right now.');
-        return;
-      }
+      const synth = window.speechSynthesis as unknown as SpeechSynthLike;
+      return speakWithDeviceVoice(
+        synth,
+        (chunkText) => new SpeechSynthesisUtterance(chunkText) as unknown as UtteranceLike,
+        text,
+        lang,
+        req.language,
+        alive,
+        {onLogError: logError}
+      );
+    };
 
-      for (let n = 1; n <= req.times; n++) {
-        const currentPlayNumber = baseDone + n;
-        if (n > 1 && req.tone) {
-          setState((prev) => ({...prev, status: 'tone', playNumber: currentPlayNumber}));
-          await playTone();
+    void runPassageAudioPlayback(
+      {
+        passageId: req.passageId,
+        text: req.text,
+        language: req.language,
+        dialect: req.dialect,
+        times: req.times,
+        tone: req.tone,
+        natural: req.natural,
+        baseDone,
+        onFinished: req.onFinished,
+      },
+      {
+        alive,
+        isNaturalAvailable: () => isNaturalSpeechAvailable(),
+        isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+        hasDeviceVoice,
+        fetchNatural: (text, lang) =>
+          fetchNaturalSpeechAudio({
+            text,
+            lang,
+            language: req.language,
+            dialect: req.dialect,
+            persona: 'briefing',
+          }),
+        describeFetchError: describeNaturalFetchError,
+        playNatural,
+        speakDevice,
+        playTone,
+        waitForResume: () =>
+          new Promise<void>((resolve) => {
+            resumeRef.current = resolve;
+          }),
+        onState: (patch) => {
           if (!alive()) return;
-        }
-        setState((prev) => ({...prev, status: 'playing', playNumber: currentPlayNumber}));
-        for (let i = 0; i < chunks.length; i++) {
-          let result: 'ended' | 'blocked' | 'error';
-          let voice: 'natural' | 'device';
-          const url = urls[i];
-          if (url) {
-            voice = 'natural';
-            result = await playNatural(url);
-            if (result === 'error') {
-              voice = 'device';
-              result = await speakDevice(chunks[i]);
-            }
-          } else {
-            voice = 'device';
-            result = await speakDevice(chunks[i]);
-          }
+          setState((prev) => ({...prev, ...patch}));
+        },
+        onPlayCompleted: (completed) => {
           if (!alive()) return;
-          if (result === 'blocked') {
-            // Wait for a tap, then replay this chunk; the play is still in progress.
-            await new Promise<void>((resolve) => {
-              resumeRef.current = resolve;
-              setState((prev) => ({...prev, status: 'blocked'}));
-            });
-            if (!alive()) return;
-            setState((prev) => ({...prev, status: 'playing'}));
-            i -= 1;
-            continue;
-          }
-          if (result === 'error') {
-            fail('The audio could not play on this device.');
-            return;
-          }
-          setState((prev) => ({...prev, voice}));
-        }
-        const completed = baseDone + n;
-        playsDoneRef.current = {...playsDoneRef.current, [req.passageId]: completed};
-        setState((prev) => ({
-          ...prev,
-          playsDone: {...prev.playsDone, [req.passageId]: completed},
-        }));
+          playsDoneRef.current = {...playsDoneRef.current, [req.passageId]: completed};
+          setState((prev) => ({
+            ...prev,
+            playsDone: {...prev.playsDone, [req.passageId]: completed},
+          }));
+        },
+        onLogError: logError,
       }
-      if (!alive()) return;
-      setState((prev) => ({...prev, status: 'idle'}));
-      req.onFinished?.();
-    })();
+    );
   }, []);
 
   /** Continues after the browser blocked audio (call from a tap). */
   const resume = useCallback(() => {
     primeNaturalAudioElement();
+    primeDeviceSpeechSynthesis();
     const r = resumeRef.current;
     resumeRef.current = null;
     r?.();

@@ -93,32 +93,111 @@ export class TtsAudioCache {
   }
 }
 
+function wrapPcm16AsWav(pcm: Buffer, sampleRate = 24_000, channels = 1): Buffer {
+  const safeRate = Number.isFinite(sampleRate) && sampleRate >= 8_000 && sampleRate <= 48_000 ? sampleRate : 24_000;
+  const safeChannels = channels === 2 ? 2 : 1;
+  const blockAlign = safeChannels * 2;
+  const byteRate = safeRate * blockAlign;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(safeChannels, 22);
+  header.writeUInt32LE(safeRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function hasRiffWaveHeader(buf: Buffer): boolean {
+  return (
+    buf.length >= 44 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WAVE'
+  );
+}
+
+/** Reject obvious HTML/JSON error bodies that might be mislabeled as audio. */
+function looksLikeTextBody(buf: Buffer): boolean {
+  const sample = buf.subarray(0, Math.min(buf.length, 32)).toString('utf8').trimStart();
+  return sample.startsWith('<') || sample.startsWith('{') || sample.startsWith('[');
+}
+
 /**
- * Gemini 3.8 TTS returns WAV by default; older TTS models return headerless 16-bit PCM ("audio/L16;rate=24000").
- * Browsers can't play raw PCM, so wrap it in a WAV header. Anything that isn't audio is refused.
+ * Patches streaming placeholder chunk sizes (0 or 0xFFFFFFFF) in RIFF/WAVE headers so Chrome for Android
+ * and Safari decode the file reliably instead of throwing MEDIA_ERR_DECODE or stalling at duration 0.
+ */
+function repairWavHeader(wav: Buffer): Buffer {
+  if (!hasRiffWaveHeader(wav)) return wav;
+  const expectedRiffSize = wav.length - 8;
+  const currentRiffSize = wav.readUInt32LE(4);
+  let needsCopy = currentRiffSize === 0 || currentRiffSize === 0xffffffff || currentRiffSize > expectedRiffSize;
+
+  let dataSizeOffset = -1;
+  let expectedDataSize = 0;
+  let offset = 12;
+  while (offset + 8 <= wav.length) {
+    const id = wav.subarray(offset, offset + 4).toString('ascii');
+    const chunkSize = wav.readUInt32LE(offset + 4);
+    if (id === 'data') {
+      const remaining = wav.length - (offset + 8);
+      if (chunkSize === 0 || chunkSize === 0xffffffff || chunkSize > remaining) {
+        dataSizeOffset = offset + 4;
+        expectedDataSize = remaining;
+        needsCopy = true;
+      }
+      break;
+    }
+    if (chunkSize === 0xffffffff || offset + 8 + chunkSize > wav.length) break;
+    // RIFF chunks are padded to even byte boundaries.
+    offset += 8 + chunkSize + (chunkSize % 2);
+  }
+
+  if (!needsCopy) return wav;
+  const fixed = Buffer.from(wav);
+  fixed.writeUInt32LE(expectedRiffSize, 4);
+  if (dataSizeOffset >= 0) {
+    fixed.writeUInt32LE(expectedDataSize, dataSizeOffset);
+  }
+  return fixed;
+}
+
+/**
+ * Gemini 3.8 TTS returns WAV by default; older or streaming TTS outputs can return headerless 16-bit PCM
+ * ("audio/L16;rate=24000") or WAV headers with placeholder sizes (0xFFFFFFFF / 0). Browsers on Android and iOS
+ * reject raw PCM or broken WAV headers, so normalize to a clean RIFF/WAVE container and refuse non-audio bodies.
  */
 export function toPlayableAudio(audio: Buffer, mimeType: string): {audio: Buffer; mimeType: string} | null {
+  if (audio.length === 0) return null;
   const mime = mimeType.trim().toLowerCase();
   if (/^audio\/(l16|pcm)\b/.test(mime)) {
     const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24_000);
-    const sampleRate = Number.isFinite(rate) && rate >= 8_000 && rate <= 48_000 ? rate : 24_000;
-    const header = Buffer.alloc(44);
-    header.write('RIFF', 0, 'ascii');
-    header.writeUInt32LE(36 + audio.length, 4);
-    header.write('WAVE', 8, 'ascii');
-    header.write('fmt ', 12, 'ascii');
-    header.writeUInt32LE(16, 16);
-    header.writeUInt16LE(1, 20);
-    header.writeUInt16LE(1, 22);
-    header.writeUInt32LE(sampleRate, 24);
-    header.writeUInt32LE(sampleRate * 2, 28);
-    header.writeUInt16LE(2, 32);
-    header.writeUInt16LE(16, 34);
-    header.write('data', 36, 'ascii');
-    header.writeUInt32LE(audio.length, 40);
-    return {audio: Buffer.concat([header, audio]), mimeType: 'audio/wav'};
+    const channels = Number(/channels=(\d+)/.exec(mime)?.[1] ?? 1);
+    return {audio: wrapPcm16AsWav(audio, rate, channels), mimeType: 'audio/wav'};
   }
-  if (/^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|aac|mp4)\b/.test(mime)) {
+  if (/^audio\/(wav|x-wav|wave)\b/.test(mime)) {
+    if (hasRiffWaveHeader(audio)) {
+      return {audio: repairWavHeader(audio), mimeType: 'audio/wav'};
+    }
+    if (looksLikeTextBody(audio)) return null;
+    // Mislabeled headerless PCM16: wrap in a standard 24 kHz mono WAV container so mobile browsers can play it.
+    return {audio: wrapPcm16AsWav(audio, 24_000, 1), mimeType: 'audio/wav'};
+  }
+  if (!mime) {
+    if (hasRiffWaveHeader(audio)) {
+      return {audio: repairWavHeader(audio), mimeType: 'audio/wav'};
+    }
+    if (looksLikeTextBody(audio)) return null;
+    return {audio: wrapPcm16AsWav(audio, 24_000, 1), mimeType: 'audio/wav'};
+  }
+  if (/^audio\/(mpeg|mp3|ogg|webm|aac|mp4)\b/.test(mime)) {
+    if (looksLikeTextBody(audio)) return null;
     return {audio, mimeType: mime.split(';')[0]};
   }
   return null;
@@ -223,7 +302,7 @@ export function registerTtsRoutes(
           text,
           voiceName,
           style,
-          budget: BUDGETS.fast,
+          budget: BUDGETS.background,
           signal,
         });
       } catch (err) {

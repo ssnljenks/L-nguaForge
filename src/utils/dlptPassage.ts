@@ -109,6 +109,6 @@ export function speechLangFor(language: TargetLanguage, dialect: string): string
   if (dialect === 'colombian_andean') return 'es-CO';
   if (dialect === 'rioplatense') return 'es-AR';
   if (dialect === 'caribbean') return 'es-PR';
-  if (dialect === 'neutral_latam') return 'es-MX';
+  if (dialect === 'mexican' || dialect === 'neutral_latam') return 'es-MX';
   return 'es-ES';
 }

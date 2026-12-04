@@ -464,6 +464,7 @@ test('DLPT Test-like listening: mid-passage audio failure recovers via Try audio
   await page.getByTestId('dlpt-play-btn').click();
   const errorAlert = page.getByTestId('dlpt-audio-error');
   await expect(errorAlert).toBeVisible({timeout: 10_000});
+  await expect(errorAlert.getByTestId('dlpt-audio-error-details')).toContainText(/Details:/);
   await expect(errorAlert.getByTestId('dlpt-audio-retry')).toBeVisible();
   await expect(errorAlert.getByTestId('dlpt-audio-skip')).toBeVisible();
   await expect(errorAlert.getByTestId('dlpt-audio-continue')).toHaveCount(0);
@@ -521,4 +522,51 @@ test('DLPT Test-like listening: mid-passage audio failure recovers via Try audio
   await expect(page.getByTestId('dlpt-next')).toBeVisible();
   await page.getByTestId('dlpt-next').click();
   await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 3 of 3');
+});
+
+test('DLPT Practice listening: delayed /api/tts/speak plays cleanly after Play tap, and 503 falls back to device voice with calm note', async ({
+  page,
+  api,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Practice'});
+
+  // 1) Delay /api/tts/speak by 700ms after tapping Play (simulating slow LTE/VPN response).
+  let ttsCalls = 0;
+  await page.route('**/api/tts/speak', async (route) => {
+    ttsCalls += 1;
+    await new Promise((r) => setTimeout(r, 700));
+    await route.continue();
+  });
+
+  await page.getByTestId('dlpt-start-btn').click();
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await play.click();
+  await expect(play).toContainText('Preparing audio');
+  await expect(play).toHaveText('Replay', {timeout: 15_000});
+  await expect(page.getByTestId('dlpt-audio-error')).toHaveCount(0);
+  expect(ttsCalls).toBeGreaterThanOrEqual(1);
+  const firstTtsBody = api.find((c) => c.path === '/api/tts/speak')?.requestBody ?? '';
+  expect(firstTtsBody).toContain('"lang":"es-MX"');
+
+  // 2) Move to passage 2 where /api/tts/speak fails with 503 tts_unavailable -> immediate device voice fallback, no error alert.
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await page.unroute('**/api/tts/speak');
+  await page.route('**/api/tts/speak', async (route) => {
+    await new Promise((r) => setTimeout(r, 250));
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({error: 'Natural voice is unavailable.', code: 'tts_unavailable'}),
+    });
+  });
+
+  await play.click();
+  await expect(page.getByTestId('dlpt-device-voice-note')).toHaveText("Using your phone's voice", {timeout: 15_000});
+  await expect(play).toHaveText('Replay', {timeout: 15_000});
+  await expect(page.getByTestId('dlpt-audio-error')).toHaveCount(0);
 });
