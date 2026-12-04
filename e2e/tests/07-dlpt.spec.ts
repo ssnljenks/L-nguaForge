@@ -570,3 +570,64 @@ test('DLPT Practice listening: delayed /api/tts/speak plays cleanly after Play t
   await expect(play).toHaveText('Replay', {timeout: 15_000});
   await expect(page.getByTestId('dlpt-audio-error')).toHaveCount(0);
 });
+
+test('DLPT Real audio listening: streams authentic broadcast audio with zero TTS calls, enforces 2-play lock, and replays on Results', async ({
+  page,
+  api,
+}, testInfo) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '1+', mode: 'Test-like'});
+
+  // Open Options and pick "Real audio only".
+  await page.locator('details summary', {hasText: 'Options'}).click();
+  await page.getByTestId('dlpt-audio-pref-real-only').click();
+  await expect(page.getByTestId('dlpt-audio-pref-real-only')).toHaveAttribute('aria-pressed', 'true');
+  await checkScreen(page, testInfo, '22-dlpt-real-audio-options');
+
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+
+  // Provenance is honestly labelled as real broadcast audio (not synthesized TTS).
+  await expect(page.getByTestId('dlpt-audio-label')).toContainText('Real broadcast audio');
+  await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
+  await expect(page.getByTestId('dlpt-next')).toHaveCount(0);
+
+  await playTwice(page);
+  await expect(page.getByTestId('dlpt-real-audio-note')).toContainText('Original public broadcast recording');
+  await answerAll(page);
+  await page.getByTestId('dlpt-orientation').scrollIntoViewIfNeeded();
+  await checkScreen(page, testInfo, '23-dlpt-real-audio-listening');
+
+  await page.getByTestId('dlpt-next').click();
+  const results = page.getByTestId('dlpt-results');
+  await expect(results).toBeVisible({timeout: 15_000});
+  await expect(results.getByTestId('dlpt-audio-label')).toContainText('Real broadcast audio');
+  const replayBtn = results.getByTestId('dlpt-results-replay-audio');
+  await expect(replayBtn).toBeVisible();
+  await replayBtn.click();
+  await checkScreen(page, testInfo, '24-dlpt-real-audio-results');
+
+  // Authentic audio must stream from /api/dlpt/audio/:id without ever calling /api/tts/speak.
+  expect(api.filter((c) => c.path === '/api/tts/speak').length).toBe(0);
+});
+
+test('DLPT Real audio only empty state offers a one-tap Allow voice fallback button', async ({page}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Practice'});
+
+  await page.locator('details summary', {hasText: 'Options'}).click();
+  await page.getByTestId('dlpt-audio-pref-real-only').click();
+  await page.locator('#dlpt-topic').selectOption('security');
+  await page.getByTestId('dlpt-start-btn').click();
+
+  const empty = page.getByTestId('dlpt-empty');
+  await expect(empty).toBeVisible({timeout: 15_000});
+  await expect(empty).toContainText('No real audio recordings matched these choices right now');
+  await empty.getByTestId('dlpt-allow-tts-fallback').click();
+
+  // Switching to voice fallback clears topic mismatch or falls back to available passages cleanly.
+  await expect(page.getByTestId('dlpt-empty').or(questions(page).first())).toBeVisible({timeout: 15_000});
+});
+

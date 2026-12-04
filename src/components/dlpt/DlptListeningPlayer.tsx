@@ -1,7 +1,7 @@
 import React from 'react';
 import {Headphones, Loader2, Play, RotateCcw, Volume2} from 'lucide-react';
 import type {DlptPassage} from '../../types';
-import {resolvePassageDialect} from '../../utils/dlptAudio';
+import {formatClipClock, resolvePassageDialect} from '../../utils/dlptAudio';
 import type {PassageAudio} from './usePassageAudio';
 
 interface DlptListeningPlayerProps {
@@ -60,6 +60,7 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
       times: testLike ? limit - done : 1,
       tone,
       natural: naturalVoice,
+      audioClip: passage.audioClip,
       onFinished: onDone,
     });
   };
@@ -109,6 +110,14 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
           )}
           <span>{label}</span>
         </button>
+        {mine && state.status === 'playing' && state.voice === 'real' && state.durationSec > 0 && (
+          <span
+            data-testid="dlpt-clip-clock"
+            className="font-mono text-xs text-[#94A3B8] tabular-nums"
+          >
+            {formatClipClock(state.elapsedSec)} / {formatClipClock(state.durationSec)}
+          </span>
+        )}
         {!exhausted && !busy && !hasError && (
           <span className="text-xs text-[#94A3B8]">
             {testLike ? 'You can answer while it plays. Next appears when it ends.' : 'Replay as often as you like.'}
@@ -193,6 +202,13 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
         </div>
       )}
 
+      {mine && !hasError && state.voice === 'real' && (
+        <p data-testid="dlpt-real-audio-note" className="text-[11px] text-[#7D8FA3]">
+          {passage.audioClip?.origin === 'unit_bank_audio'
+            ? 'Original recording from your unit audio bank.'
+            : 'Original public broadcast recording.'}
+        </p>
+      )}
       {mine && !hasError && state.voice === 'device' && (
         <p data-testid="dlpt-device-voice-note" className="text-xs text-[#94A3B8]">
           Using your phone&apos;s voice

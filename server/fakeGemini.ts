@@ -310,3 +310,31 @@ export function createFakeSpeechSynthesizer(): SynthesizeSpeech {
     mimeType: 'audio/wav',
   });
 }
+
+/** Deterministic audio transcription stand-in for GEMINI_FAKE=1 tests. */
+export function createFakeAudioTranscriber(dir = FIXTURES_DIR): import('./gemini.ts').TranscribeAudio {
+  return async (req) => {
+    const {responses} = loadFixture('dlpt-transcribe.json', dir);
+    const entries = responses as Array<{
+      language?: string;
+      transcript: string;
+      startSec: number;
+      endSec: number;
+      ilrLevel: string;
+      genre: string;
+      topic: string;
+      orientationLine: string;
+    }>;
+    const match = entries.find((entry) => entry.language === req.language) ?? entries[0];
+    return {
+      transcript: match.transcript,
+      startSec: match.startSec,
+      endSec: match.endSec,
+      ilrLevel: match.ilrLevel,
+      genre: match.genre,
+      topic: match.topic,
+      orientationLine: match.orientationLine,
+    };
+  };
+}
+

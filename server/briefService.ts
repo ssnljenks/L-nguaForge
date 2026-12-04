@@ -21,7 +21,10 @@ import type {
   BriefItem,
   BriefMediaType,
   BriefTopic,
+  DlptAudioOrigin,
+  DlptAudioPreference,
   DlptChoiceDetail,
+  DlptPassageGenre,
   DlptPoolItem,
   DlptPracticeLevel,
   DlptQuestionType,
@@ -38,8 +41,15 @@ import {extractReportedErrors} from './errorReporting.ts';
 import {UserFacingError} from './errors.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {ArticleFetcher} from './articleFetch.ts';
+import {
+  AudioSliceCache,
+  fetchBoundedAudio,
+  type FetchedAudioSlice,
+  mimeTypeForAudioExtension,
+} from './audioFetch.ts';
 import {fetchFeedXml, type FeedFetchOptions, isSafeFeedUrl} from './feedFetch.ts';
 import {capWordsPreservingParagraphs, parseFeedXml, type RawFeedItem} from './feedParser.ts';
+import {defaultUnitBankDir, isDlptPassageGenre, loadUnitBank} from './unitBank.ts';
 import {clampText, createUntrustedFence} from './untrustedContent.ts';
 
 export interface SourceFeedConfig {
@@ -69,6 +79,15 @@ export interface StoredBriefItem extends BriefItem {
   transcript?: string;
   studyExcerpt?: string;
   keyVocabulary?: {term: string; english: string}[];
+  /** Authentic audio origin for DLPT Listening ('broadcast_audio' from RSS or 'unit_bank_audio' from repo bank). */
+  audioOrigin?: DlptAudioOrigin;
+  /** Server-only canonical path inside `server/unit-bank/audio/` (never sent to clients). */
+  unitBankAudioPath?: string;
+  unitBankAudioMimeType?: string;
+  /** Tested spoken segment window in seconds (determined by unit bank manifest or transcription). */
+  audioClipStartSec?: number;
+  audioClipEndSec?: number;
+  audioDurationSec?: number;
 }
 
 const MAX_CACHE_SIZE = 150;
@@ -463,13 +482,23 @@ export class BriefService {
 
   private readonly fetchOptions: Pick<FeedFetchOptions, 'resolveHost' | 'fetchImpl'>;
   private readonly articles: ArticleFetcher;
+  private readonly audioCache = new AudioSliceCache();
+  private readonly unitBankDir: string;
+  private fixtureMediaDir: string | null = null;
 
-  constructor(options: Pick<FeedFetchOptions, 'resolveHost' | 'fetchImpl'> & {articleFetcher?: ArticleFetcher} = {}) {
+  constructor(
+    options: Pick<FeedFetchOptions, 'resolveHost' | 'fetchImpl'> & {
+      articleFetcher?: ArticleFetcher;
+      unitBankDir?: string;
+    } = {}
+  ) {
     this.fetchOptions = {resolveHost: options.resolveHost, fetchImpl: options.fetchImpl};
     this.articles =
       options.articleFetcher ?? new ArticleFetcher({resolveHost: options.resolveHost, fetchImpl: options.fetchImpl});
+    this.unitBankDir = options.unitBankDir ?? defaultUnitBankDir();
     this.initSeedData();
     this.loadSourcesConfig();
+    this.loadUnitBankData();
   }
 
   private initSeedData(): void {
@@ -511,11 +540,55 @@ export class BriefService {
     }
   }
 
+  private loadUnitBankData(): void {
+    const {entries} = loadUnitBank(this.unitBankDir);
+    for (const entry of entries) {
+      const stored: StoredBriefItem = {
+        id: entry.id,
+        title: entry.title,
+        sourceName: entry.sourceName,
+        sourceUrl: entry.sourceUrl,
+        ...(entry.author ? {author: entry.author} : {}),
+        ...(entry.licenseName ? {licenseName: entry.licenseName} : {}),
+        ...(entry.licenseUrl ? {licenseUrl: entry.licenseUrl} : {}),
+        mediaType: entry.mediaType,
+        language: entry.language,
+        dialectId: entry.dialectId,
+        publishedAt: entry.publishedAt,
+        ilrLevel: entry.ilrLevel,
+        topic: entry.topic,
+        genre: entry.genre,
+        orientationLine: entry.orientationLine,
+        summary: entry.summary,
+        matchingDomains: entry.matchingDomains,
+        estimatedMinutes: 2,
+        lengthLabel: entry.mediaType === 'audio' ? 'Unit audio clip' : 'Unit reading passage',
+        studyExcerpt: entry.transcript || entry.text || entry.summary,
+        ...(entry.transcript ? {transcript: entry.transcript} : {}),
+        ...(entry.text ? {rawContent: entry.text} : {}),
+        keyVocabulary: [],
+        drillable: Boolean(entry.transcript || entry.text),
+        sourceKind: 'unit_bank',
+        ...(entry.mediaType === 'audio'
+          ? {
+              audioOrigin: 'unit_bank_audio' as const,
+              unitBankAudioPath: entry.audioFilePath,
+              unitBankAudioMimeType: entry.audioMimeType,
+              audioClipStartSec: entry.startSec ?? 0,
+              audioClipEndSec: entry.endSec ?? 0,
+            }
+          : {}),
+      };
+      this.cache.set(stored.id, stored);
+    }
+  }
+
   /**
    * Test mode (GEMINI_FAKE=1): serve fixed items next to the seeds and never fetch publisher feeds.
    */
-  public useFixtureItems(items: readonly StoredBriefItem[]): void {
+  public useFixtureItems(items: readonly StoredBriefItem[], fixtureMediaDir?: string): void {
     this.sources = [];
+    this.fixtureMediaDir = fixtureMediaDir ?? null;
     for (const item of items) this.cache.set(item.id, item);
   }
 
@@ -585,10 +658,102 @@ export class BriefService {
     return this.lookupItem(id);
   }
 
+  /** True when an item can be streamed as authentic native audio in DLPT Listening. */
+  public isRealAudioCandidate(item: StoredBriefItem | undefined): boolean {
+    if (!item || item.mediaType !== 'audio' || item.sourceKind === 'practice') return false;
+    if (item.sourceKind === 'unit_bank') {
+      return Boolean(item.unitBankAudioPath && item.unitBankAudioMimeType);
+    }
+    if (item.audioOrigin === 'broadcast_audio' || item.sourceKind === 'feed') {
+      if (!item.audioUrl) return false;
+      if (isSafeFeedUrl(item.audioUrl)) return true;
+      if (this.fixtureMediaDir && item.audioUrl.startsWith('/__fixtures/')) return true;
+    }
+    return false;
+  }
+
   /**
-   * DLPT tab pool: real RSS text items whose text (or on-demand article) can make a passage at the requested level
-   * and skill. Ready-now items (whose RSS text already meets the level's length rule) come first so the set does not
-   * stall on short snippets. Labelled practice passages are served only when no usable real passage exists.
+   * Resolves a bounded authentic audio slice for either a Shared Unit Bank file or an allowlisted
+   * broadcast podcast item. Never accepts caller-supplied paths or URLs.
+   */
+  public async resolveAudioSlice(item: StoredBriefItem): Promise<FetchedAudioSlice> {
+    if (!this.isRealAudioCandidate(item)) {
+      throw new UserFacingError(404, 'Audio recording is not available for this passage.');
+    }
+
+    if (item.sourceKind === 'unit_bank' && item.unitBankAudioPath && item.unitBankAudioMimeType) {
+      const audioRoot = path.resolve(this.unitBankDir, 'audio');
+      const realRoot = fs.realpathSync(audioRoot);
+      const realFile = fs.realpathSync(item.unitBankAudioPath);
+      const prefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+      if (!realFile.startsWith(prefix)) {
+        throw new UserFacingError(404, 'Audio recording is not available for this passage.');
+      }
+      const buffer = fs.readFileSync(realFile);
+      return {buffer, mimeType: item.unitBankAudioMimeType, truncated: false};
+    }
+
+    if (this.fixtureMediaDir && item.audioUrl?.startsWith('/__fixtures/')) {
+      const filename = path.basename(item.audioUrl.slice('/__fixtures/'.length));
+      const mimeType = mimeTypeForAudioExtension(filename);
+      if (!filename || !mimeType) {
+        throw new UserFacingError(404, 'Fixture audio recording is unavailable.');
+      }
+      const root = path.resolve(this.fixtureMediaDir);
+      const target = path.resolve(root, filename);
+      const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+      if (!target.startsWith(prefix) || !fs.existsSync(target)) {
+        throw new UserFacingError(404, 'Fixture audio recording is unavailable.');
+      }
+      return {buffer: fs.readFileSync(target), mimeType, truncated: false};
+    }
+
+    if (item.audioUrl && isSafeFeedUrl(item.audioUrl)) {
+      const cached = this.audioCache.get(item.id);
+      if (cached) return cached;
+      const slice = await fetchBoundedAudio(item.audioUrl, this.fetchOptions);
+      this.audioCache.set(item.id, slice);
+      return slice;
+    }
+
+    throw new UserFacingError(404, 'Audio recording is not available for this passage.');
+  }
+
+  /** Caches verified transcription and segment bounds on an audio item so every unit learner reuses it. */
+  public updateItemTranscription(
+    id: string,
+    data: {
+      transcript: string;
+      startSec: number;
+      endSec: number;
+      ilrLevel?: BriefIlrLevel;
+      genre?: DlptPassageGenre;
+      topic?: BriefTopic;
+      orientationLine?: string;
+    }
+  ): StoredBriefItem | undefined {
+    const existing = this.cache.get(id);
+    if (!existing) return undefined;
+    const updated: StoredBriefItem = {
+      ...existing,
+      transcript: data.transcript,
+      studyExcerpt: data.transcript,
+      drillable: true,
+      audioClipStartSec: data.startSec,
+      audioClipEndSec: data.endSec,
+      ...(data.ilrLevel ? {ilrLevel: data.ilrLevel} : {}),
+      ...(data.genre && isDlptPassageGenre(data.genre) ? {genre: data.genre} : {}),
+      ...(data.topic ? {topic: data.topic} : {}),
+      ...(data.orientationLine ? {orientationLine: data.orientationLine} : {}),
+    };
+    this.cache.set(id, updated);
+    return updated;
+  }
+
+  /**
+   * DLPT tab pool: real RSS text items, shared unit bank items, and (for Listening) authentic broadcast/unit audio.
+   * Authentic audio items come first for Listening when available. Labelled practice passages are served only when
+   * no usable real passage exists and `audioPreference !== 'real_only'`.
    */
   public getDlptPool(options: {
     language: TargetLanguage;
@@ -597,8 +762,45 @@ export class BriefService {
     userDomain?: MilitaryDomain;
     level?: DlptPracticeLevel;
     skill?: DlptSkill;
-  }): {items: StoredBriefItem[]; practiceFallback: boolean; droppedTooShortCount: number} {
-    const filtered = filterBriefItems(Array.from(this.cache.values()), {
+    audioPreference?: DlptAudioPreference;
+  }): {items: StoredBriefItem[]; practiceFallback: boolean; droppedTooShortCount: number; realAudioCount: number} {
+    const skill: DlptSkill = options.skill ?? 'reading';
+    const audioPreference: DlptAudioPreference = options.audioPreference ?? 'prefer_real';
+    const allItems = Array.from(this.cache.values());
+
+    const realAudio: StoredBriefItem[] = [];
+    if (skill === 'listening') {
+      const audioCandidates = filterBriefItems(allItems, {
+        language: options.language,
+        mediaType: 'audio',
+        topic: options.topic ?? 'all',
+        workFilter: options.workFilter,
+        userDomain: options.userDomain,
+      }) as StoredBriefItem[];
+
+      for (const item of audioCandidates) {
+        if (!this.isRealAudioCandidate(item)) continue;
+        // Unit bank clips rank first (curated & level-tagged), followed by live broadcast RSS feeds.
+        realAudio.push(item);
+      }
+      realAudio.sort((a, b) => {
+        const aUnit = a.sourceKind === 'unit_bank' ? 0 : 1;
+        const bUnit = b.sourceKind === 'unit_bank' ? 0 : 1;
+        if (aUnit !== bUnit) return aUnit - bUnit;
+        return b.publishedAt.localeCompare(a.publishedAt);
+      });
+
+      if (audioPreference === 'real_only') {
+        return {
+          items: realAudio,
+          practiceFallback: false,
+          droppedTooShortCount: 0,
+          realAudioCount: realAudio.length,
+        };
+      }
+    }
+
+    const filtered = filterBriefItems(allItems, {
       language: options.language,
       mediaType: 'text',
       topic: options.topic ?? 'all',
@@ -606,7 +808,6 @@ export class BriefService {
       userDomain: options.userDomain,
     }) as StoredBriefItem[];
 
-    const skill: DlptSkill = options.skill ?? 'reading';
     const rawTextOf = (item: StoredBriefItem) => item.rawContent || item.studyExcerpt || '';
     const isUsableNow = (item: StoredBriefItem): boolean => {
       const text = rawTextOf(item);
@@ -631,8 +832,15 @@ export class BriefService {
       }
     }
 
-    const real = [...readyReal, ...fetchableReal];
-    if (real.length > 0) return {items: real, practiceFallback: false, droppedTooShortCount};
+    const combinedReal = [...realAudio, ...readyReal, ...fetchableReal];
+    if (combinedReal.length > 0) {
+      return {
+        items: combinedReal,
+        practiceFallback: false,
+        droppedTooShortCount,
+        realAudioCount: realAudio.length,
+      };
+    }
 
     const practice = filtered.filter(
       (item) =>
@@ -640,11 +848,12 @@ export class BriefService {
         isBriefItemDrillable(item) &&
         (!options.level || excerptForLevel(rawTextOf(item), options.level, skill, item.language) !== null)
     );
-    return {items: practice, practiceFallback: practice.length > 0, droppedTooShortCount};
+    return {items: practice, practiceFallback: practice.length > 0, droppedTooShortCount, realAudioCount: 0};
   }
 
-  /** Public metadata for a DLPT pool item (no text). */
+  /** Public metadata for a DLPT pool item (no text or server paths). */
   public toDlptPoolItem(item: StoredBriefItem): DlptPoolItem {
+    const hasRealAudio = this.isRealAudioCandidate(item);
     return {
       id: item.id,
       title: item.title,
@@ -661,6 +870,9 @@ export class BriefService {
       publishedAt: item.publishedAt,
       orientationLine: item.orientationLine,
       summary: item.summary,
+      ...(hasRealAudio ? {hasRealAudio: true} : {}),
+      ...(hasRealAudio && item.audioOrigin ? {audioOrigin: item.audioOrigin} : {}),
+      ...(item.genre ? {genre: item.genre} : {}),
     };
   }
 
@@ -1200,6 +1412,15 @@ GRADING RULES (STRICT FIDELITY):
       rawContent: passage,
       drillable,
       sourceKind: 'feed',
+      ...(source.mediaType === 'audio' && raw.audioUrl
+        ? {
+            audioOrigin: 'broadcast_audio' as const,
+            genre: 'news_broadcast' as const,
+            ...(typeof raw.durationSeconds === 'number' && raw.durationSeconds > 0
+              ? {audioDurationSec: raw.durationSeconds}
+              : {}),
+          }
+        : {}),
       ...(articleFetchAllowed ? {articleFetchAllowed} : {}),
     };
 
@@ -1306,9 +1527,10 @@ Produce a structured evaluation:
     if (this.cache.size <= MAX_CACHE_SIZE) return;
     const entries = Array.from(this.cache.entries());
     entries.sort((a, b) => new Date(b[1].publishedAt).getTime() - new Date(a[1].publishedAt).getTime());
-    // Keep top MAX_CACHE_SIZE
+    // Keep top MAX_CACHE_SIZE plus never evict repo-managed unit_bank or built-in practice entries.
     const toKeep = new Set(entries.slice(0, MAX_CACHE_SIZE).map((e) => e[0]));
-    for (const id of this.cache.keys()) {
+    for (const [id, item] of this.cache.entries()) {
+      if (item.sourceKind === 'unit_bank' || item.sourceKind === 'practice') continue;
       if (!toKeep.has(id)) {
         this.cache.delete(id);
       }

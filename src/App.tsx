@@ -1024,6 +1024,7 @@ export default function App() {
                     onSaveRedo={handleSaveRedo}
                     onLogHistory={handleLogHistory}
                     onAppendErrorEvents={handleAppendErrorEvents}
+                    onUpdateConfig={updateConfig}
                     onOpenPermissions={() => setPermissionsOpen(true)}
                   />
                 )}

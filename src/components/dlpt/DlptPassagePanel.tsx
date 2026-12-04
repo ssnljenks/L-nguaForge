@@ -94,19 +94,28 @@ export const DlptSourceLine: React.FC<{passage: DlptPassage; listening: boolean}
           )}
         </span>
       )}
-      {!practice && (
+      {!practice && !(listening && passage.audioClip) && (
         <span>
           ·{' '}
           {passage.passageSource === 'article'
             ? 'Opening of the article, unedited'
             : passage.passageSource === 'transcript'
-              ? 'Broadcast transcript'
+              ? passage.sourceKind === 'unit_bank'
+                ? 'Unit bank transcript'
+                : 'Broadcast transcript'
               : 'Publisher’s feed text, unedited'}
         </span>
       )}
       {listening && (
         <span data-testid="dlpt-audio-label">
-          · {practice ? 'Audio generated from the practice text' : 'Audio generated from a real article'}
+          ·{' '}
+          {passage.audioClip?.origin === 'unit_bank_audio'
+            ? 'Unit audio bank'
+            : passage.audioClip?.origin === 'broadcast_audio'
+              ? 'Real broadcast audio'
+              : practice
+                ? 'Audio generated from the practice text'
+                : 'Audio generated from a real article'}
         </span>
       )}
     </div>

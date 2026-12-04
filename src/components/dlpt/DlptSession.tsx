@@ -66,6 +66,7 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
         topic: setup.topic,
         workFocus: config.workFocusEnabled && setup.workFocus,
         userDomain: config.domain,
+        audioPreference: setup.audioPreference ?? 'prefer_real',
       })
       .then((result) => {
         if (!cancelled) setPool(result);
@@ -86,6 +87,7 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
     setup.length,
     setup.topic,
     setup.workFocus,
+    setup.audioPreference,
     attempt,
   ]);
 
@@ -130,18 +132,39 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
   }
 
   if (pool.items.length === 0) {
+    const isRealAudioOnly = setup.skill === 'listening' && setup.audioPreference === 'real_only';
     return (
       <div
         data-testid="dlpt-empty"
         className="rounded-xl border border-[#23303E] bg-[#111922] p-6 text-center space-y-3"
       >
-        <p className="text-base font-semibold text-[#F8FAFC]">No passages for these choices right now</p>
+        <p className="text-base font-semibold text-[#F8FAFC]">
+          {isRealAudioOnly
+            ? 'No real audio recordings matched these choices right now'
+            : 'No passages for these choices right now'}
+        </p>
         <p className="text-sm text-[#94A3B8]">
-          {setup.topic !== 'all' || setup.workFocus
-            ? 'Try any topic, or turn off Work focus.'
-            : 'The news feeds may be unreachable. Try again in a few minutes.'}
+          {isRealAudioOnly
+            ? 'Try any topic, or allow real news articles read aloud as a fallback.'
+            : setup.topic !== 'all' || setup.workFocus
+              ? 'Try any topic, or turn off Work focus.'
+              : 'The news feeds may be unreachable. Try again in a few minutes.'}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
+          {isRealAudioOnly && (
+            <button
+              type="button"
+              data-testid="dlpt-allow-tts-fallback"
+              onClick={() => {
+                props.onChangeSetup({audioPreference: 'prefer_real'});
+                setPool(null);
+                setAttempt((n) => n + 1);
+              }}
+              className="px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
+            >
+              Allow voice fallback
+            </button>
+          )}
           {(setup.topic !== 'all' || setup.workFocus) && (
             <button
               type="button"
@@ -150,7 +173,11 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
                 setPool(null);
                 setAttempt((n) => n + 1);
               }}
-              className="px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold"
+              className={
+                isRealAudioOnly
+                  ? 'px-4 min-h-[48px] rounded-xl border border-[#23303E] text-sm text-[#CBD5E1]'
+                  : 'px-4 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold'
+              }
             >
               Use any topic
             </button>

@@ -1,5 +1,6 @@
 import type {
   BriefIlrLevel,
+  DlptAudioPreference,
   DlptDrillMode,
   DlptPracticeLevel,
   DlptSetLength,
@@ -22,6 +23,7 @@ export const DEFAULT_DLPT_SETUP: DlptSetup = {
   topic: 'all',
   workFocus: false,
   timer: false,
+  audioPreference: 'prefer_real',
 };
 
 export function isDlptPracticeLevel(val: unknown): val is DlptPracticeLevel {
@@ -41,6 +43,7 @@ export function sanitizeDlptSetup(raw: unknown): DlptSetup | undefined {
   const length: DlptSetLength =
     r.length === 'short' || r.length === 'mini' || r.length === 'full' ? r.length : DEFAULT_DLPT_SETUP.length;
   const mode: DlptDrillMode = r.mode === 'practice' || r.mode === 'test' ? r.mode : DEFAULT_DLPT_SETUP.mode;
+  const audioPreference: DlptAudioPreference = r.audioPreference === 'real_only' ? 'real_only' : 'prefer_real';
   return {
     skill,
     level: isDlptPracticeLevel(r.level) ? r.level : DEFAULT_DLPT_SETUP.level,
@@ -49,6 +52,7 @@ export function sanitizeDlptSetup(raw: unknown): DlptSetup | undefined {
     topic: r.topic === 'all' || isBriefTopic(r.topic) ? r.topic : 'all',
     workFocus: r.workFocus === true,
     timer: r.timer === true,
+    audioPreference,
   };
 }
 

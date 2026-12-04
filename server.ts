@@ -10,12 +10,13 @@ import {describeError, log} from './server/logger.ts';
 import {geminiBudget} from './server/quota.ts';
 import fs from 'fs';
 import {
+  createFakeAudioTranscriber,
   createFakeGenerator,
   createFakeLiveClient,
   createFakeSpeechSynthesizer,
   FIXTURES_DIR,
 } from './server/fakeGemini.ts';
-import {createGeminiGenerator, createGeminiSpeechSynthesizer} from './server/gemini.ts';
+import {createGeminiAudioTranscriber, createGeminiGenerator, createGeminiSpeechSynthesizer} from './server/gemini.ts';
 import {attachLiveBridge} from './server/live.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 
@@ -28,13 +29,15 @@ async function startServer() {
   const fakeGenerator = config.geminiFake ? createFakeGenerator() : null;
   const generate = fakeGenerator ?? createGeminiGenerator();
   const synthesizeSpeech = config.geminiFake ? createFakeSpeechSynthesizer() : createGeminiSpeechSynthesizer();
-  const app = createApp({config, generate, synthesizeSpeech});
+  const transcribeAudio = config.geminiFake ? createFakeAudioTranscriber() : createGeminiAudioTranscriber();
+  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio});
   const httpServer = http.createServer(app);
   if (config.geminiFake) {
     // Test-only: canned Gemini answers, fixed Brief items and their audio (see server/fakeGemini.ts).
     log.warn('gemini_fake_mode', {hint: 'GEMINI_FAKE=1: answering every Gemini call from server/fixtures/.'});
     globalBriefService.useFixtureItems(
-      JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'brief-items.json'), 'utf8'))
+      JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'brief-items.json'), 'utf8')),
+      path.join(FIXTURES_DIR, 'media')
     );
     app.use('/__fixtures', express.static(path.join(FIXTURES_DIR, 'media')));
     app.post('/__fixtures/reset', (_req, res) => {

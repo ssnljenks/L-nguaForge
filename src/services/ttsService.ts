@@ -442,14 +442,26 @@ function stopActiveBufferSource(): void {
   }
 }
 
+let activeClipTimer: ReturnType<typeof setInterval> | null = null;
+
+function clearActiveClipTimer(): void {
+  if (activeClipTimer) {
+    clearInterval(activeClipTimer);
+    activeClipTimer = null;
+  }
+}
+
 export function stopNaturalAudio(): void {
   playToken += 1;
+  clearActiveClipTimer();
   stopActiveBufferSource();
   const audio = sharedAudioEl;
   if (!audio) return;
   audio.onended = null;
   audio.onerror = null;
   audio.onplay = null;
+  audio.ontimeupdate = null;
+  audio.onloadedmetadata = null;
   try {
     audio.pause();
     audio.currentTime = 0;
@@ -463,6 +475,10 @@ export interface NaturalAudioCallbacks {
   onEnd?: () => void;
   onBlocked?: () => void;
   onError?: (err: unknown) => void;
+}
+
+export interface BoundedClipCallbacks extends NaturalAudioCallbacks {
+  onProgress?: (elapsedSec: number, durationSec: number) => void;
 }
 
 export function clampNaturalPlaybackRate(rate: number | undefined): number {
@@ -595,6 +611,146 @@ export function playNaturalAudioBlob(
   };
 
   watchdog = setTimeout(stalled, limits.startTimeoutMs ?? NATURAL_START_TIMEOUT_MS);
+  try {
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(onPlaying, refused);
+    } else {
+      onPlaying();
+    }
+  } catch (err) {
+    refused(err);
+  }
+}
+
+/**
+ * Plays a bounded window `[startSec, endSec]` of a same-origin authentic audio recording (e.g. `/api/dlpt/audio/:id`)
+ * using the shared tap-unlocked HTMLAudioElement. Seeks safely on mobile Safari/Chrome, stops cleanly at `endSec`,
+ * and reports elapsed/total seconds for UI display.
+ */
+export function playBoundedAudioClip(
+  url: string,
+  bounds: {startSec: number; endSec: number},
+  callbacks: BoundedClipCallbacks,
+  limits: {startTimeoutMs?: number} = {}
+): void {
+  const audio = getSharedAudioElement();
+  if (!audio) {
+    callbacks.onError?.(new Error('HTMLAudioElement is unavailable.'));
+    return;
+  }
+
+  stopNaturalAudio();
+  const token = ++playToken;
+  const startSec = Number.isFinite(bounds.startSec) && bounds.startSec > 0 ? bounds.startSec : 0;
+  const endSec = Number.isFinite(bounds.endSec) && bounds.endSec > startSec ? bounds.endSec : 0;
+
+  let settled = false;
+  let seekApplied = startSec === 0;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+
+  const settle = (fn?: () => void) => {
+    if (settled) return;
+    settled = true;
+    if (watchdog) clearTimeout(watchdog);
+    clearActiveClipTimer();
+    audio.onended = null;
+    audio.onerror = null;
+    audio.onplay = null;
+    audio.ontimeupdate = null;
+    audio.onloadedmetadata = null;
+    fn?.();
+  };
+
+  const applyInitialSeek = () => {
+    if (seekApplied || settled || token !== playToken) return;
+    try {
+      const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+      const target = dur > 0 ? Math.min(startSec, Math.max(0, dur - 0.1)) : startSec;
+      audio.currentTime = target;
+      seekApplied = true;
+    } catch {
+      // Wait for metadata / playing before seeking on mobile Safari
+    }
+  };
+
+  const computeTotalDuration = (): number => {
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    if (endSec > startSec) {
+      return dur > 0 ? Math.max(0, Math.min(endSec, dur) - startSec) : endSec - startSec;
+    }
+    return dur > 0 ? Math.max(0, dur - startSec) : 0;
+  };
+
+  const checkProgress = () => {
+    if (settled || token !== playToken) return;
+    const current = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const total = computeTotalDuration();
+    const elapsed = Math.max(0, current - startSec);
+    callbacks.onProgress?.(total > 0 ? Math.min(elapsed, total) : elapsed, total);
+    if (endSec > startSec && current >= endSec) {
+      try {
+        audio.pause();
+      } catch {
+        // Ignore pause errors
+      }
+      settle(callbacks.onEnd);
+    }
+  };
+
+  ensurePlaybackAudioSession();
+  audio.src = url;
+  audio.muted = false;
+  audio.volume = 1;
+  audio.playbackRate = 1;
+
+  audio.onloadedmetadata = () => {
+    applyInitialSeek();
+    checkProgress();
+  };
+  audio.ontimeupdate = checkProgress;
+  audio.onended = () => {
+    const total = computeTotalDuration();
+    callbacks.onProgress?.(total, total);
+    settle(callbacks.onEnd);
+  };
+  audio.onerror = () => {
+    const mediaCode = audio.error?.code;
+    const mediaMsg = audio.error?.message;
+    const detail = describeNaturalPlaybackError(null, mediaCode);
+    const err = Object.assign(new Error(mediaMsg ? `${detail} (${mediaMsg})` : detail), {mediaErrorCode: mediaCode});
+    settle(() => callbacks.onError?.(err));
+  };
+
+  const onPlaying = () => {
+    if (settled || token !== playToken) return;
+    if (watchdog) clearTimeout(watchdog);
+    applyInitialSeek();
+    callbacks.onStart?.();
+    checkProgress();
+    clearActiveClipTimer();
+    activeClipTimer = setInterval(checkProgress, 150);
+  };
+
+  const refused = (err: unknown) => {
+    const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : '';
+    if (name === 'NotAllowedError') {
+      settle(callbacks.onBlocked);
+    } else {
+      settle(() => callbacks.onError?.(err));
+    }
+  };
+
+  watchdog = setTimeout(() => {
+    if (settled || token !== playToken) return;
+    try {
+      audio.pause();
+    } catch {
+      // Ignore pause errors
+    }
+    settle(callbacks.onBlocked);
+  }, limits.startTimeoutMs ?? 8000);
+
   try {
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.then === 'function') {

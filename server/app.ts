@@ -2,7 +2,13 @@ import express, {type ErrorRequestHandler, type Express} from 'express';
 import type {ServerConfig} from './config.ts';
 import {clientErrorHandler} from './clientErrors.ts';
 import {toPublicError} from './errors.ts';
-import {createGeminiSpeechSynthesizer, type GenerateStructured, type SynthesizeSpeech} from './gemini.ts';
+import {
+  createGeminiAudioTranscriber,
+  createGeminiSpeechSynthesizer,
+  type GenerateStructured,
+  type SynthesizeSpeech,
+  type TranscribeAudio,
+} from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
 import {registerDebriefRoutes} from './routes/debrief.ts';
@@ -28,12 +34,14 @@ export interface AppOptions {
   generate: GenerateStructured;
   /** Neural TTS synthesizer; defaults to Gemini TTS. Tests pass a stub. */
   synthesizeSpeech?: SynthesizeSpeech;
+  /** Audio transcriber for broadcast feeds & unit bank clips; defaults to Gemini Transcribe. Tests pass a stub. */
+  transcribeAudio?: TranscribeAudio;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
   roleplayTokens?: RoleplayTokenSealer;
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({config, generate, synthesizeSpeech, roleplayTokens}: AppOptions): Express {
+export function createApp({config, generate, synthesizeSpeech, transcribeAudio, roleplayTokens}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');
@@ -48,6 +56,7 @@ export function createApp({config, generate, synthesizeSpeech, roleplayTokens}: 
   const deps = {
     generate,
     synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
+    transcribeAudio: transcribeAudio ?? createGeminiAudioTranscriber(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
   };
   registerOpiRoutes(api, deps);

@@ -1,6 +1,6 @@
 import React from 'react';
 import {Newspaper, PhoneCall, Sparkles, Timer} from 'lucide-react';
-import type {BriefItem, MissionConfig, OpiCallMode, OpiFocusLevel, OpiTopicSource} from '../../types';
+import type {BriefItem, LiveInputMode, MissionConfig, OpiCallMode, OpiFocusLevel, OpiTopicSource} from '../../types';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 
 interface OpiSetupScreenProps {
@@ -9,6 +9,7 @@ interface OpiSetupScreenProps {
   focusLevel: OpiFocusLevel;
   includeRoleplay: boolean;
   topicSource: OpiTopicSource;
+  inputMode?: LiveInputMode;
   briefStory?: BriefItem | null;
   isStarting: boolean;
   error: string | null;
@@ -16,6 +17,7 @@ interface OpiSetupScreenProps {
   onChangeFocusLevel: (level: OpiFocusLevel) => void;
   onChangeIncludeRoleplay: (include: boolean) => void;
   onChangeTopicSource: (source: OpiTopicSource) => void;
+  onChangeInputMode?: (mode: LiveInputMode) => void;
   onStartCall: () => void;
 }
 
@@ -32,6 +34,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
   focusLevel,
   includeRoleplay,
   topicSource,
+  inputMode = 'hands_free',
   briefStory,
   isStarting,
   error,
@@ -39,14 +42,15 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
   onChangeFocusLevel,
   onChangeIncludeRoleplay,
   onChangeTopicSource,
+  onChangeInputMode,
   onStartCall,
 }) => {
   const dialectInfo = getDialectInfo(config.language, config.dialect);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {/* Header — General ILR OPI (no military domain) */}
-      <div className="space-y-1.5 pb-4 border-b border-[#23303E]">
+      <div className="space-y-1 pb-3 sm:pb-4 border-b border-[#23303E]">
         <p className="text-xs font-medium text-[#94A3B8]">
           General ILR Speaking · {LANGUAGE_LABELS[config.language]} ({dialectInfo.short})
         </p>
@@ -67,10 +71,10 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
       {/* Main Setup Card */}
       <section
         data-testid="opi-setup-card"
-        className="rounded-xl border border-[#23303E] bg-[#111922] p-5 sm:p-6 space-y-6"
+        className="rounded-xl border border-[#23303E] bg-[#111922] p-4 sm:p-6 space-y-4 sm:space-y-6"
       >
         {/* 1. Exam vs Practice Segmented Toggle */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">Call Conditions</span>
             <span className="text-xs text-[#7DD3FC] font-medium">
@@ -156,8 +160,8 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
         )}
 
         {/* 3. Topic Source Radio Group (No "My domain") */}
-        <div className="pt-5 border-t border-[#23303E]">
-          <fieldset className="space-y-2.5">
+        <div className="pt-4 sm:pt-5 border-t border-[#23303E]">
+          <fieldset className="space-y-2">
             <legend className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">Topic</legend>
 
             <div className="space-y-2">
@@ -165,7 +169,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
               <label
                 htmlFor="opi-topic-examiner"
                 aria-label="Examiner's choice — General everyday and societal topics matched to your level"
-                className={`flex items-start gap-3 rounded-xl border px-4 py-3 min-h-[52px] cursor-pointer transition-colors ${
+                className={`flex items-start gap-3 rounded-xl border px-3.5 sm:px-4 py-2.5 sm:py-3 min-h-[52px] cursor-pointer transition-colors ${
                   topicSource === 'examiner_choice'
                     ? 'border-[#D99B26] bg-[#D99B26]/10'
                     : 'border-[#23303E] bg-[#0B1117] hover:border-[#35495E]'
@@ -199,7 +203,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
                     ? `From today's brief: ${briefStory.title}`
                     : "From today's brief — Open-source story for Level 3 probe briefing"
                 }
-                className={`flex items-start gap-3 rounded-xl border px-4 py-3 min-h-[52px] cursor-pointer transition-colors ${
+                className={`flex items-start gap-3 rounded-xl border px-3.5 sm:px-4 py-2.5 sm:py-3 min-h-[52px] cursor-pointer transition-colors ${
                   topicSource === 'brief'
                     ? 'border-[#D99B26] bg-[#D99B26]/10'
                     : 'border-[#23303E] bg-[#0B1117] hover:border-[#35495E]'
@@ -240,6 +244,59 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
             </div>
           </fieldset>
         </div>
+
+        {/* 3b. Voice Input Mode: Hands-Free vs Push-to-Talk (blocks background noise) */}
+        {onChangeInputMode && (
+          <div data-testid="opi-voice-input-group" className="pt-4 sm:pt-5 border-t border-[#23303E] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">Voice Input</span>
+              <span className="text-xs text-[#7DD3FC] font-medium">
+                {inputMode === 'push_to_talk' ? 'Blocks background noise' : 'Automatic open mic'}
+              </span>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="OPI voice input mode"
+              className="grid grid-cols-2 p-1 rounded-xl bg-[#0B1117] border border-[#23303E]"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={inputMode === 'hands_free'}
+                data-testid="opi-input-hands-free"
+                onClick={() => onChangeInputMode('hands_free')}
+                className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold border transition-colors ${
+                  inputMode === 'hands_free'
+                    ? 'border-[#D99B26]/60 bg-[#D99B26]/15 text-[#F3C669]'
+                    : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC]'
+                }`}
+              >
+                Hands-Free
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={inputMode === 'push_to_talk'}
+                data-testid="opi-input-push-to-talk"
+                onClick={() => onChangeInputMode('push_to_talk')}
+                className={`min-h-[44px] px-3 py-2 rounded-lg text-sm font-semibold border transition-colors ${
+                  inputMode === 'push_to_talk'
+                    ? 'border-[#D99B26]/60 bg-[#D99B26]/15 text-[#F3C669]'
+                    : 'border-transparent text-[#94A3B8] hover:text-[#F8FAFC]'
+                }`}
+              >
+                Push-to-Talk
+              </button>
+            </div>
+
+            <p className="text-xs text-[#94A3B8] leading-relaxed">
+              {inputMode === 'push_to_talk'
+                ? 'Mic stays off until you hold or tap to speak — prevents TV and outside noise from interfering with transcription.'
+                : 'Mic opens automatically after each examiner question. You can switch to Push-to-Talk anytime during the call.'}
+            </p>
+          </div>
+        )}
 
         {/* 4. What to expect · ~15–20 min (5 steps, Role-play toggleable) */}
         <div className="space-y-3 pt-5 border-t border-[#23303E]">

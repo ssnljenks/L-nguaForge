@@ -379,3 +379,155 @@ export function createGeminiSpeechSynthesizer(getClient: () => GoogleGenAI = get
     return {audio, mimeType};
   };
 }
+
+// ---------------------------------------------------------------------------
+// Audio Transcription + Segment Windowing (gemini-3.5-transcribe)
+// ---------------------------------------------------------------------------
+
+export interface TranscribeAudioRequest {
+  model: string;
+  audio: Buffer;
+  mimeType: string;
+  language: 'es' | 'pt';
+  sourceName?: string;
+  budget: RetryBudget;
+  signal?: AbortSignal;
+}
+
+export interface TranscribeAudioResult {
+  transcript: string;
+  startSec: number;
+  endSec: number;
+  ilrLevel: string;
+  genre: string;
+  topic: string;
+  orientationLine: string;
+}
+
+/** Transcribes a bounded authentic audio slice into a verbatim target-language transcript and clean speech bounds. */
+export type TranscribeAudio = (request: TranscribeAudioRequest) => Promise<TranscribeAudioResult>;
+
+const TRANSCRIBE_SCHEMA: Schema = {
+  type: 'OBJECT' as unknown as Schema['type'],
+  properties: {
+    transcript: {type: 'STRING' as unknown as Schema['type']},
+    startSec: {type: 'NUMBER' as unknown as Schema['type']},
+    endSec: {type: 'NUMBER' as unknown as Schema['type']},
+    ilrLevel: {type: 'STRING' as unknown as Schema['type']},
+    genre: {type: 'STRING' as unknown as Schema['type']},
+    topic: {type: 'STRING' as unknown as Schema['type']},
+    orientationLine: {type: 'STRING' as unknown as Schema['type']},
+  },
+  required: ['transcript', 'startSec', 'endSec', 'ilrLevel', 'genre', 'topic', 'orientationLine'],
+};
+
+export function createGeminiAudioTranscriber(getClient: () => GoogleGenAI = getAiClient): TranscribeAudio {
+  return async (request) => {
+    const ai = getClient();
+    geminiBudget.assertAvailable();
+    const startedAt = Date.now();
+    let attempts = 0;
+    const langName = request.language === 'es' ? 'Spanish' : 'Portuguese';
+    const prompt = `Listen to this ${langName} audio recording${request.sourceName ? ` from "${request.sourceName}"` : ''} and prepare it for a DLPT-style listening comprehension passage.
+
+Return ONLY valid JSON with these fields:
+- transcript: A faithful, verbatim ${langName} transcript of ONE clean, self-contained spoken segment (roughly 35 to 120 seconds long, skipping any opening intro music, jingles, or brief station ID). Keep the speaker's exact words and punctuation in ${langName}. Never translate or summarize the transcript.
+- startSec: The timestamp in seconds (number >= 0) where that clean spoken segment begins in the audio file.
+- endSec: The timestamp in seconds (number > startSec) where that clean spoken segment ends cleanly at a sentence boundary.
+- ilrLevel: Estimate the true ILR listening level of the spoken passage as one of '1', '1+', '2', '2+', '3'. (1 = brief simple announcement/notice; 1+ = simple everyday factual statement; 2 = straightforward concrete news/report; 2+ = multi-part factual report with some analysis or contrasting views; 3 = abstract policy/opinion/nuanced discussion or fast authentic commentary).
+- genre: One of 'news_broadcast', 'radio_report', 'interview', 'dialogue', 'announcement', 'commentary'.
+- topic: One of 'society', 'politics', 'economy', 'culture', 'scitech', 'security'.
+- orientationLine: One concise DLPT-style English orientation sentence (e.g. "This passage is from a Spanish radio news broadcast about public transit.").`;
+
+    let response;
+    try {
+      response = await withRetry(
+        async (abortSignal) => {
+          attempts += 1;
+          geminiBudget.record();
+          try {
+            return await ai.models.generateContent({
+              model: request.model,
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: request.mimeType,
+                      data: request.audio.toString('base64'),
+                    },
+                  },
+                  {text: prompt},
+                ],
+              },
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: TRANSCRIBE_SCHEMA,
+                abortSignal,
+              },
+            });
+          } catch (err) {
+            if (!request.signal?.aborted) {
+              log.warn('gemini_transcribe_attempt_failed', {
+                model: request.model,
+                attempt: attempts,
+                kind: abortSignal.aborted ? 'timeout' : classifyGeminiError(err),
+                ...describeError(err),
+              });
+            }
+            throw err;
+          }
+        },
+        request.budget,
+        request.signal
+      );
+    } catch (err) {
+      if (!(err instanceof ClientAbortedError)) {
+        log.error('gemini_transcribe_failure', {
+          model: request.model,
+          attempts,
+          ms: Date.now() - startedAt,
+          kind: err instanceof UserFacingError && err.status === 504 ? 'timeout' : classifyGeminiError(err),
+          publicStatus: mapPublicError(err).status,
+          ...describeError(err),
+        });
+      }
+      throw err;
+    }
+
+    const parsed = parseModelJson(response.text, 'Could not transcribe this audio recording.');
+    const transcript = typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '';
+    if (!transcript) {
+      throw new UserFacingError(502, 'Audio transcription returned an empty transcript.');
+    }
+    const rawStart = Number(parsed.startSec);
+    const rawEnd = Number(parsed.endSec);
+    const startSec = Number.isFinite(rawStart) && rawStart >= 0 ? Math.round(rawStart * 10) / 10 : 0;
+    const endSec = Number.isFinite(rawEnd) && rawEnd > startSec ? Math.round(rawEnd * 10) / 10 : 0;
+
+    log.info('gemini_transcribe_call', {
+      model: request.model,
+      attempts,
+      ms: Date.now() - startedAt,
+      audioBytes: request.audio.length,
+      mimeType: request.mimeType,
+      transcriptChars: transcript.length,
+      startSec,
+      endSec,
+      ...usageFields(response),
+    });
+
+    return {
+      transcript,
+      startSec,
+      endSec,
+      ilrLevel: typeof parsed.ilrLevel === 'string' ? parsed.ilrLevel : '2',
+      genre: typeof parsed.genre === 'string' ? parsed.genre : 'radio_report',
+      topic: typeof parsed.topic === 'string' ? parsed.topic : 'society',
+      orientationLine:
+        typeof parsed.orientationLine === 'string' && parsed.orientationLine.trim()
+          ? parsed.orientationLine.trim()
+          : `This passage is from a ${langName} audio recording.`,
+    };
+  };
+}
+

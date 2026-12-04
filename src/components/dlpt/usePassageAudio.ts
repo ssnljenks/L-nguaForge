@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import type {TargetLanguage} from '../../types';
+import type {DlptAudioClip, TargetLanguage} from '../../types';
 import {
   describeNaturalFetchError,
   describeNaturalPlaybackError,
   fetchNaturalSpeechAudio,
   installNaturalAudioUnlock,
   isNaturalSpeechAvailable,
+  playBoundedAudioClip,
   playNaturalAudioBlob,
   primeNaturalAudioElement,
   stopNaturalAudio,
@@ -31,11 +32,13 @@ export interface PassageAudioState {
   playNumber: number;
   /** Completed plays per passage. */
   playsDone: Record<string, number>;
-  /** Which voice is playing or was heard last: Gemini natural voice or the device's built-in voice. */
+  /** Which audio source is playing or was heard last: real recording, Gemini natural voice, or device voice. */
   voice: PassageAudioVoice;
   error: string | null;
   /** Specific stage reason shown under an audio error (never contains keys or passage text). */
   errorDetails: string | null;
+  elapsedSec: number;
+  durationSec: number;
 }
 
 interface PlayRequest {
@@ -48,6 +51,8 @@ interface PlayRequest {
   tone: boolean;
   /** Use Gemini's natural voice when it is available (else the device voice). */
   natural: boolean;
+  /** Authentic bounded recording (broadcast feed or shared unit bank) when available. */
+  audioClip?: DlptAudioClip;
   onFinished?: () => void;
 }
 
@@ -78,6 +83,8 @@ export function usePassageAudio() {
     voice: null,
     error: null,
     errorDetails: null,
+    elapsedSec: 0,
+    durationSec: 0,
   });
   const runRef = useRef(0);
   const resumeRef = useRef<(() => void) | null>(null);
@@ -88,7 +95,7 @@ export function usePassageAudio() {
     resumeRef.current = null;
     stopNaturalAudio();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-    setState((prev) => ({...prev, status: 'idle', error: null, errorDetails: null}));
+    setState((prev) => ({...prev, status: 'idle', error: null, errorDetails: null, elapsedSec: 0}));
   }, []);
 
   const clearError = useCallback(() => {
@@ -124,9 +131,14 @@ export function usePassageAudio() {
       passageId: req.passageId,
       status: 'loading',
       playNumber: baseDone + 1,
-      voice: null,
+      voice: req.audioClip ? 'real' : null,
       error: null,
       errorDetails: null,
+      elapsedSec: 0,
+      durationSec:
+        req.audioClip && req.audioClip.endSec > req.audioClip.startSec
+          ? req.audioClip.endSec - req.audioClip.startSec
+          : (req.audioClip?.durationSec ?? 0),
     }));
 
     const logError = (stage: string, info: Record<string, unknown>) => {
@@ -149,6 +161,32 @@ export function usePassageAudio() {
             });
           },
         });
+      });
+
+    const playAudioClip = (
+      clip: DlptAudioClip,
+      onProgress: (elapsedSec: number, durationSec: number) => void
+    ): Promise<ChunkPlaybackResult> =>
+      new Promise((resolve) => {
+        playBoundedAudioClip(
+          clip.url,
+          {startSec: clip.startSec, endSec: clip.endSec},
+          {
+            onProgress,
+            onEnd: () => resolve({outcome: 'ended'}),
+            onBlocked: () => resolve({outcome: 'blocked', detail: 'playback blocked by the browser'}),
+            onError: (err) => {
+              const mediaCode =
+                err && typeof err === 'object' && 'mediaErrorCode' in err
+                  ? Number((err as {mediaErrorCode?: unknown}).mediaErrorCode)
+                  : undefined;
+              resolve({
+                outcome: 'error',
+                detail: describeNaturalPlaybackError(err, Number.isFinite(mediaCode) ? mediaCode : undefined),
+              });
+            },
+          }
+        );
       });
 
     const speakDevice = (text: string, lang: string): Promise<ChunkPlaybackResult> => {
@@ -177,6 +215,7 @@ export function usePassageAudio() {
         tone: req.tone,
         natural: req.natural,
         baseDone,
+        audioClip: req.audioClip,
         onFinished: req.onFinished,
       },
       {
@@ -194,6 +233,7 @@ export function usePassageAudio() {
           }),
         describeFetchError: describeNaturalFetchError,
         playNatural,
+        playAudioClip,
         speakDevice,
         playTone,
         waitForResume: () =>
@@ -209,7 +249,7 @@ export function usePassageAudio() {
           playsDoneRef.current = {...playsDoneRef.current, [req.passageId]: completed};
           setState((prev) => ({
             ...prev,
-            playsDone: {...prev.playsDone, [req.passageId]: completed},
+            playsDone: {...playsDoneRef.current},
           }));
         },
         onLogError: logError,

@@ -32,10 +32,19 @@ test('remembered choices are restored, and anything invalid falls back to the de
     topic: 'economy',
     workFocus: true,
     timer: true,
+    audioPreference: 'real_only',
   };
   assert.deepEqual(sanitizeDlptSetup(stored), stored);
   assert.deepEqual(
-    sanitizeDlptSetup({skill: 'speaking', level: '4', length: 'huge', mode: 'exam', topic: 'sports', workFocus: 'yes'}),
+    sanitizeDlptSetup({
+      skill: 'speaking',
+      level: '4',
+      length: 'huge',
+      mode: 'exam',
+      topic: 'sports',
+      workFocus: 'yes',
+      audioPreference: 'invalid_mode',
+    }),
     DEFAULT_DLPT_SETUP
   );
   assert.equal(sanitizeDlptSetup(null), undefined);

@@ -1,7 +1,8 @@
-import React, {useMemo, useState} from 'react';
-import {BookmarkPlus, Check, MessageSquare, RotateCcw, Settings2} from 'lucide-react';
-import type {BriefItem, DlptDrillResult, MissionConfig, VocabItem} from '../../types';
+import React, {useEffect, useMemo, useState} from 'react';
+import {BookmarkPlus, Check, MessageSquare, Play, RotateCcw, Settings2, Square} from 'lucide-react';
+import type {BriefItem, DlptDrillResult, DlptPassage, MissionConfig, VocabItem} from '../../types';
 import {type SaveVocabFn, useWordLookup} from '../../hooks/useWordLookup';
+import {playBoundedAudioClip, primeNaturalAudioElement, stopNaturalAudio} from '../../services/ttsService';
 import type {DlptSessionState} from '../../utils/dlptSession';
 import {accuracyByType, missedVocabulary} from '../../utils/dlptScoring';
 import {DLPT_MODE_INFO, SKILL_LABELS} from '../../utils/dlptSetup';
@@ -48,9 +49,33 @@ export const DlptResults: React.FC<DlptResultsProps> = ({
   );
   const unsaved = missed.filter((w) => !savedTerms.has(w.term.toLowerCase()));
   const [justSaved, setJustSaved] = useState(false);
+  const [replayingId, setReplayingId] = useState<string | null>(null);
   const errorsLogged = result.outcomes.filter((o) => o.answered && !o.correct && o.trapType).length;
   const wordLookup = useWordLookup({config, vocabItems, onSaveVocab, vocabSource: 'brief', omitDomain: true});
   const loaded = session.lineup.filter((e) => e.payload);
+
+  useEffect(() => () => stopNaturalAudio(), []);
+
+  const toggleReplay = (passage: DlptPassage) => {
+    const clip = passage.audioClip;
+    if (!clip) return;
+    if (replayingId === passage.id) {
+      stopNaturalAudio();
+      setReplayingId(null);
+      return;
+    }
+    primeNaturalAudioElement();
+    setReplayingId(passage.id);
+    playBoundedAudioClip(
+      clip.url,
+      {startSec: clip.startSec, endSec: clip.endSec},
+      {
+        onEnd: () => setReplayingId((cur) => (cur === passage.id ? null : cur)),
+        onBlocked: () => setReplayingId((cur) => (cur === passage.id ? null : cur)),
+        onError: () => setReplayingId((cur) => (cur === passage.id ? null : cur)),
+      }
+    );
+  };
 
   const saveWords = () => {
     for (const w of unsaved) {
@@ -202,6 +227,26 @@ export const DlptResults: React.FC<DlptResultsProps> = ({
                 </p>
                 <p className="text-xs italic text-[#94A3B8]">{p.passage.orientationLine}</p>
                 <DlptSourceLine passage={p.passage} listening={session.skill === 'listening'} />
+                {session.skill === 'listening' && p.passage.audioClip && (
+                  <button
+                    type="button"
+                    data-testid="dlpt-results-replay-audio"
+                    onClick={() => toggleReplay(p.passage)}
+                    className="inline-flex items-center gap-2 px-3.5 min-h-[44px] rounded-xl border border-[#D99B26]/50 bg-[#D99B26]/10 text-xs font-semibold text-[#F3C669] hover:bg-[#D99B26]/20 transition-colors"
+                  >
+                    {replayingId === p.passage.id ? (
+                      <>
+                        <Square className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Stop recording</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Replay recording while reading</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <div
                   lang={p.passage.language}
                   className="p-3.5 rounded-xl bg-[#111922] border border-[#23303E] text-[15px] text-[#F8FAFC] leading-relaxed whitespace-pre-line"

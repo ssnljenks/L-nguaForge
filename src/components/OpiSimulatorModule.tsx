@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {getFunctionLevel, type IlrFunctionKey} from '../data/ilrSpeakingLevels';
 import type {
   BriefItem,
+  LiveInputMode,
   MissionConfig,
   OpiCallMode,
   OpiFocusLevel,
@@ -16,11 +17,13 @@ import type {
   VocabItem,
 } from '../types';
 import {getDialectInfo} from '../utils/ilrLogic';
+import {normalizeLiveInputMode} from '../utils/liveMicGate';
 import {
   determineNextOpiStep,
   OPI_STANDARD_DURATION_SECONDS,
   OPI_TARGETED_RETRY_DURATION_SECONDS,
 } from '../utils/opiLogic';
+import {mergePttDraft, shouldAutoListenInOpi} from '../utils/opiPushToTalk';
 import {saveLastOpiAudio} from '../utils/opiAudioStore';
 import {fetchRoleplayScenario, requestOpiTurn, requestRoleplayTurn} from '../services/api';
 import {ApiRequestError} from '../services/http';
@@ -45,6 +48,7 @@ interface OpiSimulatorModuleProps {
   onCallActiveChange?: (active: boolean) => void;
   onSaveVocab: SaveVocabFn;
   onCompleteSession: (session: OpiSession) => void;
+  onUpdateConfig?: (patch: Partial<MissionConfig>) => void;
   onOpenPermissions?: () => void;
 }
 
@@ -57,9 +61,11 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   onCallActiveChange,
   onSaveVocab,
   onCompleteSession,
+  onUpdateConfig,
   onOpenPermissions,
 }) => {
   const dialectInfo = getDialectInfo(config.language, config.dialect);
+  const inputMode = normalizeLiveInputMode(config.liveInputMode);
 
   // Setup preferences — Exam mode default, Focus adaptive default, Role-play ON default, Examiner's choice default
   const [callMode, setCallMode] = useState<OpiCallMode>('exam');
@@ -97,6 +103,9 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
 
   const callActiveRef = useRef(false);
   const isMutedRef = useRef(false);
+  const inputModeRef = useRef<LiveInputMode>(inputMode);
+  const draftResponseRef = useRef('');
+  const pttBaseDraftRef = useRef('');
   const messagesRef = useRef<OpiMessage[]>([]);
   const assessmentsRef = useRef<TurnAssessment[]>([]);
   const elapsedRef = useRef(0);
@@ -106,6 +115,14 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   const roleplayComplicationRef = useRef(false);
   const roleplayResolvedRef = useRef(false);
   const lastConsumedRetryTokenRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    inputModeRef.current = inputMode;
+  }, [inputMode]);
+
+  useEffect(() => {
+    draftResponseRef.current = draftResponse;
+  }, [draftResponse]);
 
   useEffect(() => {
     callActiveRef.current = callActive;
@@ -147,19 +164,32 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     return () => window.clearInterval(id);
   }, [sessionStartedAt, callActive]);
 
-  // Mirror speech recognition transcript into draftResponse while listening
+  // Mirror speech recognition transcript into draftResponse while listening (appending cleanly across PTT bursts)
   useEffect(() => {
     if (!callActive) return;
     const combined = `${stt.finalTranscript} ${stt.interimTranscript}`.trim();
     if (combined) {
-      setDraftResponse(combined);
+      setDraftResponse(
+        inputModeRef.current === 'push_to_talk'
+          ? mergePttDraft(pttBaseDraftRef.current, stt.finalTranscript, stt.interimTranscript)
+          : combined
+      );
     }
   }, [callActive, stt.finalTranscript, stt.interimTranscript]);
 
   const candidateTurns = useMemo(() => messages.filter((m) => m.role === 'candidate').length, [messages]);
 
   const startListeningIfUnmuted = useCallback(() => {
-    if (!callActiveRef.current || isMutedRef.current || !stt.supported) return;
+    if (
+      !shouldAutoListenInOpi({
+        inputMode: inputModeRef.current,
+        callActive: callActiveRef.current,
+        isMuted: isMutedRef.current,
+        sttSupported: stt.supported,
+      })
+    ) {
+      return;
+    }
     stt.resetTranscript();
     stt.startListening({lang: dialectInfo.bcp47, continuous: true});
   }, [dialectInfo.bcp47, stt]);
@@ -219,7 +249,8 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       stt.stopListening();
       stt.resetTranscript();
       wordLookup.close();
-      callAudio.setMuted(false);
+      pttBaseDraftRef.current = '';
+      callAudio.setMuted(inputModeRef.current === 'push_to_talk');
 
       setActiveTargetFunction(targetFn);
       setDurationTargetSeconds(targetDuration);
@@ -323,6 +354,10 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     stt.stopListening();
     stt.resetTranscript();
     tts.stop();
+    pttBaseDraftRef.current = '';
+    if (inputModeRef.current === 'push_to_talk') {
+      callAudio.setMuted(true);
+    }
     setDraftResponse('');
     setApiError(null);
 
@@ -588,11 +623,58 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     const nextMuted = callAudio.toggleMuted();
     if (nextMuted) {
       stt.stopListening();
-    } else if (!tts.isSpeaking && !isThinking && stt.supported) {
+    } else if (inputModeRef.current !== 'push_to_talk' && !tts.isSpeaking && !isThinking && stt.supported) {
       stt.resetTranscript();
       stt.startListening({lang: dialectInfo.bcp47, continuous: true});
     }
   };
+
+  const handlePttStart = useCallback((): boolean => {
+    if (!callActiveRef.current || isThinking || !stt.supported) return false;
+    if (tts.isSpeaking) tts.stop();
+    pttBaseDraftRef.current = draftResponseRef.current.trim();
+    callAudio.setMuted(false);
+    stt.resetTranscript();
+    const started = stt.startListening({lang: dialectInfo.bcp47, continuous: true});
+    if (!started) {
+      callAudio.setMuted(true);
+      return false;
+    }
+    return true;
+  }, [callAudio, dialectInfo.bcp47, isThinking, stt, tts]);
+
+  const handlePttEnd = useCallback(
+    (options?: {cancel?: boolean}) => {
+      callAudio.setMuted(true);
+      if (options?.cancel) {
+        stt.abortListening();
+        setDraftResponse(pttBaseDraftRef.current);
+      } else {
+        stt.stopListening();
+      }
+    },
+    [callAudio, stt]
+  );
+
+  const handleChangeInputMode = useCallback(
+    (next: LiveInputMode) => {
+      inputModeRef.current = next;
+      onUpdateConfig?.({liveInputMode: next});
+      if (!callActiveRef.current) return;
+      if (next === 'push_to_talk') {
+        stt.stopListening();
+        callAudio.setMuted(true);
+      } else {
+        pttBaseDraftRef.current = '';
+        callAudio.setMuted(false);
+        if (!tts.isSpeaking && !isThinking && stt.supported) {
+          stt.resetTranscript();
+          stt.startListening({lang: dialectInfo.bcp47, continuous: true});
+        }
+      }
+    },
+    [callAudio, dialectInfo.bcp47, isThinking, onUpdateConfig, stt, tts.isSpeaking]
+  );
 
   const handleRepeatExaminer = async () => {
     if (isThinking) return;
@@ -601,6 +683,9 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
 
     stt.stopListening();
     tts.stop();
+    if (inputModeRef.current === 'push_to_talk') {
+      callAudio.setMuted(true);
+    }
     setApiError(null);
 
     setIsThinking(true);
@@ -738,6 +823,10 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         onChangeDraft={setDraftResponse}
         onSendResponse={handleSendResponse}
         onToggleMute={handleToggleMute}
+        inputMode={inputMode}
+        onChangeInputMode={handleChangeInputMode}
+        onPttStart={handlePttStart}
+        onPttEnd={handlePttEnd}
         onRepeatExaminer={handleRepeatExaminer}
         onEndCall={handleEndCall}
         onSpeakText={(text) =>
@@ -764,6 +853,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       focusLevel={focusLevel}
       includeRoleplay={includeRoleplay}
       topicSource={topicSource}
+      inputMode={inputMode}
       briefStory={briefStory}
       isStarting={isThinking}
       error={apiError}
@@ -771,6 +861,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       onChangeFocusLevel={setFocusLevel}
       onChangeIncludeRoleplay={setIncludeRoleplay}
       onChangeTopicSource={setTopicSource}
+      onChangeInputMode={handleChangeInputMode}
       onStartCall={() => void launchCall()}
     />
   );

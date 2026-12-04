@@ -71,7 +71,7 @@ export function timeBudgetSeconds(plannedQuestions: number, skill: DlptSkill, la
 
 const levelDistance = (a: BriefIlrLevel, b: BriefIlrLevel) => Math.abs(ILR_RANK[a] - ILR_RANK[b]);
 
-/** The unused pool item closest to `level` (newest first among equals). */
+/** The unused pool item closest to `level` (authentic audio first, then newest among equals). */
 export function pickClosestItem(
   pool: readonly DlptPoolItem[],
   used: ReadonlySet<string>,
@@ -80,13 +80,22 @@ export function pickClosestItem(
   let best: DlptPoolItem | null = null;
   for (const item of pool) {
     if (used.has(item.id)) continue;
-    if (
-      !best ||
-      levelDistance(item.ilrLevel, level) < levelDistance(best.ilrLevel, level) ||
-      (levelDistance(item.ilrLevel, level) === levelDistance(best.ilrLevel, level) &&
-        item.publishedAt > best.publishedAt)
-    ) {
+    if (!best) {
       best = item;
+      continue;
+    }
+    const dist = levelDistance(item.ilrLevel, level);
+    const bestDist = levelDistance(best.ilrLevel, level);
+    if (dist < bestDist) {
+      best = item;
+      continue;
+    }
+    if (dist === bestDist) {
+      const itemReal = item.hasRealAudio ? 1 : 0;
+      const bestReal = best.hasRealAudio ? 1 : 0;
+      if (itemReal > bestReal || (itemReal === bestReal && item.publishedAt > best.publishedAt)) {
+        best = item;
+      }
     }
   }
   return best;

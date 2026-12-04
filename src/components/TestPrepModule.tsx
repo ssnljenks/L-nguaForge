@@ -48,6 +48,7 @@ interface TestPrepModuleProps {
   onSaveRedo: (sessionId: string, record: OpiRedoRecord) => void;
   onLogHistory: (entry: DrillHistoryEntry) => void;
   onAppendErrorEvents?: AppendErrorEventsFn;
+  onUpdateConfig?: (patch: Partial<MissionConfig>) => void;
   onOpenPermissions?: () => void;
 }
 
@@ -78,6 +79,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
   onSaveRedo,
   onLogHistory,
   onAppendErrorEvents,
+  onUpdateConfig,
   onOpenPermissions,
 }) => {
   const activeLanguageSessionCount = filterItemsByLanguage(sessions, config.language).length;
@@ -144,6 +146,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
           onCallActiveChange={handleCallActiveChange}
           onSaveVocab={onSaveVocab}
           onCompleteSession={onCompleteOpiSession}
+          onUpdateConfig={onUpdateConfig}
           onOpenPermissions={onOpenPermissions}
         />
       </Suspense>
@@ -238,6 +241,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
         onCallActiveChange={handleCallActiveChange}
         onSaveVocab={onSaveVocab}
         onCompleteSession={onCompleteOpiSession}
+        onUpdateConfig={onUpdateConfig}
         onOpenPermissions={onOpenPermissions}
       />
 

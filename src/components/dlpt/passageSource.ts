@@ -1,5 +1,6 @@
 import type {
   BriefTopic,
+  DlptAudioPreference,
   DlptPassagePayload,
   DlptPoolItem,
   DlptPracticeLevel,
@@ -18,11 +19,13 @@ export interface DlptPoolRequest {
   topic: 'all' | BriefTopic;
   workFocus: boolean;
   userDomain?: MilitaryDomain;
+  audioPreference?: DlptAudioPreference;
 }
 
 export interface DlptPoolResult {
   items: DlptPoolItem[];
   practiceFallback: boolean;
+  realAudioCount?: number;
   /** The server could not be reached: the pool is the passages saved on this device. */
   offline?: boolean;
 }
@@ -34,8 +37,8 @@ export interface DlptPassageSource {
 }
 
 /**
- * The DLPT tab's source: real RSS passages cut to the level and validated questions from /api/dlpt, saved on the
- * device as they are used so a set can run offline from saved passages.
+ * The DLPT tab's source: real broadcast/unit audio and RSS passages cut to the level with validated questions from
+ * /api/dlpt, saved on the device as they are used so a set can run offline from saved passages.
  */
 export const serverPassageSource: DlptPassageSource = {
   async loadPool(req) {
@@ -47,12 +50,19 @@ export const serverPassageSource: DlptPassageSource = {
         userDomain: req.userDomain,
         level: req.level,
         skill: req.skill,
+        audioPreference: req.audioPreference,
         count: req.count,
       });
-      return {items: res.items, practiceFallback: res.practiceFallback};
+      return {
+        items: res.items,
+        practiceFallback: res.practiceFallback,
+        realAudioCount: res.realAudioCount,
+      };
     } catch (err) {
       const saved = cachedPool(req.language, req.skill).filter((i) => req.topic === 'all' || i.topic === req.topic);
-      if (saved.length > 0) return {items: saved, practiceFallback: false, offline: true};
+      if (saved.length > 0 && req.audioPreference !== 'real_only') {
+        return {items: saved, practiceFallback: false, offline: true};
+      }
       throw err instanceof Error && typeof navigator !== 'undefined' && navigator.onLine === false
         ? new Error('You are offline and no passages are saved on this device yet. Connect once to save some.')
         : err;

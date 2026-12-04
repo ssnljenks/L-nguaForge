@@ -586,7 +586,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="sm:col-span-2 space-y-1.5">
             <label htmlFor="settings-live-input-mode" className="text-xs font-medium text-[#CBD5E1]">
-              Live Voice Mode (Talk)
+              Voice Input Mode (Talk &amp; OPI)
             </label>
             <select
               id="settings-live-input-mode"

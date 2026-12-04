@@ -373,8 +373,32 @@ export type BriefTopic = 'society' | 'politics' | 'economy' | 'culture' | 'scite
 /** ILR level of a passage. 1 and 1+ exist for the DLPT tab's lower-range practice; feed analysis rates 1 to 3+. */
 export type BriefIlrLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 
-/** Where a Brief item comes from: a publisher's RSS feed, or a LinguaForge practice passage (not real news). */
-export type BriefSourceKind = 'feed' | 'practice';
+/** Where a Brief/DLPT item comes from: a publisher's RSS feed, the shared unit bank, or a LinguaForge practice passage. */
+export type BriefSourceKind = 'feed' | 'practice' | 'unit_bank';
+
+export type DlptAudioPreference = 'prefer_real' | 'real_only';
+
+export type DlptAudioOrigin = 'broadcast_audio' | 'unit_bank_audio';
+
+export type DlptPassageGenre =
+  | 'news_broadcast'
+  | 'radio_report'
+  | 'interview'
+  | 'dialogue'
+  | 'announcement'
+  | 'commentary'
+  | 'article';
+
+export interface DlptAudioClip {
+  /** Same-origin bounded audio URL (e.g. /api/dlpt/audio/<id>). */
+  url: string;
+  /** Start of the tested spoken segment, in seconds. */
+  startSec: number;
+  /** End of the tested spoken segment, in seconds (0 or omitted means play to end of clip). */
+  endSec: number;
+  origin: DlptAudioOrigin;
+  durationSec?: number;
+}
 
 export interface BriefItem {
   id: string;
@@ -404,8 +428,10 @@ export interface BriefItem {
    * with no transcript). DLPT drills and Gist are only offered for drillable items. Absent = drillable.
    */
   drillable?: boolean;
-  /** Origin of the item: a publisher's RSS feed, or a labelled LinguaForge practice passage. */
+  /** Origin of the item: a publisher's RSS feed, shared unit bank, or a labelled LinguaForge practice passage. */
   sourceKind?: BriefSourceKind;
+  /** Optional genre classification (radio_report, interview, dialogue, announcement, etc.). */
+  genre?: DlptPassageGenre;
 }
 
 export type DlptQuestionType = 'main_idea' | 'detail' | 'inference' | 'vocabulary_in_context' | 'speaker_attitude';
@@ -438,6 +464,8 @@ export interface DlptSetup {
   workFocus: boolean;
   /** Count down the set's share of the real 3-hour time limit. */
   timer: boolean;
+  /** Listening only: prefer authentic broadcast/unit recordings with real-article voice fallback, or require real audio only. */
+  audioPreference?: DlptAudioPreference;
 }
 
 /** A candidate passage for the DLPT tab (metadata only; the text comes with its questions). */
@@ -458,6 +486,10 @@ export interface DlptPoolItem {
   orientationLine: string;
   /** Short English summary (used to retell the story in an OPI). */
   summary?: string;
+  /** True when the passage can be played from a real native recording (broadcast feed or shared unit bank). */
+  hasRealAudio?: boolean;
+  audioOrigin?: DlptAudioOrigin;
+  genre?: DlptPassageGenre;
 }
 
 export interface DlptPoolResponse {
@@ -465,6 +497,8 @@ export interface DlptPoolResponse {
   lastRefreshedAt: string;
   /** True when no real RSS passage was available and the labelled practice passages are served instead. */
   practiceFallback: boolean;
+  /** Number of items in this pool backed by authentic recorded audio. */
+  realAudioCount?: number;
 }
 
 /** One passage of a DLPT set: the real text the questions test, unmodified, with its source. */
@@ -477,7 +511,7 @@ export interface DlptPassage {
   licenseName?: string;
   licenseUrl?: string;
   sourceKind: BriefSourceKind;
-  /** rss = the publisher's feed text; article = opening of the linked article (fetched on demand); practice = not real news. */
+  /** rss = the publisher's feed text; article = opening of the linked article (fetched on demand); practice = not real news; transcript = verified audio transcript. */
   passageSource: 'rss' | 'article' | 'practice' | 'transcript';
   language: TargetLanguage;
   dialectId: string;
@@ -489,6 +523,9 @@ export interface DlptPassage {
   orientationLine: string;
   text: string;
   words: number;
+  /** Present on Listening passages backed by a real native recording instead of synthesized TTS. */
+  audioClip?: DlptAudioClip;
+  genre?: DlptPassageGenre;
 }
 
 export interface DlptPassagePayload {

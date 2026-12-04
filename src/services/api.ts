@@ -284,6 +284,7 @@ export async function fetchDlptPool(params: {
   userDomain?: MilitaryDomain;
   level?: DlptPracticeLevel;
   skill?: DlptSkill;
+  audioPreference?: 'prefer_real' | 'real_only';
   count?: number;
 }): Promise<DlptPoolResponse> {
   const query = new URLSearchParams({language: params.language});
@@ -294,6 +295,7 @@ export async function fetchDlptPool(params: {
   }
   if (params.level) query.set('level', params.level);
   if (params.skill) query.set('skill', params.skill);
+  if (params.audioPreference === 'real_only') query.set('audioPreference', 'real_only');
   if (typeof params.count === 'number' && params.count > 0) query.set('count', String(params.count));
   return getJson(`/api/dlpt/pool?${query.toString()}`, 20_000);
 }

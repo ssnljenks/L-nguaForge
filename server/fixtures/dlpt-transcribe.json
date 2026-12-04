@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "language": "es",
+      "transcript": "El ministerio de cultura anunció hoy una reforma del programa nacional de archivos sonoros para digitalizar grabaciones históricas de emisoras regionales. La iniciativa comenzará en abril con el apoyo de cuatro universidades públicas y permitirá que investigadores, docentes y estudiantes consulten entrevistas, crónicas y boletines antiguos de forma gratuita desde cualquier ciudad. Los responsables del proyecto explicaron que muchas cintas magnéticas corren riesgo de deterioro por la humedad, aunque varios archiveros independientes advirtieron que el presupuesto asignado apenas cubre la mitad del catálogo catalogado hasta la fecha y pidieron un plan plurianual estable.",
+      "startSec": 0,
+      "endSec": 1.2,
+      "ilrLevel": "2+",
+      "genre": "radio_report",
+      "topic": "culture",
+      "orientationLine": "This passage is from a Spanish public radio report about digitizing regional broadcast archives."
+    },
+    {
+      "language": "pt",
+      "transcript": "A rádio pública anunciou esta manhã um programa para digitalizar gravações históricas de emissoras regionais em todo o país. O projeto começa em abril em parceria com universidades estaduais e vai liberar entrevistas, reportagens e boletins antigos para consulta gratuita pela internet. Os coordenadores afirmaram que muitas fitas correm risco de desgaste com o tempo, enquanto pesquisadores independentes destacaram que a verba atual cobre apenas parte do acervo já identificado e defenderam financiamento contínuo nos próximos anos.",
+      "startSec": 0,
+      "endSec": 1.2,
+      "ilrLevel": "2+",
+      "genre": "radio_report",
+      "topic": "culture",
+      "orientationLine": "This passage is from a Portuguese public radio report about digitizing historical regional broadcasts."
+    }
+  ]
+}

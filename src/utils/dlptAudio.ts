@@ -1,10 +1,10 @@
-import type {TargetLanguage} from '../types.ts';
+import type {DlptAudioClip, TargetLanguage} from '../types.ts';
 import {speechLangFor} from './dlptPassage.ts';
 import {splitIntoSpeechChunks} from './dlptSession.ts';
 
 export type PassageAudioStatus = 'idle' | 'loading' | 'playing' | 'tone' | 'blocked' | 'error';
 
-export type PassageAudioVoice = 'natural' | 'device' | null;
+export type PassageAudioVoice = 'real' | 'natural' | 'device' | null;
 
 export interface PassageAudioStateUpdate {
   status: PassageAudioStatus;
@@ -12,6 +12,15 @@ export interface PassageAudioStateUpdate {
   voice: PassageAudioVoice;
   error: string | null;
   errorDetails: string | null;
+  elapsedSec?: number;
+  durationSec?: number;
+}
+
+export function formatClipClock(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export type ChunkPlaybackResult =
@@ -381,6 +390,8 @@ export interface PassageAudioRunRequest {
   tone: boolean;
   natural: boolean;
   baseDone: number;
+  /** Present when this Listening passage has an authentic recorded clip instead of synthesized TTS. */
+  audioClip?: DlptAudioClip;
   onFinished?: () => void;
 }
 
@@ -392,6 +403,10 @@ export interface PassageAudioDeps {
   fetchNatural: (chunkText: string, lang: string) => Promise<string>;
   describeFetchError: (err: unknown) => string;
   playNatural: (url: string) => Promise<ChunkPlaybackResult>;
+  playAudioClip?: (
+    clip: DlptAudioClip,
+    onProgress: (elapsedSec: number, durationSec: number) => void
+  ) => Promise<ChunkPlaybackResult>;
   speakDevice: (chunkText: string, lang: string) => Promise<ChunkPlaybackResult>;
   playTone: () => Promise<void>;
   waitForResume: () => Promise<void>;
@@ -402,17 +417,83 @@ export interface PassageAudioDeps {
 
 /**
  * Orchestrates DLPT listening audio playback:
- * 1) Fetches Gemini natural voice chunks if enabled, online, and not backed off.
+ * 0) If `req.audioClip` is present, streams the authentic bounded recording directly (zero TTS calls),
+ *    preserving Test-like 2-play + tone rules and reporting live elapsed/total clip time.
+ * 1) Otherwise fetches Gemini natural voice chunks if enabled, online, and not backed off.
  * 2) If natural voice is unavailable, fails to fetch, or fails to decode/play, falls back immediately to the
  *    device voice with `voice: 'device'` (no error banner while device voice works).
  * 3) Pauses cleanly in `'blocked'` state with tap-to-continue when autoplay is refused.
- * 4) Emits `'error'` with a concise, safe `errorDetails` line ONLY when both voices fail (or device voice fails
- *    when natural voice is off).
+ * 4) Emits `'error'` with a concise, safe `errorDetails` line ONLY when playback fails.
  */
 export async function runPassageAudioPlayback(
   req: PassageAudioRunRequest,
   deps: PassageAudioDeps
 ): Promise<void> {
+  if (req.audioClip && deps.playAudioClip) {
+    const clip = req.audioClip;
+    const initialDuration =
+      clip.endSec > clip.startSec ? clip.endSec - clip.startSec : (clip.durationSec ?? 0);
+
+    for (let n = 1; n <= req.times; n++) {
+      const currentPlayNumber = req.baseDone + n;
+      if (n > 1 && req.tone) {
+        deps.onState({status: 'tone', playNumber: currentPlayNumber, voice: 'real'});
+        await deps.playTone();
+        if (!deps.alive()) return;
+      }
+
+      for (;;) {
+        deps.onState({
+          status: 'playing',
+          playNumber: currentPlayNumber,
+          voice: 'real',
+          error: null,
+          errorDetails: null,
+          elapsedSec: 0,
+          durationSec: initialDuration,
+        });
+
+        const result = await deps.playAudioClip(clip, (elapsedSec, durationSec) => {
+          if (!deps.alive()) return;
+          deps.onState({voice: 'real', elapsedSec, durationSec});
+        });
+        if (!deps.alive()) return;
+
+        if (result.outcome === 'blocked') {
+          deps.onState({status: 'blocked', voice: 'real', errorDetails: result.detail});
+          await deps.waitForResume();
+          if (!deps.alive()) return;
+          continue;
+        }
+
+        if (result.outcome === 'error') {
+          deps.onLogError?.('real_audio_playback_failed', {
+            passageId: req.passageId,
+            origin: clip.origin,
+            language: req.language,
+            detail: result.detail,
+          });
+          deps.onState({
+            status: 'error',
+            voice: 'real',
+            error: 'The real audio recording could not play on this device.',
+            errorDetails: result.detail,
+          });
+          return;
+        }
+
+        break;
+      }
+
+      deps.onPlayCompleted(req.baseDone + n);
+    }
+
+    if (!deps.alive()) return;
+    deps.onState({status: 'idle', error: null, errorDetails: null});
+    req.onFinished?.();
+    return;
+  }
+
   const chunks = splitIntoSpeechChunks(req.text, NATURAL_SPEECH_CHUNK_MAX_CHARS);
   const lang = speechLangFor(req.language, req.dialect);
 

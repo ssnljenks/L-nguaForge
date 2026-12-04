@@ -396,3 +396,121 @@ test('describeDeviceSpeechError and formatAudioFailureDetails produce clean, ded
     'playback blocked by the browser'
   );
 });
+
+test('runPassageAudioPlayback plays bounded real-audio clips twice with tone and zero TTS calls in Test-like mode', async () => {
+  const stages: string[] = [];
+  const completed: number[] = [];
+  const updates: Array<Partial<PassageAudioStateUpdate>> = [];
+  let fetchNaturalCalls = 0;
+  let speakDeviceCalls = 0;
+  let finished = false;
+
+  await runPassageAudioPlayback(
+    {
+      passageId: 'real-broadcast-1',
+      text: 'Transcripción verificada de la emisora pública.',
+      language: 'es',
+      dialect: 'mexican',
+      times: 2,
+      tone: true,
+      natural: true,
+      baseDone: 0,
+      audioClip: {
+        url: '/api/dlpt/audio/real-broadcast-1',
+        startSec: 4,
+        endSec: 64,
+        origin: 'broadcast_audio',
+      },
+      onFinished: () => {
+        finished = true;
+      },
+    },
+    {
+      alive: () => true,
+      isNaturalAvailable: () => true,
+      isOnline: () => true,
+      hasDeviceVoice: true,
+      fetchNatural: async () => {
+        fetchNaturalCalls += 1;
+        return 'blob:unused';
+      },
+      describeFetchError: () => 'unused',
+      playNatural: async () => ({outcome: 'ended'}),
+      playAudioClip: async (clip, onProgress) => {
+        stages.push(`clip:${clip.url}:${clip.startSec}-${clip.endSec}`);
+        onProgress(12, 60);
+        return {outcome: 'ended'};
+      },
+      speakDevice: async () => {
+        speakDeviceCalls += 1;
+        return {outcome: 'ended'};
+      },
+      playTone: async () => {
+        stages.push('tone');
+      },
+      waitForResume: async () => {},
+      onState: (patch) => updates.push(patch),
+      onPlayCompleted: (n) => completed.push(n),
+    }
+  );
+
+  assert.equal(fetchNaturalCalls, 0);
+  assert.equal(speakDeviceCalls, 0);
+  assert.deepEqual(stages, [
+    'clip:/api/dlpt/audio/real-broadcast-1:4-64',
+    'tone',
+    'clip:/api/dlpt/audio/real-broadcast-1:4-64',
+  ]);
+  assert.deepEqual(completed, [1, 2]);
+  assert.equal(finished, true);
+  assert.ok(updates.some((u) => u.voice === 'real' && u.elapsedSec === 12 && u.durationSec === 60));
+});
+
+test('runPassageAudioPlayback reports honest error without faking TTS when a real audio clip fails', async () => {
+  const updates: Array<Partial<PassageAudioStateUpdate>> = [];
+  let speakDeviceCalls = 0;
+
+  await runPassageAudioPlayback(
+    {
+      passageId: 'real-broken-1',
+      text: 'Transcripción verificada.',
+      language: 'es',
+      dialect: 'mexican',
+      times: 1,
+      tone: false,
+      natural: true,
+      baseDone: 0,
+      audioClip: {
+        url: '/api/dlpt/audio/real-broken-1',
+        startSec: 0,
+        endSec: 45,
+        origin: 'unit_bank_audio',
+      },
+    },
+    {
+      alive: () => true,
+      isNaturalAvailable: () => true,
+      isOnline: () => true,
+      hasDeviceVoice: true,
+      fetchNatural: async () => 'blob:unused',
+      describeFetchError: () => 'unused',
+      playNatural: async () => ({outcome: 'ended'}),
+      playAudioClip: async () => ({outcome: 'error', detail: 'network error loading audio'}),
+      speakDevice: async () => {
+        speakDeviceCalls += 1;
+        return {outcome: 'ended'};
+      },
+      playTone: async () => {},
+      waitForResume: async () => {},
+      onState: (patch) => updates.push(patch),
+      onPlayCompleted: () => {},
+    }
+  );
+
+  assert.equal(speakDeviceCalls, 0);
+  const last = updates.at(-1);
+  assert.equal(last?.status, 'error');
+  assert.equal(last?.voice, 'real');
+  assert.equal(last?.errorDetails, 'network error loading audio');
+});
+

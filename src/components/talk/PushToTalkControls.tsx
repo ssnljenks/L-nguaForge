@@ -249,30 +249,45 @@ interface PushToTalkButtonProps {
   partnerSpeaking: boolean;
   disabled: boolean;
   variant: 'stage' | 'mobile-dock';
+  /** 'send' for live streaming (Talk); 'capture' for turn-based speech capture (OPI). */
+  actionType?: 'send' | 'capture';
+  /** Prefix for data-testid attributes (defaults to 'talk-ptt'). */
+  testIdPrefix?: string;
 }
 
 /**
  * Dual-action Hold-to-Talk / Tap-to-Lock button.
  * - Idle: Amber primary CTA ("Hold or tap to talk", or "Press to interrupt" while partner speaks).
- * - Pressing / Holding: Active emerald transmission state ("Release to send · 0:03").
- * - Tap-Locked: High-contrast locked state ("Mic locked · Tap to send · 0:04") with adjacent Cancel button.
+ * - Pressing / Holding: Active emerald capture state ("Release to send" or "Release to stop mic").
+ * - Tap-Locked: High-contrast locked state ("Mic locked · Tap to send/stop") with adjacent Cancel button.
  */
-export const PushToTalkButton: React.FC<PushToTalkButtonProps> = ({controller, partnerSpeaking, disabled, variant}) => {
+export const PushToTalkButton: React.FC<PushToTalkButtonProps> = ({
+  controller,
+  partnerSpeaking,
+  disabled,
+  variant,
+  actionType = 'send',
+  testIdPrefix = 'talk-ptt',
+}) => {
   const {phase, elapsedSeconds, handlePointerDown, handlePointerUp, handlePointerCancel, handleCancel} = controller;
   const isHolding = phase === 'holding' || phase === 'pressing';
   const isLocked = phase === 'locked';
   const timerLabel = formatPttDuration(elapsedSeconds);
 
   const label = isLocked
-    ? 'Mic locked · Tap to send'
+    ? actionType === 'capture'
+      ? 'Mic locked · Tap to stop'
+      : 'Mic locked · Tap to send'
     : isHolding
-      ? 'Release to send'
+      ? actionType === 'capture'
+        ? 'Release to stop mic'
+        : 'Release to send'
       : partnerSpeaking
         ? 'Press to interrupt & speak'
         : 'Hold or tap to talk';
 
-  const testId = variant === 'mobile-dock' ? 'talk-ptt-btn-mobile' : 'talk-ptt-btn';
-  const cancelTestId = variant === 'mobile-dock' ? 'talk-ptt-cancel-mobile' : 'talk-ptt-cancel';
+  const testId = variant === 'mobile-dock' ? `${testIdPrefix}-btn-mobile` : `${testIdPrefix}-btn`;
+  const cancelTestId = variant === 'mobile-dock' ? `${testIdPrefix}-cancel-mobile` : `${testIdPrefix}-cancel`;
 
   const buttonClasses = isLocked
     ? 'border-2 border-[#D99B26] bg-[#1D2A24] text-[#F8FAFC] hover:bg-[#23332C]'
@@ -305,7 +320,11 @@ export const PushToTalkButton: React.FC<PushToTalkButtonProps> = ({controller, p
         {isLocked ? (
           <Lock className="w-4 h-4 text-[#F3C669] shrink-0" aria-hidden="true" />
         ) : isHolding ? (
-          <Send className="w-4 h-4 shrink-0" aria-hidden="true" />
+          actionType === 'capture' ? (
+            <Mic className="w-4 h-4 animate-pulse shrink-0" aria-hidden="true" />
+          ) : (
+            <Send className="w-4 h-4 shrink-0" aria-hidden="true" />
+          )
         ) : (
           <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />
         )}

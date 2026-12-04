@@ -370,6 +370,27 @@ export function useSpeechRecognition() {
     setIsListening(false);
   }, [clearRestartTimer]);
 
+  const abortListening = useCallback(() => {
+    wantListeningRef.current = false;
+    clearRestartTimer();
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    onFinalCallbackRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.abort();
+      } catch {
+        // Ignore already-stopped errors
+      }
+    }
+    setInterimTranscript('');
+    setFinalTranscript('');
+    setIsListening(false);
+  }, [clearRestartTimer]);
+
   const resetTranscript = useCallback(() => {
     setFinalTranscript('');
     setInterimTranscript('');
@@ -498,6 +519,7 @@ export function useSpeechRecognition() {
     supported,
     startListening,
     stopListening,
+    abortListening,
     resetTranscript,
   };
 }

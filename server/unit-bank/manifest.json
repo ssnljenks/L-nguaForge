@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "description": "Shared unit-wide DLPT Listening and Reading content bank. Drop cleared MP3/WAV/M4A clips into server/unit-bank/audio/ and register them here (or run scripts/unit-bank-ingest.ts).",
+  "entries": []
+}

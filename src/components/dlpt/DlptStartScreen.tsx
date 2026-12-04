@@ -96,7 +96,7 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
         </h1>
         <p className="text-xs sm:text-sm text-[#94A3B8] max-w-2xl leading-relaxed">
           {isListening
-            ? 'Passages are read aloud from real news articles, unedited, with the source linked. The text stays hidden while you listen. Questions and answers are written by AI. No real DLPT items. Scores are practice estimates, not official ratings.'
+            ? 'Listening sets use real broadcast recordings and your unit’s audio bank first, falling back to real news articles read aloud when needed. The text stays hidden while you listen. Questions and answers are written by AI. No real DLPT items. Scores are practice estimates, not official ratings.'
             : 'Passages are real news text, unedited, with the source linked. Questions and answers are written by AI. No real DLPT items. Scores are practice estimates, not official ratings.'}
         </p>
       </header>
@@ -162,15 +162,61 @@ export const DlptStartScreen: React.FC<DlptStartScreenProps> = ({config, setup, 
 
       <details
         className="group rounded-xl border border-[#23303E] bg-[#111922]"
-        open={setup.topic !== 'all' || config.workFocusEnabled}
+        open={
+          setup.topic !== 'all' ||
+          config.workFocusEnabled ||
+          (isListening && setup.audioPreference === 'real_only')
+        }
       >
         <summary className="flex items-center justify-between min-h-[48px] px-4 cursor-pointer text-sm font-semibold text-[#E2E8F0]">
           <span>Options</span>
           <span className="text-xs font-normal text-[#94A3B8]">
-            Topic, timer{config.workFocusEnabled ? ', Work focus' : ''}
+            Topic, timer{isListening ? ', audio source' : ''}
+            {config.workFocusEnabled ? ', Work focus' : ''}
           </span>
         </summary>
         <div className="px-4 pb-4 space-y-4">
+          {isListening && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-[#CBD5E1]">Audio source</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      id: 'prefer_real',
+                      label: 'Prefer real audio',
+                      detail: 'Broadcasts & unit bank first, article voice fallback',
+                    },
+                    {
+                      id: 'real_only',
+                      label: 'Real audio only',
+                      detail: 'Only authentic broadcast or unit recordings',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = (setup.audioPreference ?? 'prefer_real') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`dlpt-audio-pref-${opt.id.replace('_', '-')}`}
+                      aria-pressed={selected}
+                      onClick={() => onChange({audioPreference: opt.id})}
+                      className={`flex flex-col items-start text-left gap-0.5 min-h-[44px] px-3 py-2 rounded-xl border transition-colors ${
+                        selected
+                          ? 'border-[#D99B26]/70 bg-[#D99B26]/15 text-[#F8FAFC]'
+                          : 'border-[#23303E] bg-[#0B1117] text-[#CBD5E1] hover:border-[#35495E]'
+                      }`}
+                    >
+                      <span className="text-xs font-semibold">{opt.label}</span>
+                      <span className="text-[11px] text-[#94A3B8] leading-snug">{opt.detail}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+
           <div className="space-y-1.5">
             <label htmlFor="dlpt-topic" className="text-xs font-semibold text-[#CBD5E1]">
               Topic (optional)
