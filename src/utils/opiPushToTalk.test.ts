@@ -99,6 +99,7 @@ test('resolveOpiCallStatusLine reflects Push-to-Talk phases and priorities', () 
     'Mic off · Hold or tap to wrap up'
   );
   assert.equal(resolveOpiCallStatusLine({...base, isExaminerSpeaking: true}), 'Examiner speaking…');
+  assert.equal(resolveOpiCallStatusLine({...base, isTranscribing: true}), 'Transcribing your answer…');
   assert.equal(
     resolveOpiCallStatusLine({...base, isThinking: true, speakerLabel: 'Partner'}),
     'Partner thinking…'

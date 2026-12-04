@@ -310,7 +310,6 @@ export const PushToTalkButton: React.FC<PushToTalkButtonProps> = ({
         data-ptt-phase={phase}
         disabled={disabled}
         aria-pressed={phase !== 'idle'}
-        aria-label={label}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}

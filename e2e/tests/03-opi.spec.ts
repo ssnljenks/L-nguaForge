@@ -151,3 +151,51 @@ test('OPI Push-to-Talk: blocks idle noise, hold-to-talk, tap-to-lock + cancel di
   await expect(page.getByTestId('debrief-level-card')).toBeVisible({timeout: 20_000});
 });
 
+test('OPI Push-to-Talk direct-mic recording works when browser SpeechRecognition is absent', async ({
+  page,
+  api,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'SpeechRecognition', {value: undefined, configurable: true});
+    Object.defineProperty(window, 'webkitSpeechRecognition', {value: undefined, configurable: true});
+  });
+
+  await page.goto('/');
+  await gotoTab(page, 'OPI prep');
+  await page.getByTestId('opi-input-push-to-talk').click();
+  await expect(page.getByTestId('opi-input-push-to-talk')).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
+  const call = page.getByTestId('opi-call-screen');
+  await expect(call).toContainText('OPI Exam Call');
+
+  const pttBtn = page.getByTestId('opi-ptt-btn-mobile');
+  await expect(pttBtn).toBeEnabled({timeout: 15_000});
+  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk');
+
+  // Hold Push-to-Talk so real MediaRecorder captures the fake mic stream and drives the live mic meter.
+  await pttBtn.dispatchEvent('pointerdown', {pointerId: 10, pointerType: 'touch', isPrimary: true});
+  await expect(pttBtn).toHaveAttribute('data-ptt-phase', 'holding', {timeout: 2000});
+  await expect(page.getByTestId('opi-live-mic-meter')).toBeVisible({timeout: 3000});
+  await page.waitForTimeout(450);
+  await checkScreen(page, testInfo, '06d-opi-ptt-recording');
+  await page.waitForTimeout(200);
+  await pttBtn.dispatchEvent('pointerup', {pointerId: 10, pointerType: 'touch', isPrimary: true});
+
+  // Audio clip is posted to /api/opi/transcribe and fills the editable answer box.
+  const input = page.locator('#opi-call-response-input');
+  await expect(input).toBeVisible({timeout: 10_000});
+  await expect(input).toHaveValue(/Trabajo en una oficina/, {timeout: 10_000});
+  await expect
+    .poll(() => api.filter((c) => c.path === '/api/opi/transcribe' && c.status === 200).length)
+    .toBeGreaterThanOrEqual(1);
+  await checkScreen(page, testInfo, '06c-opi-ptt-direct-mic');
+
+  await page.getByRole('button', {name: 'Send response'}).click();
+  await expect(page.getByTestId('call-status-line')).toHaveText('Mic off · Hold or tap to talk', {timeout: 15_000});
+
+  await page.getByTestId('call-btn-end').click();
+  await expect(page.getByTestId('debrief-level-card')).toBeVisible({timeout: 20_000});
+});
+
+

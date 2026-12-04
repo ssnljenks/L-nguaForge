@@ -33,6 +33,7 @@ export function shouldAutoListenInOpi(params: {
  */
 export function resolveOpiCallStatusLine(params: {
   isThinking: boolean;
+  isTranscribing?: boolean;
   isExaminerSpeaking: boolean;
   isMuted: boolean;
   isListening: boolean;
@@ -45,6 +46,9 @@ export function resolveOpiCallStatusLine(params: {
 }): string {
   if (params.isThinking) {
     return `${params.speakerLabel} thinking…`;
+  }
+  if (params.isTranscribing) {
+    return 'Transcribing your answer…';
   }
   if (params.isExaminerSpeaking) {
     return `${params.speakerLabel} speaking…`;

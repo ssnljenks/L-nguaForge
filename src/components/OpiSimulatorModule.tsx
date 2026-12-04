@@ -16,6 +16,7 @@ import type {
   TurnAssessment,
   VocabItem,
 } from '../types';
+import {getBrowserEnv} from '../audio/capabilities';
 import {getDialectInfo} from '../utils/ilrLogic';
 import {normalizeLiveInputMode} from '../utils/liveMicGate';
 import {
@@ -24,11 +25,13 @@ import {
   OPI_TARGETED_RETRY_DURATION_SECONDS,
 } from '../utils/opiLogic';
 import {mergePttDraft, shouldAutoListenInOpi} from '../utils/opiPushToTalk';
+import {describeSilentVoiceCapture, type OpiPttEngine, selectOpiPttEngine} from '../utils/opiVoiceCapture';
 import {saveLastOpiAudio} from '../utils/opiAudioStore';
 import {fetchRoleplayScenario, requestOpiTurn, requestRoleplayTurn} from '../services/api';
 import {ApiRequestError} from '../services/http';
 import {useSpeechRecognition, useSpeechSynthesis} from '../hooks/useSpeech';
 import {useCallAudio} from '../hooks/useCallAudio';
+import {useOpiVoiceRecorder} from '../hooks/useOpiVoiceRecorder';
 import {type SaveVocabFn, useWordLookup} from '../hooks/useWordLookup';
 import {createId} from '../utils/ids';
 import {OpiSetupScreen} from './opi/OpiSetupScreen';
@@ -95,17 +98,24 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   const [draftResponse, setDraftResponse] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [preferDirectRecorder, setPreferDirectRecorder] = useState(false);
+  const [pttNotice, setPttNotice] = useState<string | null>(null);
 
   const wordLookup = useWordLookup({config, vocabItems, onSaveVocab, vocabSource: 'opi', omitDomain: true});
   const tts = useSpeechSynthesis();
   const stt = useSpeechRecognition();
   const callAudio = useCallAudio();
+  const voiceRecorder = useOpiVoiceRecorder();
 
   const callActiveRef = useRef(false);
   const isMutedRef = useRef(false);
   const inputModeRef = useRef<LiveInputMode>(inputMode);
   const draftResponseRef = useRef('');
   const pttBaseDraftRef = useRef('');
+  const activePttEngineRef = useRef<OpiPttEngine>('none');
+  const pttSttStartedAtRef = useRef(0);
+  const pttSttGotWordsRef = useRef(false);
+  const pttSilentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesRef = useRef<OpiMessage[]>([]);
   const assessmentsRef = useRef<TurnAssessment[]>([]);
   const elapsedRef = useRef(0);
@@ -115,6 +125,15 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   const roleplayComplicationRef = useRef(false);
   const roleplayResolvedRef = useRef(false);
   const lastConsumedRetryTokenRef = useRef<number | null>(null);
+
+  const clearPttSilentTimer = useCallback(() => {
+    if (pttSilentTimerRef.current) {
+      clearTimeout(pttSilentTimerRef.current);
+      pttSilentTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearPttSilentTimer(), [clearPttSilentTimer]);
 
   useEffect(() => {
     inputModeRef.current = inputMode;
@@ -169,13 +188,16 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     if (!callActive) return;
     const combined = `${stt.finalTranscript} ${stt.interimTranscript}`.trim();
     if (combined) {
+      pttSttGotWordsRef.current = true;
+      clearPttSilentTimer();
+      setPttNotice(null);
       setDraftResponse(
         inputModeRef.current === 'push_to_talk'
           ? mergePttDraft(pttBaseDraftRef.current, stt.finalTranscript, stt.interimTranscript)
           : combined
       );
     }
-  }, [callActive, stt.finalTranscript, stt.interimTranscript]);
+  }, [callActive, clearPttSilentTimer, stt.finalTranscript, stt.interimTranscript]);
 
   const candidateTurns = useMemo(() => messages.filter((m) => m.role === 'candidate').length, [messages]);
 
@@ -248,8 +270,11 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       tts.stop();
       stt.stopListening();
       stt.resetTranscript();
+      voiceRecorder.cancel();
+      clearPttSilentTimer();
       wordLookup.close();
       pttBaseDraftRef.current = '';
+      setPttNotice(null);
       callAudio.setMuted(inputModeRef.current === 'push_to_talk');
 
       setActiveTargetFunction(targetFn);
@@ -274,8 +299,8 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       setCallActive(true);
       setIsThinking(true);
 
-      // Start local mic recording + waveform analyser (gracefully degrades if mic denied)
-      void callAudio.startCapture();
+      // Start local mic recording + waveform analyser only when it won't contend with PTT or mobile STT
+      void callAudio.startCapture({inputMode: inputModeRef.current});
 
       try {
         const turn = await requestOpiTurn({
@@ -325,6 +350,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     [
       callAudio,
       callMode,
+      clearPttSilentTimer,
       config.language,
       dialectInfo.id,
       focusLevel,
@@ -334,6 +360,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       topicSource,
       briefStory,
       tts,
+      voiceRecorder,
       wordLookup,
     ]
   );
@@ -353,8 +380,11 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
 
     stt.stopListening();
     stt.resetTranscript();
+    voiceRecorder.cancel();
+    clearPttSilentTimer();
     tts.stop();
     pttBaseDraftRef.current = '';
+    setPttNotice(null);
     if (inputModeRef.current === 'push_to_talk') {
       callAudio.setMuted(true);
     }
@@ -630,30 +660,98 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   };
 
   const handlePttStart = useCallback((): boolean => {
-    if (!callActiveRef.current || isThinking || !stt.supported) return false;
+    if (!callActiveRef.current || isThinking || voiceRecorder.isTranscribing) return false;
+    const engine = selectOpiPttEngine({
+      platform: getBrowserEnv().platform,
+      sttSupported: stt.supported,
+      sttFailed: stt.failed,
+      canRecordAudio: voiceRecorder.supported,
+      preferDirectRecorder,
+    });
+    if (engine === 'none') return false;
+
+    clearPttSilentTimer();
+    setPttNotice(null);
+    voiceRecorder.clearError();
     if (tts.isSpeaking) tts.stop();
     pttBaseDraftRef.current = draftResponseRef.current.trim();
+    activePttEngineRef.current = engine;
+
+    if (engine === 'recorder') {
+      stt.stopListening();
+      callAudio.setMuted(true);
+      return voiceRecorder.start();
+    }
+
+    pttSttStartedAtRef.current = Date.now();
+    pttSttGotWordsRef.current = false;
     callAudio.setMuted(false);
     stt.resetTranscript();
     const started = stt.startListening({lang: dialectInfo.bcp47, continuous: true});
     if (!started) {
       callAudio.setMuted(true);
+      if (voiceRecorder.supported) {
+        activePttEngineRef.current = 'recorder';
+        setPreferDirectRecorder(true);
+        return voiceRecorder.start();
+      }
       return false;
     }
     return true;
-  }, [callAudio, dialectInfo.bcp47, isThinking, stt, tts]);
+  }, [
+    callAudio,
+    clearPttSilentTimer,
+    dialectInfo.bcp47,
+    isThinking,
+    preferDirectRecorder,
+    stt,
+    tts,
+    voiceRecorder,
+  ]);
 
   const handlePttEnd = useCallback(
     (options?: {cancel?: boolean}) => {
+      const engine = activePttEngineRef.current;
+      activePttEngineRef.current = 'none';
+
+      if (engine === 'recorder') {
+        if (options?.cancel) {
+          voiceRecorder.cancel();
+          setDraftResponse(pttBaseDraftRef.current);
+        } else {
+          void voiceRecorder.stop({
+            language: config.language,
+            dialect: dialectInfo.id,
+            onTranscript: (spoken) => {
+              setPttNotice(null);
+              setDraftResponse(mergePttDraft(pttBaseDraftRef.current, spoken, ''));
+            },
+          });
+        }
+        return;
+      }
+
       callAudio.setMuted(true);
       if (options?.cancel) {
+        clearPttSilentTimer();
         stt.abortListening();
         setDraftResponse(pttBaseDraftRef.current);
       } else {
+        const durationMs = Math.max(0, Date.now() - pttSttStartedAtRef.current);
         stt.stopListening();
+        if (durationMs >= 600 && !pttSttGotWordsRef.current && voiceRecorder.supported) {
+          clearPttSilentTimer();
+          pttSilentTimerRef.current = setTimeout(() => {
+            pttSilentTimerRef.current = null;
+            if (!pttSttGotWordsRef.current && callActiveRef.current && inputModeRef.current === 'push_to_talk') {
+              setPreferDirectRecorder(true);
+              setPttNotice(describeSilentVoiceCapture({hadAudioSignal: false, durationMs, switchedToDirectMic: true}));
+            }
+          }, 420);
+        }
       }
     },
-    [callAudio, stt]
+    [callAudio, clearPttSilentTimer, config.language, dialectInfo.id, stt, voiceRecorder]
   );
 
   const handleChangeInputMode = useCallback(
@@ -661,10 +759,14 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       inputModeRef.current = next;
       onUpdateConfig?.({liveInputMode: next});
       if (!callActiveRef.current) return;
+      clearPttSilentTimer();
+      setPttNotice(null);
       if (next === 'push_to_talk') {
         stt.stopListening();
         callAudio.setMuted(true);
+        void callAudio.stopCapture();
       } else {
+        voiceRecorder.cancel();
         pttBaseDraftRef.current = '';
         callAudio.setMuted(false);
         if (!tts.isSpeaking && !isThinking && stt.supported) {
@@ -673,7 +775,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         }
       }
     },
-    [callAudio, dialectInfo.bcp47, isThinking, onUpdateConfig, stt, tts.isSpeaking]
+    [callAudio, clearPttSilentTimer, dialectInfo.bcp47, isThinking, onUpdateConfig, stt, tts.isSpeaking, voiceRecorder]
   );
 
   const handleRepeatExaminer = async () => {
@@ -682,6 +784,8 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     if (!lastExaminer) return;
 
     stt.stopListening();
+    voiceRecorder.cancel();
+    clearPttSilentTimer();
     tts.stop();
     if (inputModeRef.current === 'push_to_talk') {
       callAudio.setMuted(true);
@@ -736,6 +840,8 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   const handleEndCall = async () => {
     tts.stop();
     stt.stopListening();
+    voiceRecorder.cancel();
+    clearPttSilentTimer();
     const audioBlob = await callAudio.stopCapture();
 
     const finalDuration = Math.max(elapsedRef.current, messagesRef.current.length * 15);
@@ -803,13 +909,16 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         phase={phase}
         messages={messages}
         isThinking={isThinking}
+        isTranscribing={voiceRecorder.isTranscribing}
         isExaminerSpeaking={tts.isSpeaking}
-        isListening={stt.isListening}
+        isListening={stt.isListening || voiceRecorder.isCapturing}
         isMuted={callAudio.isMuted}
-        micLevel={callAudio.micLevel}
+        micLevel={voiceRecorder.isCapturing ? voiceRecorder.micLevel : callAudio.micLevel}
+        hasLiveMicMeter={voiceRecorder.isCapturing ? voiceRecorder.hasLiveMicMeter : callAudio.hasLiveMicMeter}
         sttSupported={stt.supported}
+        directPttAvailable={voiceRecorder.supported}
         sttUnavailable={stt.failed}
-        sttError={stt.error ?? callAudio.micError}
+        sttError={voiceRecorder.error ?? pttNotice ?? stt.error ?? callAudio.micError}
         onOpenPermissions={onOpenPermissions}
         ttsUnsupported={!tts.supported}
         ttsBlocked={tts.blocked}

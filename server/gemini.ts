@@ -531,3 +531,119 @@ Return ONLY valid JSON with these fields:
   };
 }
 
+// ---------------------------------------------------------------------------
+// Direct Learner Speech Transcription (OPI / Role-play Push-to-Talk)
+// ---------------------------------------------------------------------------
+
+export interface TranscribeSpeechRequest {
+  model: string;
+  audio: Buffer;
+  mimeType: string;
+  language: 'es' | 'pt';
+  dialectLabel: string;
+  budget: RetryBudget;
+  signal?: AbortSignal;
+}
+
+export type TranscribeSpeech = (request: TranscribeSpeechRequest) => Promise<{transcript: string}>;
+
+const SPEECH_TRANSCRIBE_SCHEMA: Schema = {
+  type: 'OBJECT' as Schema['type'],
+  properties: {
+    transcript: {type: 'STRING' as Schema['type']},
+  },
+  required: ['transcript'],
+};
+
+/**
+ * Transcribes a short OPI / Role-play learner voice recording verbatim using Gemini Transcribe.
+ * Never corrects grammar, never translates, and returns an empty string for silence or background noise.
+ */
+export function createGeminiSpeechTranscriber(getClient: () => GoogleGenAI = getAiClient): TranscribeSpeech {
+  return async (request) => {
+    const ai = getClient();
+    geminiBudget.assertAvailable();
+    const startedAt = Date.now();
+    let attempts = 0;
+    const langName = request.language === 'es' ? 'Spanish' : 'Portuguese';
+    const prompt = `Listen to this short voice recording of a language learner speaking in an ILR Oral Proficiency Interview (${langName}, ${request.dialectLabel} dialect).
+
+Return ONLY valid JSON: {"transcript": "..."}.
+Rules:
+- Transcribe verbatim what the speaker actually said, keeping natural punctuation and any brief English words if they code-switched.
+- Do NOT correct grammar, do NOT paraphrase, do NOT translate, and do NOT add commentary.
+- If the recording contains only silence, static, breathing, or unintelligible background noise with no clear spoken words, return {"transcript": ""}.`;
+
+    let response;
+    try {
+      response = await withRetry(
+        async (abortSignal) => {
+          attempts += 1;
+          geminiBudget.record();
+          try {
+            return await ai.models.generateContent({
+              model: request.model,
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: request.mimeType,
+                      data: request.audio.toString('base64'),
+                    },
+                  },
+                  {text: prompt},
+                ],
+              },
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: SPEECH_TRANSCRIBE_SCHEMA,
+                abortSignal,
+              },
+            });
+          } catch (err) {
+            if (!request.signal?.aborted) {
+              log.warn('gemini_speech_transcribe_attempt_failed', {
+                model: request.model,
+                attempt: attempts,
+                kind: abortSignal.aborted ? 'timeout' : classifyGeminiError(err),
+                ...describeError(err),
+              });
+            }
+            throw err;
+          }
+        },
+        request.budget,
+        request.signal
+      );
+    } catch (err) {
+      if (!(err instanceof ClientAbortedError)) {
+        log.error('gemini_speech_transcribe_failure', {
+          model: request.model,
+          attempts,
+          ms: Date.now() - startedAt,
+          kind: err instanceof UserFacingError && err.status === 504 ? 'timeout' : classifyGeminiError(err),
+          publicStatus: mapPublicError(err).status,
+          ...describeError(err),
+        });
+      }
+      throw err;
+    }
+
+    const parsed = parseModelJson(response.text, 'Could not transcribe your voice recording.');
+    const transcript = typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '';
+
+    log.info('gemini_speech_transcribe_call', {
+      model: request.model,
+      attempts,
+      ms: Date.now() - startedAt,
+      audioBytes: request.audio.length,
+      mimeType: request.mimeType,
+      transcriptChars: transcript.length,
+      ...usageFields(response),
+    });
+
+    return {transcript};
+  };
+}
+
+

@@ -5,9 +5,11 @@ import {toPublicError} from './errors.ts';
 import {
   createGeminiAudioTranscriber,
   createGeminiSpeechSynthesizer,
+  createGeminiSpeechTranscriber,
   type GenerateStructured,
   type SynthesizeSpeech,
   type TranscribeAudio,
+  type TranscribeSpeech,
 } from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
 import {registerChatRoutes} from './routes/chat.ts';
@@ -36,12 +38,21 @@ export interface AppOptions {
   synthesizeSpeech?: SynthesizeSpeech;
   /** Audio transcriber for broadcast feeds & unit bank clips; defaults to Gemini Transcribe. Tests pass a stub. */
   transcribeAudio?: TranscribeAudio;
+  /** Direct learner speech transcriber for OPI/Role-play voice capture; defaults to Gemini Transcribe. Tests pass a stub. */
+  transcribeSpeech?: TranscribeSpeech;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
   roleplayTokens?: RoleplayTokenSealer;
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({config, generate, synthesizeSpeech, transcribeAudio, roleplayTokens}: AppOptions): Express {
+export function createApp({
+  config,
+  generate,
+  synthesizeSpeech,
+  transcribeAudio,
+  transcribeSpeech,
+  roleplayTokens,
+}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');
@@ -52,11 +63,13 @@ export function createApp({config, generate, synthesizeSpeech, transcribeAudio, 
   });
 
   const api = express.Router();
+  api.use('/opi/transcribe', express.raw({type: ['audio/*', 'application/octet-stream'], limit: '4mb'}));
   api.use(express.json({limit: '1mb'}));
   const deps = {
     generate,
     synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
     transcribeAudio: transcribeAudio ?? createGeminiAudioTranscriber(),
+    transcribeSpeech: transcribeSpeech ?? createGeminiSpeechTranscriber(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
   };
   registerOpiRoutes(api, deps);

@@ -344,6 +344,7 @@ export function useSpeechRecognition() {
   const [supported] = useState(() => Boolean(getSpeechRecognitionCtor()));
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const onFinalCallbackRef = useRef<((text: string) => void) | null>(null);
+  const interimTranscriptRef = useRef('');
   // Recognition ends by itself after a pause (Android Chrome after a few seconds, iOS after each phrase).
   // While the caller still wants it, a new session is started so the learner isn't left talking to nothing.
   const wantListeningRef = useRef(false);
@@ -376,6 +377,7 @@ export function useSpeechRecognition() {
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     onFinalCallbackRef.current = null;
+    interimTranscriptRef.current = '';
     if (rec) {
       rec.onresult = null;
       rec.onerror = null;
@@ -392,6 +394,7 @@ export function useSpeechRecognition() {
   }, [clearRestartTimer]);
 
   const resetTranscript = useCallback(() => {
+    interimTranscriptRef.current = '';
     setFinalTranscript('');
     setInterimTranscript('');
     setError(null);
@@ -408,20 +411,39 @@ export function useSpeechRecognition() {
         return false;
       }
 
-      stopListening();
+      // Detach and abort any lingering recognizer synchronously before creating a fresh one so an
+      // asynchronous onend/aborted event from the prior session cannot clobber the new session.
       clearRestartTimer();
+      const prevRec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (prevRec) {
+        prevRec.onresult = null;
+        prevRec.onerror = null;
+        prevRec.onend = null;
+        try {
+          prevRec.abort();
+        } catch {
+          // Ignore already-stopped errors
+        }
+      }
+
       setError(null);
+      interimTranscriptRef.current = '';
       setInterimTranscript('');
       onFinalCallbackRef.current = options.onFinalSegment ?? null;
       wantListeningRef.current = true;
       rapidEndsRef.current = 0;
+
+      const env = getBrowserEnv();
 
       const begin = (): boolean => {
         const startedAt = Date.now();
         try {
           const recognition = new Ctor();
           recognition.lang = options.lang;
-          recognition.continuous = Boolean(options.continuous);
+          // iOS Safari's webkitSpeechRecognition drops results or stalls when continuous=true;
+          // keep continuous=false on iOS and rely on clean auto-restart while wantListeningRef is true.
+          recognition.continuous = env.platform === 'ios' ? false : Boolean(options.continuous);
           recognition.interimResults = true;
 
           recognition.onresult = (event) => {
@@ -436,6 +458,7 @@ export function useSpeechRecognition() {
               }
             }
             setFailed(false);
+            interimTranscriptRef.current = interim;
             setInterimTranscript(interim);
             if (finalAddition.trim()) {
               const cleanSegment = finalAddition.trim();
@@ -445,6 +468,7 @@ export function useSpeechRecognition() {
           };
 
           recognition.onerror = (event) => {
+            if (recognitionRef.current !== recognition) return;
             const message = describeSpeechRecognitionError(event.error, getBrowserEnv());
             if (message) {
               setError(message);
@@ -458,8 +482,16 @@ export function useSpeechRecognition() {
           };
 
           recognition.onend = () => {
-            setInterimTranscript('');
             if (recognitionRef.current !== recognition) return;
+            // Promote any unfinalized interim words before clearing so releasing Push-to-Talk never
+            // discards speech that the browser hadn't marked isFinal yet.
+            const pendingInterim = interimTranscriptRef.current.trim();
+            interimTranscriptRef.current = '';
+            setInterimTranscript('');
+            if (pendingInterim) {
+              setFinalTranscript((prev) => (prev ? `${prev} ${pendingInterim}` : pendingInterim));
+              onFinalCallbackRef.current?.(pendingInterim);
+            }
             // Ending immediately, over and over, means it can't run here: stop instead of spinning.
             rapidEndsRef.current = Date.now() - startedAt < 800 ? rapidEndsRef.current + 1 : 0;
             if (wantListeningRef.current && options.continuous && rapidEndsRef.current < 3) {
@@ -492,7 +524,7 @@ export function useSpeechRecognition() {
       };
       return begin();
     },
-    [clearRestartTimer, stopListening]
+    [clearRestartTimer]
   );
 
   useEffect(() => {

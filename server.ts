@@ -14,9 +14,15 @@ import {
   createFakeGenerator,
   createFakeLiveClient,
   createFakeSpeechSynthesizer,
+  createFakeSpeechTranscriber,
   FIXTURES_DIR,
 } from './server/fakeGemini.ts';
-import {createGeminiAudioTranscriber, createGeminiGenerator, createGeminiSpeechSynthesizer} from './server/gemini.ts';
+import {
+  createGeminiAudioTranscriber,
+  createGeminiGenerator,
+  createGeminiSpeechSynthesizer,
+  createGeminiSpeechTranscriber,
+} from './server/gemini.ts';
 import {attachLiveBridge} from './server/live.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 
@@ -30,7 +36,8 @@ async function startServer() {
   const generate = fakeGenerator ?? createGeminiGenerator();
   const synthesizeSpeech = config.geminiFake ? createFakeSpeechSynthesizer() : createGeminiSpeechSynthesizer();
   const transcribeAudio = config.geminiFake ? createFakeAudioTranscriber() : createGeminiAudioTranscriber();
-  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio});
+  const transcribeSpeech = config.geminiFake ? createFakeSpeechTranscriber() : createGeminiSpeechTranscriber();
+  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio, transcribeSpeech});
   const httpServer = http.createServer(app);
   if (config.geminiFake) {
     // Test-only: canned Gemini answers, fixed Brief items and their audio (see server/fakeGemini.ts).

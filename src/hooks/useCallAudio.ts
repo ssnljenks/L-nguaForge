@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {describeMicError, getBrowserEnv, pickRecorderMimeType} from '../audio/capabilities';
 import {reportClientError} from '../services/errorReporter';
+import {shouldSkipBackgroundCallAudio} from '../utils/opiVoiceCapture';
 import {isSpeechRecognitionSupported} from './useSpeech';
 
 export interface CallAudioController {
@@ -8,9 +9,11 @@ export interface CallAudioController {
   isRecording: boolean;
   micLevel: number;
   micAvailable: boolean;
+  /** True when the live AnalyserNode is actively measuring real microphone input levels. */
+  hasLiveMicMeter: boolean;
   /** Why the microphone could not start, in words for the learner; null when fine or not attempted. */
   micError: string | null;
-  startCapture: () => Promise<boolean>;
+  startCapture: (options?: {inputMode?: 'hands_free' | 'push_to_talk'}) => Promise<boolean>;
   stopCapture: () => Promise<Blob | null>;
   setMuted: (muted: boolean) => void;
   toggleMuted: () => boolean;
@@ -25,6 +28,7 @@ export function useCallAudio(): CallAudioController {
   const [isMuted, setIsMutedState] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [hasLiveMicMeter, setHasLiveMicMeter] = useState(false);
   const [micAvailable, setMicAvailable] = useState(true);
   const [micError, setMicError] = useState<string | null>(null);
 
@@ -46,6 +50,7 @@ export function useCallAudio(): CallAudioController {
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
+    setHasLiveMicMeter(false);
     setMicLevel(0);
   }, []);
 
@@ -73,20 +78,28 @@ export function useCallAudio(): CallAudioController {
     return next;
   }, [setMuted]);
 
-  const startCapture = useCallback(async (): Promise<boolean> => {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setMicAvailable(false);
-      setMicError(describeMicError(null, {...getBrowserEnv(), secureContext: window.isSecureContext}));
-      return false;
-    }
+  const startCapture = useCallback(
+    async (options?: {inputMode?: 'hands_free' | 'push_to_talk'}): Promise<boolean> => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setMicAvailable(false);
+        setMicError(describeMicError(null, {...getBrowserEnv(), secureContext: window.isSecureContext}));
+        return false;
+      }
 
-    // On iPhone the browser's speech recognition and a second microphone stream compete for the same audio
-    // session, and the loser goes silent. Voice input matters more than the waveform and the replay clip, so
-    // where speech recognition exists, iOS gets neither. (Verify on a device: see TESTING.md.)
-    if (getBrowserEnv().platform === 'ios' && isSpeechRecognitionSupported()) {
-      setMicAvailable(true);
-      return false;
-    }
+      // On iPhone and Android, holding a background getUserMedia stream open while browser
+      // SpeechRecognition runs steals single-focus audio hardware (causing silent recognition).
+      // In Push-to-Talk mode, PTT owns the microphone exclusively while pressed/locked.
+      if (
+        shouldSkipBackgroundCallAudio({
+          platform: getBrowserEnv().platform,
+          sttSupported: isSpeechRecognitionSupported(),
+          inputMode: options?.inputMode ?? 'hands_free',
+        })
+      ) {
+        setMicAvailable(true);
+        setMicError(null);
+        return false;
+      }
 
     // Create (and unlock) the AudioContext now, while we are still inside the tap that started the call:
     // iOS leaves a context created after the permission prompt suspended.
@@ -121,6 +134,7 @@ export function useCallAudio(): CallAudioController {
           source.connect(analyser);
           audioCtxRef.current = ctx;
           analyserRef.current = analyser;
+          setHasLiveMicMeter(true);
           const buffer = new Uint8Array(analyser.frequencyBinCount);
 
           const sample = () => {
@@ -228,6 +242,7 @@ export function useCallAudio(): CallAudioController {
     isMuted,
     isRecording,
     micLevel,
+    hasLiveMicMeter,
     micAvailable,
     micError,
     startCapture,

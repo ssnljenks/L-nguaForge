@@ -338,3 +338,14 @@ export function createFakeAudioTranscriber(dir = FIXTURES_DIR): import('./gemini
   };
 }
 
+/** Deterministic OPI/Role-play learner speech transcription stand-in for GEMINI_FAKE=1 tests. */
+export function createFakeSpeechTranscriber(): import('./gemini.ts').TranscribeSpeech {
+  return async (req) => ({
+    transcript:
+      req.language === 'pt'
+        ? 'Trabalho em um escritório no centro e vou de ônibus todos os dias.'
+        : 'Trabajo en una oficina en el centro y tomo el autobús todos los días.',
+  });
+}
+
+
