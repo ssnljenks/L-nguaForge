@@ -56,7 +56,13 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
   onAppendErrorEvents,
   onBriefItBack,
 }) => {
-  const [setup, setSetup] = useLocalStorage<DlptSetup>(DLPT_SETUP_STORAGE_KEY, DEFAULT_DLPT_SETUP, sanitizeDlptSetup);
+  const [setup, setSetup] = useLocalStorage<DlptSetup>(
+    DLPT_SETUP_STORAGE_KEY,
+    DEFAULT_DLPT_SETUP,
+    sanitizeDlptSetup,
+    [],
+    {syncAcrossTabs: false}
+  );
   const [view, setView] = useState<View>({kind: 'setup'});
 
   const updateSetup = useCallback((patch: Partial<DlptSetup>) => setSetup((prev) => ({...prev, ...patch})), [setSetup]);

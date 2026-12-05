@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {DATA_SAFETY_STORAGE_KEY, wipeAllAppMemory} from './appWipe.ts';
+import {DATA_SAFETY_STORAGE_KEY, DEVICE_PREFERENCE_STORAGE_KEYS, wipeAllAppMemory} from './appWipe.ts';
 
 function createFakeStorage(initial: Record<string, string>) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -72,4 +72,23 @@ test('wipeAllAppMemory respects preserveDataSafetyAck when restarting in-app', (
   assert.equal(storage.getItem(DATA_SAFETY_STORAGE_KEY), 'true');
   assert.equal(storage.getItem('linguaforge_vocab_v2'), null);
   assert.equal(storage.getItem('linguaforge_sessions_v1'), null);
+});
+
+test('a Replace restore keeps device preferences that a backup does not carry; a full wipe clears them', () => {
+  const initial = {
+    linguaforge_vocab_v2: '[{"id":"1"}]',
+    linguaforge_seen_tabs_v2: '["today","talk"]',
+    linguaforge_pwa_prompt_dismissed_v1: 'true',
+    linguaforge_dlpt_setup_v1: '{"skill":"listening"}',
+    [DATA_SAFETY_STORAGE_KEY]: 'true',
+  };
+  const restoring = createFakeStorage(initial);
+  wipeAllAppMemory({preserveDataSafetyAck: true, preserveDevicePreferences: true, storage: restoring, session: null});
+  assert.equal(restoring.getItem('linguaforge_vocab_v2'), null);
+  for (const key of DEVICE_PREFERENCE_STORAGE_KEYS)
+    assert.equal(restoring.getItem(key), initial[key as keyof typeof initial]);
+
+  const wiping = createFakeStorage(initial);
+  wipeAllAppMemory({preserveDataSafetyAck: true, storage: wiping, session: null});
+  for (const key of DEVICE_PREFERENCE_STORAGE_KEYS) assert.equal(wiping.getItem(key), null);
 });
