@@ -15,3 +15,6 @@ evals/.cache/
 e2e/screens/
 e2e/test-results/
 e2e/report/
+
+# Audio library work in progress (pending clips and review audio stay on the reviewer's computer)
+server/audio-library/review/

@@ -360,7 +360,9 @@ export function createGeminiSpeechSynthesizer(getClient: () => GoogleGenAI = get
     }
 
     const parts = response.candidates?.[0]?.content?.parts ?? [];
-    const inline = parts.find((p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0)?.inlineData;
+    const inline = parts.find(
+      (p) => typeof p?.inlineData?.data === 'string' && p.inlineData.data.length > 0
+    )?.inlineData;
     const base64Audio = inline?.data;
     if (!base64Audio) {
       throw new UserFacingError(502, 'Voice synthesis returned empty audio. Please try again.');
@@ -650,5 +652,3 @@ Rules:
     return {transcript};
   };
 }
-
-

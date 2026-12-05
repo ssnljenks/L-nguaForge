@@ -377,9 +377,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
       const nextLevel = clampSlangLevel(slangLevel);
       if (prevLevel !== nextLevel) {
         setPendingRegisterShift({from: prevLevel, to: nextLevel});
-        onUpdateThreads((prev) =>
-          prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t))
-        );
+        onUpdateThreads((prev) => prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t)));
       }
     }
     setScreenMode('chat');
@@ -399,9 +397,7 @@ export const FreeChatModule: React.FC<FreeChatModuleProps> = ({
       const nextLevel = clampSlangLevel(slangLevel);
       if (prevLevel !== nextLevel) {
         setPendingRegisterShift({from: prevLevel, to: nextLevel});
-        onUpdateThreads((prev) =>
-          prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t))
-        );
+        onUpdateThreads((prev) => prev.map((t) => (t.id === activeThread.id ? {...t, slangLevel: nextLevel} : t)));
       }
     }
     setScreenMode('chat');

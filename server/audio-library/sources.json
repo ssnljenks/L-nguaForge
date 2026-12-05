@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "checkedOn": "2026-12-05",
+  "note": "Statuses mirror docs/audio-licenses.md. Only 'verified' and 'verified_conditional' sources can be ingested or served.",
+  "sources": [
+    {
+      "id": "coerll-spe",
+      "name": "COERLL Spanish Proficiency Exercises",
+      "languages": ["es"],
+      "status": "verified",
+      "licenseName": "CC BY",
+      "licenseUrl": "https://coerll.utexas.edu/coerll/oer/spanish-proficiency-exercises/",
+      "termsUrl": "https://coerll.utexas.edu/coerll/oer/spanish-proficiency-exercises/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["www.laits.utexas.edu", "coerll.utexas.edu"],
+      "author": "Orlando R. Kelm, COERLL, The University of Texas at Austin",
+      "attribution": "Spanish Proficiency Exercises, Orlando R. Kelm, COERLL, The University of Texas at Austin. Licensed CC BY. Audio excerpt cut from the original video.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Use only the unscripted native-speaker clips, never the scripted 'simplified' clip. No license version is stated, so the license link points to the publisher's own catalog page."
+    },
+    {
+      "id": "nasa-universo-curioso",
+      "name": "Universo curioso de la NASA",
+      "languages": ["es"],
+      "status": "verified_conditional",
+      "licenseName": "US Government work",
+      "licenseUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "termsUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["www.nasa.gov", "ciencia.nasa.gov", "chrt.fm", "traffic.megaphone.fm", "dcs-cached.megaphone.fm"],
+      "author": "NASA",
+      "attribution": "Audio: Universo curioso de la NASA, NASA (US Government work, not subject to US copyright). Music removed. Questions written by LinguaForge AI; not reviewed or endorsed by NASA.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": true,
+        "removeBranding": true,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": true,
+        "forbiddenQuestionTerms": ["NASA"]
+      },
+      "notes": "Remove all library music. No NASA logos. Questions must never attribute anything to NASA. Prefer segments with NASA staff speakers."
+    },
+    {
+      "id": "radio-senado",
+      "name": "Rádio Senado",
+      "languages": ["pt"],
+      "status": "verified_conditional",
+      "licenseName": "Rádio Senado terms (non-commercial, credit required)",
+      "licenseUrl": "https://www12.senado.leg.br/radioagencia/termos-de-uso",
+      "termsUrl": "https://www12.senado.leg.br/radioagencia/termos-de-uso",
+      "checkedOn": "2026-12-05",
+      "hosts": ["www12.senado.leg.br"],
+      "author": "Rádio Senado (Senado Federal)",
+      "attribution": "Produção: Rádio Senado (Senado Federal). Trecho usado para prática de compreensão auditiva, sem fins comerciais.",
+      "conditions": {
+        "nonCommercial": true,
+        "removeMusic": true,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Not Creative Commons. Non-commercial use only. Remove all music. Confirm language-learning use with radioagencia@senado.leg.br before any wider rollout."
+    },
+    {
+      "id": "radio-camara",
+      "name": "Rádio Câmara",
+      "languages": ["pt"],
+      "status": "verified_conditional",
+      "licenseName": "CC BY",
+      "licenseUrl": "https://www.camara.leg.br/radio/parceira",
+      "termsUrl": "https://www.camara.leg.br/radio/parceira",
+      "checkedOn": "2026-12-05",
+      "hosts": ["www.camara.leg.br"],
+      "author": "Rádio Câmara (Câmara dos Deputados)",
+      "attribution": "Feito pela Rádio Câmara (Câmara dos Deputados). Licença Creative Commons BY. Trecho editado.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": true,
+        "excludeThirdParty": true,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Excerpts must leave jingles out entirely (never cut into or alter a jingle). Third-party productions are BY-ND: exclude them. No license version is stated."
+    },
+    {
+      "id": "coerll-conversa-brasileira",
+      "name": "COERLL Conversa Brasileira",
+      "languages": ["pt"],
+      "status": "verified",
+      "licenseName": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "termsUrl": "https://cob.coerll.utexas.edu/brazilpod/cob/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["cob.coerll.utexas.edu", "coerll.utexas.edu"],
+      "author": "Orlando R. Kelm, COERLL, The University of Texas at Austin",
+      "attribution": "Conversa Brasileira, Orlando R. Kelm, COERLL, The University of Texas at Austin. CC BY 3.0. Audio excerpt.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Cut out any English director's commentary."
+    },
+    {
+      "id": "coerll-pce",
+      "name": "COERLL Portuguese Communication Exercises",
+      "languages": ["pt"],
+      "status": "verified",
+      "licenseName": "CC BY",
+      "licenseUrl": "https://coerll.utexas.edu/coerll/oer/portuguese-communication-exercises/",
+      "termsUrl": "https://coerll.utexas.edu/coerll/oer/portuguese-communication-exercises/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["www.laits.utexas.edu", "coerll.utexas.edu"],
+      "author": "Orlando R. Kelm, COERLL, The University of Texas at Austin",
+      "attribution": "Portuguese Communication Exercises, Orlando R. Kelm, COERLL, The University of Texas at Austin. Licensed CC BY. Audio excerpt.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Some speakers are from Portugal: tag them pt_european. No license version is stated."
+    },
+    {
+      "id": "coerll-ta-falado",
+      "name": "COERLL Tá Falado",
+      "languages": ["pt"],
+      "status": "verified",
+      "licenseName": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "termsUrl": "https://coerll.utexas.edu/brazilpod/tafalado/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["coerll.utexas.edu"],
+      "author": "COERLL, The University of Texas at Austin",
+      "attribution": "Tá Falado, COERLL, The University of Texas at Austin. CC BY 3.0. Audio excerpt (Portuguese dialog only).",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Scripted teaching dialogs: low suitability, Level 1 to 1+ at most. Use only the Portuguese dialog."
+    },
+    {
+      "id": "coerll-lingua-da-gente",
+      "name": "COERLL Língua da Gente",
+      "languages": ["pt"],
+      "status": "verified",
+      "licenseName": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "termsUrl": "https://linguadagente.coerll.utexas.edu/",
+      "checkedOn": "2026-12-05",
+      "hosts": ["linguadagente.coerll.utexas.edu", "coerll.utexas.edu"],
+      "author": "COERLL, The University of Texas at Austin",
+      "attribution": "Língua da Gente, COERLL, The University of Texas at Austin. CC BY 3.0. Audio excerpt (Portuguese dialog only).",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Use only the Portuguese dialog, never the English analysis."
+    },
+    {
+      "id": "coerll-clicabrasil",
+      "name": "COERLL ClicaBrasil",
+      "languages": ["pt"],
+      "status": "excluded",
+      "licenseName": "CC BY-NC-SA",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
+      "termsUrl": "https://coerll.utexas.edu/coerll/oer/clicabrasil/",
+      "checkedOn": "2026-12-05",
+      "hosts": [],
+      "author": "COERLL, The University of Texas at Austin",
+      "attribution": "",
+      "conditions": {
+        "nonCommercial": true,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      },
+      "notes": "Excluded: NC-SA."
+    }
+  ]
+}

@@ -172,7 +172,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   }, [mode, messages, liveUserTranscript, liveExaminerTranscript, isThinking]);
 
   const effectiveAudioLevel = isExaminerSpeaking
-    ? Math.max(0.24, Math.min(1, aiLevel > 0 ? aiLevel * 1.45 : 0.35 + ((waveTick % 4) * 0.08)))
+    ? Math.max(0.24, Math.min(1, aiLevel > 0 ? aiLevel * 1.45 : 0.35 + (waveTick % 4) * 0.08))
     : isPttActive || (!isPttMode && isListening && !isMuted)
       ? Math.max(0.12, Math.min(1, micLevel * 1.6))
       : isThinking || isConnecting
@@ -507,9 +507,7 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                   return (
                     <div key={msg.id} className={`flex flex-col ${isExaminer ? 'items-start' : 'items-end'}`}>
                       <div className="flex items-center gap-2 text-xs text-[#7D8FA3] mb-1 px-1">
-                        <span className="font-medium text-[#CBD5E1]">
-                          {isExaminer ? effectiveSpeakerLabel : 'You'}
-                        </span>
+                        <span className="font-medium text-[#CBD5E1]">{isExaminer ? effectiveSpeakerLabel : 'You'}</span>
                         {typeof msg.elapsedSeconds === 'number' && (
                           <span className="font-mono tabular-nums">{formatSecondsClock(msg.elapsedSeconds)}</span>
                         )}

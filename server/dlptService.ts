@@ -10,7 +10,6 @@ import type {
   MilitaryDomain,
   TargetLanguage,
 } from '../src/types.ts';
-import {isBriefIlrLevel, isBriefTopic} from '../src/utils/briefLogic.ts';
 import {countWords, excerptForLevel} from '../src/utils/dlptPassage.ts';
 import {questionsForPassage} from '../src/utils/dlptSession.ts';
 import {MODELS} from './config.ts';
@@ -24,13 +23,14 @@ import {
 import {pickDiverse, QUESTION_TYPES_BY_LEVEL, qualityProblem, verifyAnswers} from './dlptQuality.ts';
 import {log} from './logger.ts';
 import {UserFacingError} from './errors.ts';
-import {BUDGETS, type GenerateStructured, type RetryBudget, ThinkingLevel, type TranscribeAudio} from './gemini.ts';
-import {isDlptPassageGenre} from './unitBank.ts';
+import {type GenerateStructured, type RetryBudget, ThinkingLevel} from './gemini.ts';
 import {createUntrustedFence} from './untrustedContent.ts';
 
 export const DLPT_QUESTIONS_EMPTY_MESSAGE = 'Could not write DLPT practice questions for this passage.';
 export const PASSAGE_TOO_SHORT_MESSAGE =
   'This story’s feed text is too short for a passage at this level. Another passage will be used.';
+export const NOT_PREPARED_FOR_LEVEL_MESSAGE =
+  'This recording has no reviewed questions at this level. Another passage will be used.';
 export const NO_VALID_QUESTIONS_MESSAGE =
   'The questions written for this passage did not pass the quality checks. Another passage will be used.';
 
@@ -476,20 +476,22 @@ export class DlptService {
       const needsFetch: StoredBriefItem[] = [];
 
       for (const item of items) {
+        if (item.sourceKind === 'audio_library') {
+          // Reviewed library clips serve only the levels they have approved questions for.
+          if (skill === 'listening' && (item.libraryQuestions?.[level]?.length ?? 0) > 0) ready.push(item);
+          continue;
+        }
         if (skill === 'listening' && this.briefs.isRealAudioCandidate(item)) {
-          // Real audio clips either already carry a verified transcript or transcribe on demand when opened.
-          if (item.transcript) {
-            const enoughWords =
-              audioPreference === 'real_only'
-                ? countWords(item.transcript) >= DLPT_MIN_SOURCE_WORDS
-                : excerptForLevel(item.transcript, level, skill, item.language) !== null;
-            if (enoughWords) {
-              ready.push(item);
-            } else {
-              droppedTooShortCount += 1;
-            }
-          } else {
+          // Real audio clips are prepared offline, so their verified transcript is already here.
+          const transcript = item.transcript ?? '';
+          const enoughWords =
+            audioPreference === 'real_only'
+              ? countWords(transcript) >= DLPT_MIN_SOURCE_WORDS
+              : excerptForLevel(transcript, level, skill, item.language) !== null;
+          if (enoughWords) {
             ready.push(item);
+          } else {
+            droppedTooShortCount += 1;
           }
           continue;
         }
@@ -582,8 +584,7 @@ export class DlptService {
     item: StoredBriefItem,
     skill: DlptSkill,
     level: DlptPracticeLevel,
-    generate: GenerateStructured,
-    transcribeAudio?: TranscribeAudio
+    generate: GenerateStructured
   ): Promise<DlptPassagePayload> {
     const startedAt = this.now();
     const key = `${item.id}|${skill}|${level}`;
@@ -602,7 +603,7 @@ export class DlptService {
     }
     const running = this.inFlight.get(key);
     if (running) return running;
-    const job = this.build(item, skill, level, generate, transcribeAudio).finally(() => this.inFlight.delete(key));
+    const job = this.build(item, skill, level, generate).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, job);
     const payload = await job;
     this.remember(key, payload);
@@ -613,44 +614,20 @@ export class DlptService {
     item: StoredBriefItem,
     skill: DlptSkill,
     level: DlptPracticeLevel,
-    generate: GenerateStructured,
-    transcribeAudio?: TranscribeAudio
+    generate: GenerateStructured
   ): Promise<DlptPassagePayload> {
     const totalStart = this.now();
     const isRealAudio = skill === 'listening' && this.briefs.isRealAudioCandidate(item);
+    if (item.sourceKind === 'audio_library') return this.buildFromLibrary(item, skill, level, totalStart);
 
-    let workingItem = item;
+    const workingItem = item;
     let source: {text: string; source: 'rss' | 'article' | 'practice' | 'transcript'};
     const resolveStart = this.now();
 
     if (isRealAudio) {
-      if (workingItem.transcript && countWords(workingItem.transcript) >= DLPT_MIN_SOURCE_WORDS) {
-        source = {text: workingItem.transcript, source: 'transcript'};
-      } else {
-        if (!transcribeAudio) {
-          throw new UserFacingError(503, 'Audio transcription is unavailable right now.');
-        }
-        const slice = await this.briefs.resolveAudioSlice(workingItem);
-        const transcribed = await transcribeAudio({
-          model: MODELS.transcribe,
-          audio: slice.buffer,
-          mimeType: slice.mimeType,
-          language: workingItem.language,
-          sourceName: workingItem.sourceName,
-          budget: BUDGETS.standard,
-        });
-        const updated = this.briefs.updateItemTranscription(workingItem.id, {
-          transcript: transcribed.transcript,
-          startSec: transcribed.startSec,
-          endSec: transcribed.endSec,
-          ...(isBriefIlrLevel(transcribed.ilrLevel) ? {ilrLevel: transcribed.ilrLevel} : {}),
-          ...(isDlptPassageGenre(transcribed.genre) ? {genre: transcribed.genre} : {}),
-          ...(isBriefTopic(transcribed.topic) ? {topic: transcribed.topic} : {}),
-          orientationLine: transcribed.orientationLine,
-        });
-        if (updated) workingItem = updated;
-        source = {text: transcribed.transcript, source: 'transcript'};
-      }
+      // Real recordings are served only once they are prepared offline (verified transcript and clip bounds).
+      // Nothing is ever transcribed while a learner waits: isRealAudioCandidate already requires the transcript.
+      source = {text: workingItem.transcript ?? '', source: 'transcript'};
     } else {
       source = await this.briefs.resolveSourceText(workingItem);
     }
@@ -815,6 +792,79 @@ export class DlptService {
               },
             }
           : {}),
+      },
+      questions,
+    };
+  }
+
+  /**
+   * A reviewed library clip: the human-checked transcript is the passage and the questions are the ones approved with
+   * it. No Gemini call is made while the learner waits.
+   */
+  private buildFromLibrary(
+    item: StoredBriefItem,
+    skill: DlptSkill,
+    level: DlptPracticeLevel,
+    totalStart: number
+  ): DlptPassagePayload {
+    const stored = item.libraryQuestions?.[level] ?? [];
+    const text = (item.transcript ?? '').trim();
+    if (skill !== 'listening' || !this.briefs.isRealAudioCandidate(item) || stored.length === 0 || !text) {
+      log.info('dlpt_passage_timing', {
+        itemId: item.id,
+        language: item.language,
+        skill,
+        level,
+        cacheHit: false,
+        passageSource: 'library',
+        totalMs: this.now() - totalStart,
+        outcome: 'not_prepared_for_level',
+      });
+      throw new UserFacingError(422, NOT_PREPARED_FOR_LEVEL_MESSAGE, {code: 'not_prepared_for_level'});
+    }
+    const words = countWords(text);
+    const count = Math.max(1, questionsForPassage(level, skill, item.language, text));
+    const questions = stored.slice(0, count);
+    log.info('dlpt_passage_timing', {
+      itemId: item.id,
+      language: item.language,
+      skill,
+      level,
+      cacheHit: false,
+      passageSource: 'library',
+      excerptWords: words,
+      totalMs: this.now() - totalStart,
+      outcome: 'ok',
+      kept: questions.length,
+    });
+    return {
+      passage: {
+        id: item.id,
+        title: item.title,
+        sourceName: item.sourceName,
+        sourceUrl: item.sourceUrl,
+        ...(item.author ? {author: item.author} : {}),
+        ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+        ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
+        ...(item.attribution ? {attribution: item.attribution} : {}),
+        sourceKind: 'audio_library',
+        passageSource: 'transcript',
+        language: item.language,
+        dialectId: item.dialectId,
+        ilrLevel: item.ilrLevel,
+        targetLevel: level,
+        topic: item.topic,
+        orientationLine: item.orientationLine,
+        text,
+        words,
+        ...(item.genre ? {genre: item.genre} : {}),
+        audioClip: {
+          url: `/api/dlpt/audio/${encodeURIComponent(item.id)}`,
+          startSec: 0,
+          endSec: item.audioClipEndSec ?? 0,
+          origin: 'library_audio',
+          ...(item.audioDurationSec ? {durationSec: item.audioDurationSec} : {}),
+        },
       },
       questions,
     };

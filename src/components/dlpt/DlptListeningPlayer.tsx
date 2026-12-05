@@ -111,10 +111,7 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
           <span>{label}</span>
         </button>
         {mine && state.status === 'playing' && state.voice === 'real' && state.durationSec > 0 && (
-          <span
-            data-testid="dlpt-clip-clock"
-            className="font-mono text-xs text-[#94A3B8] tabular-nums"
-          >
+          <span data-testid="dlpt-clip-clock" className="font-mono text-xs text-[#94A3B8] tabular-nums">
             {formatClipClock(state.elapsedSec)} / {formatClipClock(state.durationSec)}
           </span>
         )}
@@ -204,9 +201,11 @@ export const DlptListeningPlayer: React.FC<DlptListeningPlayerProps> = ({
 
       {mine && !hasError && state.voice === 'real' && (
         <p data-testid="dlpt-real-audio-note" className="text-[11px] text-[#7D8FA3]">
-          {passage.audioClip?.origin === 'unit_bank_audio'
-            ? 'Original recording from your unit audio bank.'
-            : 'Original public broadcast recording.'}
+          {passage.audioClip?.origin === 'library_audio'
+            ? 'Original recording from the reviewed audio library. The speech is not edited; only music or branding is removed where the license requires it.'
+            : passage.audioClip?.origin === 'unit_bank_audio'
+              ? 'Original recording from your unit audio bank.'
+              : 'Original public broadcast recording.'}
         </p>
       )}
       {mine && !hasError && state.voice === 'device' && (

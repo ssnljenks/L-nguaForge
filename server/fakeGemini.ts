@@ -267,9 +267,10 @@ export function createFakeLiveClient(dir = FIXTURES_DIR): () => GoogleGenAI {
         };
 
         const nextSpokenUser = () => {
-          const text = isOpi || isRoleplay
-            ? FAKE_OPI_USER_UTTERANCES[userIdx % FAKE_OPI_USER_UTTERANCES.length]
-            : turns[userIdx % turns.length].user;
+          const text =
+            isOpi || isRoleplay
+              ? FAKE_OPI_USER_UTTERANCES[userIdx % FAKE_OPI_USER_UTTERANCES.length]
+              : turns[userIdx % turns.length].user;
           userIdx += 1;
           return text;
         };
@@ -387,5 +388,3 @@ export function createFakeSpeechTranscriber(): import('./gemini.ts').TranscribeS
         : 'Trabajo en una oficina en el centro y tomo el autobús todos los días.',
   });
 }
-
-

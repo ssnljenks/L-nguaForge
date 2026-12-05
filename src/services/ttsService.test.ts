@@ -179,7 +179,10 @@ test('a natural clip that never starts, or never advances, counts as blocked ins
 });
 
 test('describeNaturalFetchError and describeNaturalPlaybackError map stage failures to safe user-facing details', () => {
-  assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(503, 'tts_unavailable')), 'natural voice unavailable');
+  assert.equal(
+    describeNaturalFetchError(new NaturalSpeechHttpError(503, 'tts_unavailable')),
+    'natural voice unavailable'
+  );
   assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(504, undefined)), 'natural voice timed out');
   assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(429, undefined)), 'natural voice rate limited');
   assert.equal(describeNaturalFetchError(new NaturalSpeechHttpError(502, undefined)), 'audio format not supported');
@@ -191,8 +194,5 @@ test('describeNaturalFetchError and describeNaturalPlaybackError map stage failu
     describeNaturalPlaybackError(new DOMException('gesture needed', 'NotAllowedError')),
     'playback blocked by the browser'
   );
-  assert.equal(
-    describeNaturalPlaybackError(new DOMException('bad audio', 'EncodingError')),
-    'audio decoding failed'
-  );
+  assert.equal(describeNaturalPlaybackError(new DOMException('bad audio', 'EncodingError')), 'audio decoding failed');
 });

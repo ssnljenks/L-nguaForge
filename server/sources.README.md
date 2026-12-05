@@ -7,7 +7,11 @@ This directory contains `server/sources.json`, which configures open-source news
 - **Passages are text feed items only**, unedited: the opening sentences of the publisher's RSS text, cut at a
   sentence end to the length for the chosen ILR level (`src/utils/dlptPassage.ts`). Gemini writes only the questions.
 - **Listening** passages are the same real text read aloud by the natural voice (Gemini TTS) or the device voice, and
-  are labelled "Audio generated from a real article". Feed audio (RNE, RTP) is not used yet: it has no transcript.
+  are labelled "Audio generated from a real article". Real recordings come only from the reviewed audio library
+  (`server/audio-library/`, see `FEAT-DLPT-AUDIO-PILOT.md`), never from feeds at request time.
+- **No audio feeds are configured.** The RNE (RTVE) and RTP Antena 1 feeds were removed on 5 Dec 2026: both had stopped
+  working (HTTP 404 and an empty `[]`), and both publishers' terms forbid reuse without their consent
+  (`RESEARCH-DLPT-REAL-AUDIO.md` §3). Do not add an audio feed here; add cleared clips to the audio library instead.
 - A snippet shorter than 150 words uses the article's opening paragraphs **only** where `allowArticleFetch` is `true`
   for that source (see below); otherwise the snippet is used, and an item under 15 words is left out.
 - The built-in practice passages are used only when no real text item is available for the language, and every set

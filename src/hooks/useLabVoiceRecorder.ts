@@ -379,7 +379,9 @@ export function useLabVoiceRecorder(): LabVoiceRecorderController {
         onTranscript(clean);
       } catch (err) {
         if (sessionSeqRef.current !== seq || controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Could not transcribe your voice right now. Try again or type below.');
+        setError(
+          err instanceof Error ? err.message : 'Could not transcribe your voice right now. Try again or type below.'
+        );
       } finally {
         if (transcribeAbortRef.current === controller) {
           transcribeAbortRef.current = null;

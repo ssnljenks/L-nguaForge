@@ -642,8 +642,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
   const isConnecting = live.status === 'connecting';
   const isThinking = isHttpThinking || live.isAwaitingReply;
   const isCharacterSpeaking = live.status === 'speaking' || tts.isSpeaking;
-  const isListening =
-    inputMode === 'push_to_talk' ? live.isPttSpeaking : live.status === 'listening' && !live.isMuted;
+  const isListening = inputMode === 'push_to_talk' ? live.isPttSpeaking : live.status === 'listening' && !live.isMuted;
 
   if (callActive && scenario) {
     return (

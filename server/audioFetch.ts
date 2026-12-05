@@ -1,4 +1,10 @@
-import {assertPublicHost, isSafeFeedUrl, MAX_FEED_REDIRECTS, resolveHostWithDns, type ResolveHost} from './feedFetch.ts';
+import {
+  assertPublicHost,
+  isSafeFeedUrl,
+  MAX_FEED_REDIRECTS,
+  resolveHostWithDns,
+  type ResolveHost,
+} from './feedFetch.ts';
 
 /**
  * Hardened bounded audio fetching for public broadcast podcast feeds (DLPT Listening).
@@ -189,7 +195,10 @@ export interface ByteRange {
  * Parses a single HTTP Range header (`bytes=start-end`, `bytes=start-`, `bytes=-suffix`) against `totalLength`.
  * Returns `null` if no Range header was sent, or `'invalid'` if the range is malformed or unsatisfiable.
  */
-export function parseByteRangeHeader(rangeHeader: string | undefined, totalLength: number): ByteRange | null | 'invalid' {
+export function parseByteRangeHeader(
+  rangeHeader: string | undefined,
+  totalLength: number
+): ByteRange | null | 'invalid' {
   if (!rangeHeader || !rangeHeader.trim()) return null;
   if (totalLength <= 0) return 'invalid';
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());

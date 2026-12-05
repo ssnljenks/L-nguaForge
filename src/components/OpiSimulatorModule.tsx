@@ -371,7 +371,16 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
     } finally {
       setIsHttpThinking(false);
     }
-  }, [briefStory, callMode, config.language, dialectInfo.id, focusLevel, includeRoleplay, speakFallbackExaminerTurn, topicSource]);
+  }, [
+    briefStory,
+    callMode,
+    config.language,
+    dialectInfo.id,
+    focusLevel,
+    includeRoleplay,
+    speakFallbackExaminerTurn,
+    topicSource,
+  ]);
 
   // If live voice fails before the examiner's opening greeting arrives (e.g. mic blocked), fetch the opening via HTTP so typing still works.
   useEffect(() => {
@@ -902,8 +911,7 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   const isConnecting = live.status === 'connecting';
   const isThinking = isHttpThinking || live.isAwaitingReply;
   const isExaminerSpeaking = live.status === 'speaking' || tts.isSpeaking;
-  const isListening =
-    inputMode === 'push_to_talk' ? live.isPttSpeaking : live.status === 'listening' && !live.isMuted;
+  const isListening = inputMode === 'push_to_talk' ? live.isPttSpeaking : live.status === 'listening' && !live.isMuted;
 
   if (callActive) {
     return (

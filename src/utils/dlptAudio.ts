@@ -24,9 +24,7 @@ export function formatClipClock(seconds: number): string {
 }
 
 export type ChunkPlaybackResult =
-  | {outcome: 'ended'}
-  | {outcome: 'blocked'; detail: string}
-  | {outcome: 'error'; detail: string; code?: string};
+  {outcome: 'ended'} | {outcome: 'blocked'; detail: string} | {outcome: 'error'; detail: string; code?: string};
 
 export interface DeviceVoiceLike {
   lang: string;
@@ -333,8 +331,7 @@ export async function speakWithDeviceVoice(
           settle({outcome: 'ended'});
           return;
         }
-        const code =
-          e && typeof e === 'object' && 'error' in e ? String((e as {error?: unknown}).error ?? '') : '';
+        const code = e && typeof e === 'object' && 'error' in e ? String((e as {error?: unknown}).error ?? '') : '';
         const normalized = code.trim().toLowerCase();
         if (normalized === 'not-allowed' || normalized === 'interrupted' || normalized === 'canceled') {
           settle({outcome: 'blocked', detail: 'playback blocked by the browser'});
@@ -425,14 +422,10 @@ export interface PassageAudioDeps {
  * 3) Pauses cleanly in `'blocked'` state with tap-to-continue when autoplay is refused.
  * 4) Emits `'error'` with a concise, safe `errorDetails` line ONLY when playback fails.
  */
-export async function runPassageAudioPlayback(
-  req: PassageAudioRunRequest,
-  deps: PassageAudioDeps
-): Promise<void> {
+export async function runPassageAudioPlayback(req: PassageAudioRunRequest, deps: PassageAudioDeps): Promise<void> {
   if (req.audioClip && deps.playAudioClip) {
     const clip = req.audioClip;
-    const initialDuration =
-      clip.endSec > clip.startSec ? clip.endSec - clip.startSec : (clip.durationSec ?? 0);
+    const initialDuration = clip.endSec > clip.startSec ? clip.endSec - clip.startSec : (clip.durationSec ?? 0);
 
     for (let n = 1; n <= req.times; n++) {
       const currentPlayNumber = req.baseDone + n;

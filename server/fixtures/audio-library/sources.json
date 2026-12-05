@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "checkedOn": "2026-12-05",
+  "note": "Test-only registry for GEMINI_FAKE=1 and unit tests. Not real sources.",
+  "sources": [
+    {
+      "id": "e2e-fixture-open",
+      "name": "E2E fixture recordings",
+      "languages": ["es", "pt"],
+      "status": "verified",
+      "licenseName": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "termsUrl": "https://example.invalid/terms",
+      "checkedOn": "2026-12-05",
+      "hosts": ["example.invalid"],
+      "author": "LinguaForge test fixtures",
+      "attribution": "E2E fixture recordings, LinguaForge tests. CC BY 4.0. Test audio, not a real broadcast.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      }
+    },
+    {
+      "id": "e2e-fixture-music",
+      "name": "E2E fixture music show",
+      "languages": ["es"],
+      "status": "verified_conditional",
+      "licenseName": "Public domain (fixture)",
+      "licenseUrl": "https://example.invalid/terms-music",
+      "termsUrl": "https://example.invalid/terms-music",
+      "checkedOn": "2026-12-05",
+      "hosts": ["example.invalid"],
+      "author": "LinguaForge test fixtures",
+      "attribution": "E2E fixture music show. Music removed. Questions written by AI; not reviewed by the publisher.",
+      "conditions": {
+        "nonCommercial": false,
+        "removeMusic": true,
+        "removeBranding": true,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": ["NASA"]
+      }
+    },
+    {
+      "id": "e2e-fixture-excluded",
+      "name": "E2E fixture excluded",
+      "languages": ["es"],
+      "status": "excluded",
+      "licenseName": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "termsUrl": "https://example.invalid/terms-nc",
+      "checkedOn": "2026-12-05",
+      "hosts": ["example.invalid"],
+      "author": "",
+      "attribution": "",
+      "conditions": {
+        "nonCommercial": true,
+        "removeMusic": false,
+        "removeBranding": false,
+        "keepJinglesUnmodified": false,
+        "excludeThirdParty": false,
+        "forbiddenQuestionTerms": []
+      }
+    }
+  ]
+}

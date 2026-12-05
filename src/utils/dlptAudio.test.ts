@@ -306,9 +306,7 @@ test('playback blocked transitions to blocked with Details and resumes cleanly o
       describeFetchError: () => 'natural voice unavailable',
       playNatural: async () => {
         playAttempt += 1;
-        return playAttempt === 1
-          ? {outcome: 'blocked', detail: 'playback blocked by the browser'}
-          : {outcome: 'ended'};
+        return playAttempt === 1 ? {outcome: 'blocked', detail: 'playback blocked by the browser'} : {outcome: 'ended'};
       },
       speakDevice: async () => ({outcome: 'ended'}),
       playTone: async () => {},
@@ -513,4 +511,3 @@ test('runPassageAudioPlayback reports honest error without faking TTS when a rea
   assert.equal(last?.voice, 'real');
   assert.equal(last?.errorDetails, 'network error loading audio');
 });
-

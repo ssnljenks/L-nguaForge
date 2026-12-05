@@ -1,0 +1,683 @@
+{
+  "version": 1,
+  "clips": [
+    {
+      "id": "e2e-lib-es-3",
+      "status": "approved",
+      "language": "es",
+      "dialectId": "neutral_latam",
+      "ilrLevel": "3",
+      "topic": "culture",
+      "genre": "interview",
+      "title": "Keeping a sound archive alive",
+      "orientationLine": "You will hear a person talking about the work of keeping old sound recordings.",
+      "sourceId": "e2e-fixture-open",
+      "sourceUrl": "https://example.invalid/recordings/e2e-lib-es-3",
+      "author": "Fixture speaker",
+      "licenseName": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "E2E fixture recordings, LinguaForge tests. CC BY 4.0. Test audio, not a real broadcast.",
+      "audioFile": "lib-es-3.wav",
+      "durationSec": 2,
+      "original": {
+        "startSec": 30,
+        "endSec": 32
+      },
+      "transcript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "machineTranscript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "transcriptSource": "human_corrected",
+      "questions": {
+        "3": [
+          {
+            "id": "q1",
+            "question": "What point does the speaker make about keeping a sound archive?",
+            "questionEnglish": "What point does the speaker make about keeping a sound archive?",
+            "questionType": "main_idea",
+            "options": [
+              "Keeping one is harder and costlier than people think",
+              "Old tapes last for decades if stored in a cupboard",
+              "Budgets usually set aside money for digitizing tapes",
+              "Digitizing recordings is quick and nearly free"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Keeping one is harder and costlier than people think",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Old tapes last for decades if stored in a cupboard",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Budgets usually set aside money for digitizing tapes",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Digitizing recordings is quick and nearly free",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "la gente subestima lo difícil que es mantener un archivo sonoro",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          },
+          {
+            "id": "q2",
+            "question": "What does the speaker imply by calling each saved recording a window?",
+            "questionEnglish": "What does the speaker imply by calling each saved recording a window?",
+            "questionType": "inference",
+            "options": [
+              "Recordings show how people spoke decades ago",
+              "Archive rooms need more natural light",
+              "Old recordings are mostly about architecture",
+              "Saved tapes can be sold at a high price"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Recordings show how people spoke decades ago",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Archive rooms need more natural light",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Old recordings are mostly about architecture",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Saved tapes can be sold at a high price",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "es una ventana a cómo hablaba la gente hace cincuenta años",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          }
+        ]
+      },
+      "processing": {
+        "musicRemoved": false,
+        "brandingRemoved": false,
+        "jinglesExcluded": false
+      },
+      "review": {
+        "reviewer": "E2E fixture reviewer",
+        "reviewedAt": "2026-12-05T12:00:00.000Z",
+        "transcriptChecked": true,
+        "levelChecked": true,
+        "questionsChecked": true
+      },
+      "createdAt": "2026-12-05T10:00:00.000Z"
+    },
+    {
+      "id": "e2e-lib-pt-2p",
+      "status": "approved",
+      "language": "pt",
+      "dialectId": "br_standard",
+      "ilrLevel": "2+",
+      "topic": "society",
+      "genre": "interview",
+      "title": "A neighborhood market changes",
+      "orientationLine": "You will hear a resident talking about changes at a local street market.",
+      "sourceId": "e2e-fixture-open",
+      "sourceUrl": "https://example.invalid/recordings/e2e-lib-pt-2p",
+      "author": "Fixture speaker",
+      "licenseName": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "E2E fixture recordings, LinguaForge tests. CC BY 4.0. Test audio, not a real broadcast.",
+      "audioFile": "lib-pt-2p.wav",
+      "durationSec": 2,
+      "original": {
+        "startSec": 30,
+        "endSec": 32
+      },
+      "transcript": "Olha, a feira do bairro mudou bastante nos últimos anos. Antes era só verdura e fruta, mas agora tem comida pronta, artesanato e até música no fim da tarde. Os moradores gostam, claro, mas alguns feirantes antigos reclamam que o aluguel das barracas subiu demais e que fica difícil competir com os novos.",
+      "machineTranscript": "Olha, a feira do bairro mudou bastante nos últimos anos. Antes era só verdura e fruta, mas agora tem comida pronta, artesanato e até música no fim da tarde. Os moradores gostam, claro, mas alguns feirantes antigos reclamam que o aluguel das barracas subiu demais e que fica difícil competir com os novos.",
+      "transcriptSource": "human_corrected",
+      "questions": {
+        "2+": [
+          {
+            "id": "q1",
+            "question": "How has the neighborhood market changed, according to the speaker?",
+            "questionEnglish": "How has the neighborhood market changed, according to the speaker?",
+            "questionType": "main_idea",
+            "options": [
+              "It now offers ready food, crafts and music",
+              "It now sells only vegetables and fruit",
+              "It closes earlier in the afternoon than before",
+              "It moved to a different neighborhood"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "It now offers ready food, crafts and music",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "It now sells only vegetables and fruit",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "It closes earlier in the afternoon than before",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "It moved to a different neighborhood",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "agora tem comida pronta, artesanato e até música no fim da tarde",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          },
+          {
+            "id": "q2",
+            "question": "What do some long-time stallholders complain about?",
+            "questionEnglish": "What do some long-time stallholders complain about?",
+            "questionType": "detail",
+            "options": [
+              "Stall rent has gone up too much",
+              "Residents no longer visit the market",
+              "The music starts too early in the day",
+              "New sellers are not allowed in"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Stall rent has gone up too much",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Residents no longer visit the market",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "The music starts too early in the day",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "New sellers are not allowed in",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "o aluguel das barracas subiu demais",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          }
+        ]
+      },
+      "processing": {
+        "musicRemoved": false,
+        "brandingRemoved": false,
+        "jinglesExcluded": false
+      },
+      "review": {
+        "reviewer": "E2E fixture reviewer",
+        "reviewedAt": "2026-12-05T12:00:00.000Z",
+        "transcriptChecked": true,
+        "levelChecked": true,
+        "questionsChecked": true
+      },
+      "createdAt": "2026-12-05T10:00:00.000Z"
+    },
+    {
+      "id": "e2e-lib-es-pending",
+      "status": "pending_review",
+      "language": "es",
+      "dialectId": "neutral_latam",
+      "ilrLevel": "3",
+      "topic": "culture",
+      "genre": "interview",
+      "title": "Pending clip",
+      "orientationLine": "This clip is waiting for review and must never be served.",
+      "sourceId": "e2e-fixture-open",
+      "sourceUrl": "https://example.invalid/recordings/e2e-lib-es-pending",
+      "author": "Fixture speaker",
+      "licenseName": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "E2E fixture recordings, LinguaForge tests. CC BY 4.0. Test audio, not a real broadcast.",
+      "audioFile": "lib-es-3.wav",
+      "durationSec": 2,
+      "original": {
+        "startSec": 30,
+        "endSec": 32
+      },
+      "transcript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "machineTranscript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "transcriptSource": "human_corrected",
+      "questions": {
+        "3": [
+          {
+            "id": "q1",
+            "question": "What point does the speaker make about keeping a sound archive?",
+            "questionEnglish": "What point does the speaker make about keeping a sound archive?",
+            "questionType": "main_idea",
+            "options": [
+              "Keeping one is harder and costlier than people think",
+              "Old tapes last for decades if stored in a cupboard",
+              "Budgets usually set aside money for digitizing tapes",
+              "Digitizing recordings is quick and nearly free"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Keeping one is harder and costlier than people think",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Old tapes last for decades if stored in a cupboard",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Budgets usually set aside money for digitizing tapes",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Digitizing recordings is quick and nearly free",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "la gente subestima lo difícil que es mantener un archivo sonoro",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          },
+          {
+            "id": "q2",
+            "question": "What does the speaker imply by calling each saved recording a window?",
+            "questionEnglish": "What does the speaker imply by calling each saved recording a window?",
+            "questionType": "inference",
+            "options": [
+              "Recordings show how people spoke decades ago",
+              "Archive rooms need more natural light",
+              "Old recordings are mostly about architecture",
+              "Saved tapes can be sold at a high price"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Recordings show how people spoke decades ago",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Archive rooms need more natural light",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Old recordings are mostly about architecture",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Saved tapes can be sold at a high price",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "es una ventana a cómo hablaba la gente hace cincuenta años",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          }
+        ]
+      },
+      "processing": {
+        "musicRemoved": false,
+        "brandingRemoved": false,
+        "jinglesExcluded": false
+      },
+      "createdAt": "2026-12-05T10:00:00.000Z"
+    },
+    {
+      "id": "e2e-lib-es-excluded",
+      "status": "approved",
+      "language": "es",
+      "dialectId": "neutral_latam",
+      "ilrLevel": "3",
+      "topic": "culture",
+      "genre": "interview",
+      "title": "Excluded source clip",
+      "orientationLine": "This clip comes from an excluded source and must never be served.",
+      "sourceId": "e2e-fixture-excluded",
+      "sourceUrl": "https://example.invalid/recordings/e2e-lib-es-excluded",
+      "author": "Fixture speaker",
+      "licenseName": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "attribution": "Excluded fixture attribution",
+      "audioFile": "lib-es-3.wav",
+      "durationSec": 2,
+      "original": {
+        "startSec": 30,
+        "endSec": 32
+      },
+      "transcript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "machineTranscript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "transcriptSource": "human_corrected",
+      "questions": {
+        "3": [
+          {
+            "id": "q1",
+            "question": "What point does the speaker make about keeping a sound archive?",
+            "questionEnglish": "What point does the speaker make about keeping a sound archive?",
+            "questionType": "main_idea",
+            "options": [
+              "Keeping one is harder and costlier than people think",
+              "Old tapes last for decades if stored in a cupboard",
+              "Budgets usually set aside money for digitizing tapes",
+              "Digitizing recordings is quick and nearly free"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Keeping one is harder and costlier than people think",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Old tapes last for decades if stored in a cupboard",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Budgets usually set aside money for digitizing tapes",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Digitizing recordings is quick and nearly free",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "la gente subestima lo difícil que es mantener un archivo sonoro",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          },
+          {
+            "id": "q2",
+            "question": "What does the speaker imply by calling each saved recording a window?",
+            "questionEnglish": "What does the speaker imply by calling each saved recording a window?",
+            "questionType": "inference",
+            "options": [
+              "Recordings show how people spoke decades ago",
+              "Archive rooms need more natural light",
+              "Old recordings are mostly about architecture",
+              "Saved tapes can be sold at a high price"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Recordings show how people spoke decades ago",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Archive rooms need more natural light",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Old recordings are mostly about architecture",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Saved tapes can be sold at a high price",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "es una ventana a cómo hablaba la gente hace cincuenta años",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          }
+        ]
+      },
+      "processing": {
+        "musicRemoved": false,
+        "brandingRemoved": false,
+        "jinglesExcluded": false
+      },
+      "review": {
+        "reviewer": "E2E fixture reviewer",
+        "reviewedAt": "2026-12-05T12:00:00.000Z",
+        "transcriptChecked": true,
+        "levelChecked": true,
+        "questionsChecked": true
+      },
+      "createdAt": "2026-12-05T10:00:00.000Z"
+    },
+    {
+      "id": "e2e-lib-es-music",
+      "status": "approved",
+      "language": "es",
+      "dialectId": "neutral_latam",
+      "ilrLevel": "3",
+      "topic": "culture",
+      "genre": "interview",
+      "title": "Music not removed",
+      "orientationLine": "This clip still has music and must never be served.",
+      "sourceId": "e2e-fixture-music",
+      "sourceUrl": "https://example.invalid/recordings/e2e-lib-es-music",
+      "author": "Fixture speaker",
+      "licenseName": "Public domain (fixture)",
+      "licenseUrl": "https://example.invalid/terms-music",
+      "attribution": "E2E fixture music show. Music removed. Questions written by AI; not reviewed by the publisher.",
+      "audioFile": "lib-es-3.wav",
+      "durationSec": 2,
+      "original": {
+        "startSec": 30,
+        "endSec": 32
+      },
+      "transcript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "machineTranscript": "Bueno, yo creo que la gente subestima lo difícil que es mantener un archivo sonoro. No basta con guardar las cintas en un armario: hay que digitalizarlas antes de que se deterioren, y eso cuesta dinero que casi nunca aparece en los presupuestos. Aun así, cada grabación que salvamos es una ventana a cómo hablaba la gente hace cincuenta años, y eso, para mí, no tiene precio.",
+      "transcriptSource": "human_corrected",
+      "questions": {
+        "3": [
+          {
+            "id": "q1",
+            "question": "What point does the speaker make about keeping a sound archive?",
+            "questionEnglish": "What point does the speaker make about keeping a sound archive?",
+            "questionType": "main_idea",
+            "options": [
+              "Keeping one is harder and costlier than people think",
+              "Old tapes last for decades if stored in a cupboard",
+              "Budgets usually set aside money for digitizing tapes",
+              "Digitizing recordings is quick and nearly free"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Keeping one is harder and costlier than people think",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Old tapes last for decades if stored in a cupboard",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Budgets usually set aside money for digitizing tapes",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Digitizing recordings is quick and nearly free",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "la gente subestima lo difícil que es mantener un archivo sonoro",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          },
+          {
+            "id": "q2",
+            "question": "What does the speaker imply by calling each saved recording a window?",
+            "questionEnglish": "What does the speaker imply by calling each saved recording a window?",
+            "questionType": "inference",
+            "options": [
+              "Recordings show how people spoke decades ago",
+              "Archive rooms need more natural light",
+              "Old recordings are mostly about architecture",
+              "Saved tapes can be sold at a high price"
+            ],
+            "correctIndex": 0,
+            "choices": [
+              {
+                "label": "A",
+                "text": "Recordings show how people spoke decades ago",
+                "isCorrect": true,
+                "justification": "The speaker says this directly in the recording.",
+                "trapType": null
+              },
+              {
+                "label": "B",
+                "text": "Archive rooms need more natural light",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "wrong_detail"
+              },
+              {
+                "label": "C",
+                "text": "Old recordings are mostly about architecture",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "not_in_passage"
+              },
+              {
+                "label": "D",
+                "text": "Saved tapes can be sold at a high price",
+                "isCorrect": false,
+                "justification": "The recording does not support this choice.",
+                "trapType": "over_inference"
+              }
+            ],
+            "sourceQuote": "es una ventana a cómo hablaba la gente hace cincuenta años",
+            "explanation": "The speaker says this directly in the recording.",
+            "rationaleEnglish": "The speaker says this directly in the recording.",
+            "targetVocabulary": []
+          }
+        ]
+      },
+      "processing": {
+        "musicRemoved": false,
+        "brandingRemoved": false,
+        "jinglesExcluded": false
+      },
+      "review": {
+        "reviewer": "E2E fixture reviewer",
+        "reviewedAt": "2026-12-05T12:00:00.000Z",
+        "transcriptChecked": true,
+        "levelChecked": true,
+        "questionsChecked": true
+      },
+      "createdAt": "2026-12-05T10:00:00.000Z"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import {expect, gotoTab, test} from '../support';
+import {DEFAULT_UTTERANCES, expect, gotoTab, isWebKit, test, useSyntheticMicrophone} from '../support';
 
 test('Lab: plain-English flow, direct voice transcription, and step-advancing CTA work on mobile & desktop', async ({
   page,
@@ -6,6 +6,7 @@ test('Lab: plain-English flow, direct voice transcription, and step-advancing CT
   const isMobile = testInfo.project.name.includes('mobile');
   const prepPrimaryTestId = isMobile ? 'prep-primary-mobile' : 'prep-primary-desktop';
   const interpPrimaryTestId = isMobile ? 'interp-primary-mobile' : 'interp-primary-desktop';
+  if (isWebKit(testInfo)) await useSyntheticMicrophone(page);
 
   await page.goto('/');
   await gotoTab(page, 'OPI prep');
@@ -19,6 +20,47 @@ test('Lab: plain-English flow, direct voice transcription, and step-advancing CT
   // 1. 90s Speaking: Start -> Stop & Transcribe -> Check My 90s Answer -> Feedback
   const prepBtn = page.getByTestId(prepPrimaryTestId);
   await expect(prepBtn).toContainText('Start 90s Recording');
+  // Chromium records the fake mic.wav. Playwright's WebKit gets a synthetic microphone; when its build has no
+  // MediaRecorder at all, the app cannot record there, so the test follows what a user of such a browser does:
+  // the app says recording is not available and the answer is typed instead.
+  const caps = await page.evaluate(() => ({
+    mediaRecorder: typeof MediaRecorder !== 'undefined',
+    getUserMedia: Boolean(navigator.mediaDevices?.getUserMedia),
+  }));
+  console.log(`[${testInfo.project.name}] recording capabilities: ${JSON.stringify(caps)}`);
+  const canRecord = caps.mediaRecorder && caps.getUserMedia;
+  if (!isWebKit(testInfo)) expect(canRecord, 'Chromium offers MediaRecorder and getUserMedia').toBe(true);
+
+  if (!canRecord) {
+    await prepBtn.click();
+    await expect(
+      page.getByRole('alert').filter({hasText: 'Microphone recording is not available in this browser'})
+    ).toBeVisible();
+    await page.locator('#prep-transcript-area').fill(DEFAULT_UTTERANCES[0]);
+    await expect(prepBtn).toContainText('Check My 90s Answer');
+    await prepBtn.click();
+    await expect(page.getByRole('heading', {name: '90-Second Structure Feedback'})).toBeVisible();
+    await expect(prepBtn).toContainText('Practice New Prompt');
+
+    await page.getByRole('tab', {name: 'Translate a Briefing'}).click();
+    const interp = page.getByTestId(interpPrimaryTestId);
+    await expect(interp).toContainText('Play Briefing Audio');
+    await interp.click();
+    await expect(interp).toContainText(/Stop Audio|Speak Your Translation/);
+    if ((await interp.textContent())?.includes('Stop Audio')) await interp.click();
+    await expect(interp).toContainText('Speak Your Translation');
+    await interp.click();
+    await expect(
+      page.getByRole('alert').filter({hasText: 'Microphone recording is not available in this browser'})
+    ).toBeVisible();
+    await page.locator('#interp-rendition').fill(DEFAULT_UTTERANCES[0]);
+    await expect(interp).toContainText('Check Translation');
+    await interp.click();
+    await expect(page.getByRole('heading', {name: 'Translation Accuracy Review'})).toBeVisible();
+    await expect(interp).toContainText('Next Briefing Clip');
+    return;
+  }
+
   await prepBtn.click();
 
   await expect(prepBtn).toContainText('Stop Recording');

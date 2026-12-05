@@ -99,9 +99,7 @@ export function usePassageAudio() {
   }, []);
 
   const clearError = useCallback(() => {
-    setState((prev) =>
-      prev.status === 'error' ? {...prev, status: 'idle', error: null, errorDetails: null} : prev
-    );
+    setState((prev) => (prev.status === 'error' ? {...prev, status: 'idle', error: null, errorDetails: null} : prev));
   }, []);
 
   useEffect(() => {
@@ -121,9 +119,7 @@ export function usePassageAudio() {
     primeDeviceSpeechSynthesis();
 
     const hasDeviceVoice =
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window &&
-      typeof SpeechSynthesisUtterance !== 'undefined';
+      typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
     const baseDone = playsDoneRef.current[req.passageId] ?? 0;
 
     setState((prev) => ({

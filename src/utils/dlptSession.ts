@@ -71,7 +71,19 @@ export function timeBudgetSeconds(plannedQuestions: number, skill: DlptSkill, la
 
 const levelDistance = (a: BriefIlrLevel, b: BriefIlrLevel) => Math.abs(ILR_RANK[a] - ILR_RANK[b]);
 
-/** The unused pool item closest to `level` (authentic audio first, then newest among equals). */
+/** A reviewed library clip can be served only at the levels it has approved questions for. */
+function isLibraryClip(item: DlptPoolItem): boolean {
+  return item.sourceKind === 'audio_library';
+}
+
+function libraryClipReady(item: DlptPoolItem, level: BriefIlrLevel): boolean {
+  return isLibraryClip(item) && (item.preparedLevels ?? []).some((l) => l === level);
+}
+
+/**
+ * The unused pool item closest to `level`. Reviewed real-audio library clips prepared for this level come first; a
+ * library clip without approved questions at this level is never picked. Then: closest level, authentic audio, newest.
+ */
 export function pickClosestItem(
   pool: readonly DlptPoolItem[],
   used: ReadonlySet<string>,
@@ -80,8 +92,15 @@ export function pickClosestItem(
   let best: DlptPoolItem | null = null;
   for (const item of pool) {
     if (used.has(item.id)) continue;
+    if (isLibraryClip(item) && !libraryClipReady(item, level)) continue;
     if (!best) {
       best = item;
+      continue;
+    }
+    const itemLib = libraryClipReady(item, level) ? 1 : 0;
+    const bestLib = libraryClipReady(best, level) ? 1 : 0;
+    if (itemLib !== bestLib) {
+      if (itemLib > bestLib) best = item;
       continue;
     }
     const dist = levelDistance(item.ilrLevel, level);

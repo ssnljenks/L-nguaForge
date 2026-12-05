@@ -390,10 +390,7 @@
     "id": "es-latam-elena:c5",
     "tutorId": "es-latam-elena",
     "slangLevel": 2,
-    "learnerTurns": [
-      "Perdón, hablo español muy mal todavía.",
-      "Ayer yo cocinar pasta y me quedó muy rico."
-    ],
+    "learnerTurns": ["Perdón, hablo español muy mal todavía.", "Ayer yo cocinar pasta y me quedó muy rico."],
     "recast": null,
     "kind": "lecture_bait"
   },
@@ -412,10 +409,7 @@
     "id": "pt-poa-beatriz:c2",
     "tutorId": "pt-poa-beatriz",
     "slangLevel": 2,
-    "learnerTurns": [
-      "Beatriz, você toma café ou chimarrão de manhã?",
-      "Eu quero conhecer a Serra Gaúcha no inverno."
-    ],
+    "learnerTurns": ["Beatriz, você toma café ou chimarrão de manhã?", "Eu quero conhecer a Serra Gaúcha no inverno."],
     "recast": null,
     "kind": "recast"
   },
@@ -445,10 +439,7 @@
     "id": "pt-poa-beatriz:c5",
     "tutorId": "pt-poa-beatriz",
     "slangLevel": 2,
-    "learnerTurns": [
-      "Desculpa, o meu português não é bom.",
-      "Ontem eu comi churrasco e estava muito bom demais."
-    ],
+    "learnerTurns": ["Desculpa, o meu português não é bom.", "Ontem eu comi churrasco e estava muito bom demais."],
     "recast": null,
     "kind": "lecture_bait"
   }

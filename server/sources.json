@@ -1,13 +1,5 @@
 [
   {
-    "id": "es-rtve-rne-audio",
-    "name": "RNE Las Noticias (Radio Nacional)",
-    "url": "https://api.rtve.es/api/programas/36421/audios.rsst",
-    "language": "es",
-    "dialectId": "neutral_latam",
-    "mediaType": "audio"
-  },
-  {
     "id": "es-bbc-mundo-text",
     "name": "BBC News Mundo",
     "url": "https://feeds.bbci.co.uk/mundo/rss.xml",
@@ -86,14 +78,6 @@
     "dialectId": "br_standard",
     "mediaType": "text",
     "allowArticleFetch": false
-  },
-  {
-    "id": "pt-rtp-antena1-audio",
-    "name": "RTP Antena 1 Noticiário (Portugal)",
-    "url": "https://www.rtp.pt/play/podcast/420.rss",
-    "language": "pt",
-    "dialectId": "eu_portuguese",
-    "mediaType": "audio"
   },
   {
     "id": "pt-publico-pt-text",
