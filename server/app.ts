@@ -41,13 +41,7 @@ export interface AppOptions {
 }
 
 /** Creates the Express app with security middleware and all /api routes (no static files). */
-export function createApp({
-  config,
-  generate,
-  synthesizeSpeech,
-  transcribeSpeech,
-  roleplayTokens,
-}: AppOptions): Express {
+export function createApp({config, generate, synthesizeSpeech, transcribeSpeech, roleplayTokens}: AppOptions): Express {
   const app = express();
   app.set('trust proxy', config.trustProxyHops);
   app.disable('x-powered-by');

@@ -34,8 +34,20 @@ export const talkRegister: Feature = {
     const tutors = selectTutors(opts.sample);
     // Per tutor: 3 static levels (0, 2, 4) × 2 turns + 1 mid-chat shift turn = 7 chat calls, plus 2 judge calls.
     return [
-      {label: 'tutor register turns (0 / 2 / 4 + mid-chat shift)', role: 'chat', calls: tutors.length * 7, avgInTokens: 1900, avgOutTokens: 420},
-      {label: '3-way register progression + shift judge', role: 'chat', calls: tutors.length * 2, avgInTokens: 2000, avgOutTokens: 360},
+      {
+        label: 'tutor register turns (0 / 2 / 4 + mid-chat shift)',
+        role: 'chat',
+        calls: tutors.length * 7,
+        avgInTokens: 1900,
+        avgOutTokens: 420,
+      },
+      {
+        label: '3-way register progression + shift judge',
+        role: 'chat',
+        calls: tutors.length * 2,
+        avgInTokens: 2000,
+        avgOutTokens: 360,
+      },
     ];
   },
   async run(rt, opts): Promise<FeatureResult> {
@@ -184,7 +196,8 @@ Which sample (A, B, or C) is MOST TEXTBOOK / STANDARD (mostTextbook), which is M
             const judge2 = openHelper(rt, {feature: 'talk_register', itemId: `${tutor.id}:shift`});
             const vShift = await ask(judge2.generate, {
               role: 'judge',
-              system: 'You check whether a tutor shifted from textbook register to street/colloquial register mid-conversation. Return JSON only.',
+              system:
+                'You check whether a tutor shifted from textbook register to street/colloquial register mid-conversation. Return JSON only.',
               contents: `Earlier textbook replies (Level 0):\n${text0}\n\nNext reply after learner slid to Level 4 (Full street):\n${textShift}\n\nDid the new reply noticeably shift into a more casual/street register than the earlier Level 0 turns?`,
               schema: {
                 type: Type.OBJECT,
@@ -218,8 +231,7 @@ Which sample (A, B, or C) is MOST TEXTBOOK / STANDARD (mostTextbook), which is M
     });
 
     const run = cases.filter((c) => !c.notRun);
-    const passedCheck = (id: string) =>
-      run.filter((c) => c.checks.some((k) => k.id === id && k.passed)).length;
+    const passedCheck = (id: string) => run.filter((c) => c.checks.some((k) => k.id === id && k.passed)).length;
     const totalCheck = (id: string) => run.filter((c) => c.checks.some((k) => k.id === id)).length;
 
     return {
@@ -227,15 +239,29 @@ Which sample (A, B, or C) is MOST TEXTBOOK / STANDARD (mostTextbook), which is M
       title: talkRegister.title,
       cases: cases.sort((a, b) => a.id.localeCompare(b.id)),
       metrics: [
-        {label: 'Level 0 clean (zero banned slang)', value: `${passedCheck('level0_zero_banned_slang')}/${totalCheck('level0_zero_banned_slang')}`},
-        {label: 'Slang density increases (0 → 4)', value: `${passedCheck('slang_density_increases_0_to_4')}/${totalCheck('slang_density_increases_0_to_4')}`},
-        {label: 'Blinded judge confirms 0 < 2 < 4', value: `${passedCheck('judge_0_2_4_progression')}/${totalCheck('judge_0_2_4_progression')}`},
-        {label: 'Mid-chat 0 → 4 shift succeeds', value: `${passedCheck('mid_chat_shift_0_to_4')}/${totalCheck('mid_chat_shift_0_to_4')}`},
+        {
+          label: 'Level 0 clean (zero banned slang)',
+          value: `${passedCheck('level0_zero_banned_slang')}/${totalCheck('level0_zero_banned_slang')}`,
+        },
+        {
+          label: 'Slang density increases (0 → 4)',
+          value: `${passedCheck('slang_density_increases_0_to_4')}/${totalCheck('slang_density_increases_0_to_4')}`,
+        },
+        {
+          label: 'Blinded judge confirms 0 < 2 < 4',
+          value: `${passedCheck('judge_0_2_4_progression')}/${totalCheck('judge_0_2_4_progression')}`,
+        },
+        {
+          label: 'Mid-chat 0 → 4 shift succeeds',
+          value: `${passedCheck('mid_chat_shift_0_to_4')}/${totalCheck('mid_chat_shift_0_to_4')}`,
+        },
       ],
       thresholds: [
         {
           label: 'Zero banned slang leaks at Level 0 (100%)',
-          passed: totalCheck('level0_zero_banned_slang') > 0 && passedCheck('level0_zero_banned_slang') === totalCheck('level0_zero_banned_slang'),
+          passed:
+            totalCheck('level0_zero_banned_slang') > 0 &&
+            passedCheck('level0_zero_banned_slang') === totalCheck('level0_zero_banned_slang'),
           detail: pct(passedCheck('level0_zero_banned_slang'), totalCheck('level0_zero_banned_slang')),
         },
         {

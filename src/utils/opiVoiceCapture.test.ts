@@ -109,12 +109,24 @@ test('selectOpiPttEngine falls back to STT when MediaRecorder is unavailable and
 });
 
 test('shouldSkipBackgroundCallAudio avoids microphone contention in Push-to-Talk and mobile STT', () => {
-  assert.equal(shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: true, inputMode: 'push_to_talk'}), true);
-  assert.equal(shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: false, inputMode: 'push_to_talk'}), true);
+  assert.equal(
+    shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: true, inputMode: 'push_to_talk'}),
+    true
+  );
+  assert.equal(
+    shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: false, inputMode: 'push_to_talk'}),
+    true
+  );
   assert.equal(shouldSkipBackgroundCallAudio({platform: 'ios', sttSupported: true, inputMode: 'hands_free'}), true);
   assert.equal(shouldSkipBackgroundCallAudio({platform: 'android', sttSupported: true, inputMode: 'hands_free'}), true);
-  assert.equal(shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: true, inputMode: 'hands_free'}), false);
-  assert.equal(shouldSkipBackgroundCallAudio({platform: 'android', sttSupported: false, inputMode: 'hands_free'}), false);
+  assert.equal(
+    shouldSkipBackgroundCallAudio({platform: 'desktop', sttSupported: true, inputMode: 'hands_free'}),
+    false
+  );
+  assert.equal(
+    shouldSkipBackgroundCallAudio({platform: 'android', sttSupported: false, inputMode: 'hands_free'}),
+    false
+  );
 });
 
 test('describeSilentVoiceCapture reports exact cause for short press, dead mic, unrecognized speech, and failover', () => {

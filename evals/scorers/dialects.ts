@@ -424,7 +424,10 @@ export function slangDensity(text: string, spec: DialectSpec): number {
 export function findLevel0ForbiddenHits(text: string, forbiddenTerms: readonly string[]): string[] {
   const hits: string[] = [];
   for (const term of forbiddenTerms) {
-    const parts = term.split('/').map((p) => p.trim()).filter(Boolean);
+    const parts = term
+      .split('/')
+      .map((p) => p.trim())
+      .filter(Boolean);
     for (const part of parts) {
       const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`(?<![\\p{L}])${escaped}(?![\\p{L}])`, 'iu');

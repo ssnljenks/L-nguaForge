@@ -237,7 +237,8 @@ export function loadUnitBank(bankDir: string = defaultUnitBankDir()): UnitBankLo
         typeof raw.startSec === 'number' && Number.isFinite(raw.startSec) && raw.startSec >= 0 ? raw.startSec : 0;
       const endSec =
         typeof raw.endSec === 'number' && Number.isFinite(raw.endSec) && raw.endSec > startSec ? raw.endSec : 0;
-      const transcript = typeof raw.transcript === 'string' && raw.transcript.trim() ? raw.transcript.trim() : undefined;
+      const transcript =
+        typeof raw.transcript === 'string' && raw.transcript.trim() ? raw.transcript.trim() : undefined;
 
       seenIds.add(rawId);
       entries.push({

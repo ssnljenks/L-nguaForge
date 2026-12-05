@@ -381,7 +381,8 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
       sessionModeRef.current = options.mode ?? 'talk';
       expectsOpeningRef.current =
         (options.mode === 'opi' && !(options.opi?.resumeHistory && options.opi.resumeHistory.length > 0)) ||
-        (options.mode === 'roleplay' && !(options.roleplay?.resumeHistory && options.roleplay.resumeHistory.length > 0));
+        (options.mode === 'roleplay' &&
+          !(options.roleplay?.resumeHistory && options.roleplay.resumeHistory.length > 0));
       setError(null);
       setErrorCode(null);
       setIsAwaitingReply(false);
@@ -442,12 +443,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
             const errName = err instanceof DOMException ? err.name : '';
             const isTransientFocus =
               errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError';
-            if (
-              attempt < 2 &&
-              isTransientFocus &&
-              sessionSeqRef.current === seq &&
-              !userEndedRef.current
-            ) {
+            if (attempt < 2 && isTransientFocus && sessionSeqRef.current === seq && !userEndedRef.current) {
               await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
               if (sessionSeqRef.current !== seq || userEndedRef.current) return;
               continue;
@@ -469,9 +465,7 @@ export function useGeminiLive(callbacks?: UseGeminiLiveCallbacks) {
               flushUserDraft();
               flushPartnerDraft();
               cleanupResources();
-              setError(
-                `Microphone input stopped unexpectedly. Your conversation so far is saved. ${reconnectHint()}`
-              );
+              setError(`Microphone input stopped unexpectedly. Your conversation so far is saved. ${reconnectHint()}`);
               updateStatus('error');
               reportClientEvent('live', 'microphone track ended unexpectedly');
             }

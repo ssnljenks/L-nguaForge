@@ -309,9 +309,7 @@ export const TalkChatScreen: React.FC<TalkChatScreenProps> = ({
         sceneId: effectiveWorkTalk ? WORK_TALK_SCENE_ID : sceneId,
         workTalk: effectiveWorkTalk,
         slangLevel,
-        ...(pendingRegisterShift
-          ? {registerChanged: true, previousSlangLevel: pendingRegisterShift.from}
-          : {}),
+        ...(pendingRegisterShift ? {registerChanged: true, previousSlangLevel: pendingRegisterShift.from} : {}),
         correctionMode,
         history: priorHistory,
         userMessage: clean,

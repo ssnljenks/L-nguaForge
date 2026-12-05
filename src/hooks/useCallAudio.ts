@@ -101,99 +101,101 @@ export function useCallAudio(): CallAudioController {
         return false;
       }
 
-    // Create (and unlock) the AudioContext now, while we are still inside the tap that started the call:
-    // iOS leaves a context created after the permission prompt suspended.
-    let ctx: AudioContext | null = null;
-    try {
-      const AudioCtx =
-        window.AudioContext || (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
-      if (AudioCtx) {
-        ctx = new AudioCtx();
-        void ctx.resume().catch(() => {});
-      }
-    } catch {
-      ctx = null;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
-      streamRef.current = stream;
-      setMicAvailable(true);
-      setMicError(null);
-      stream.getAudioTracks().forEach((track) => {
-        track.enabled = !mutedRef.current;
-      });
-
-      // Set up live RMS audio-level analyser for waveform
+      // Create (and unlock) the AudioContext now, while we are still inside the tap that started the call:
+      // iOS leaves a context created after the permission prompt suspended.
+      let ctx: AudioContext | null = null;
       try {
-        if (ctx) {
-          if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(analyser);
-          audioCtxRef.current = ctx;
-          analyserRef.current = analyser;
-          setHasLiveMicMeter(true);
-          const buffer = new Uint8Array(analyser.frequencyBinCount);
-
-          const sample = () => {
-            if (!analyserRef.current) return;
-            if (mutedRef.current) {
-              setMicLevel(0);
-            } else {
-              analyserRef.current.getByteTimeDomainData(buffer);
-              let sumSq = 0;
-              for (let i = 0; i < buffer.length; i++) {
-                const centered = (buffer[i] - 128) / 128;
-                sumSq += centered * centered;
-              }
-              const rms = Math.sqrt(sumSq / buffer.length);
-              setMicLevel(Math.min(1, rms * 4.5));
-            }
-            rafRef.current = window.requestAnimationFrame(sample);
-          };
-          rafRef.current = window.requestAnimationFrame(sample);
+        const AudioCtx =
+          window.AudioContext || (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+        if (AudioCtx) {
+          ctx = new AudioCtx();
+          void ctx.resume().catch(() => {});
         }
       } catch {
-        // Analyser is optional visual enhancement; keep recording working.
+        ctx = null;
       }
 
-      // Set up MediaRecorder for local last-session clip playback. Optional: a browser that can't record
-      // still gets a working call, just no replay clip in the debrief.
-      if (typeof MediaRecorder !== 'undefined') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+        streamRef.current = stream;
+        setMicAvailable(true);
+        setMicError(null);
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = !mutedRef.current;
+        });
+
+        // Set up live RMS audio-level analyser for waveform
         try {
-          chunksRef.current = [];
-          // Chrome/Android: webm. iOS Safari: mp4 (webm only from iOS 18.4).
-          const preferredType = pickRecorderMimeType(MediaRecorder.isTypeSupported?.bind(MediaRecorder));
-          const recorder = preferredType
-            ? new MediaRecorder(stream, {mimeType: preferredType})
-            : new MediaRecorder(stream);
-          recorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
-          };
-          recorderRef.current = recorder;
-          recorder.start(1000);
-          setIsRecording(true);
-        } catch (err) {
-          recorderRef.current = null;
-          setIsRecording(false);
-          reportClientError('audio', err);
-        }
-      }
+          if (ctx) {
+            if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+            audioCtxRef.current = ctx;
+            analyserRef.current = analyser;
+            setHasLiveMicMeter(true);
+            const buffer = new Uint8Array(analyser.frequencyBinCount);
 
-      return true;
-    } catch (err) {
-      // Release everything: a failed start must not leave the microphone indicator on.
-      stopTracks();
-      if (ctx && ctx !== audioCtxRef.current) ctx.close().catch(() => {});
-      setMicAvailable(false);
-      setIsRecording(false);
-      setMicError(describeMicError(err, {...getBrowserEnv(), secureContext: window.isSecureContext}));
-      if (!(err instanceof DOMException && err.name === 'NotAllowedError')) reportClientError('audio', err);
-      return false;
-    }
-  }, [stopTracks]);
+            const sample = () => {
+              if (!analyserRef.current) return;
+              if (mutedRef.current) {
+                setMicLevel(0);
+              } else {
+                analyserRef.current.getByteTimeDomainData(buffer);
+                let sumSq = 0;
+                for (let i = 0; i < buffer.length; i++) {
+                  const centered = (buffer[i] - 128) / 128;
+                  sumSq += centered * centered;
+                }
+                const rms = Math.sqrt(sumSq / buffer.length);
+                setMicLevel(Math.min(1, rms * 4.5));
+              }
+              rafRef.current = window.requestAnimationFrame(sample);
+            };
+            rafRef.current = window.requestAnimationFrame(sample);
+          }
+        } catch {
+          // Analyser is optional visual enhancement; keep recording working.
+        }
+
+        // Set up MediaRecorder for local last-session clip playback. Optional: a browser that can't record
+        // still gets a working call, just no replay clip in the debrief.
+        if (typeof MediaRecorder !== 'undefined') {
+          try {
+            chunksRef.current = [];
+            // Chrome/Android: webm. iOS Safari: mp4 (webm only from iOS 18.4).
+            const preferredType = pickRecorderMimeType(MediaRecorder.isTypeSupported?.bind(MediaRecorder));
+            const recorder = preferredType
+              ? new MediaRecorder(stream, {mimeType: preferredType})
+              : new MediaRecorder(stream);
+            recorder.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+            };
+            recorderRef.current = recorder;
+            recorder.start(1000);
+            setIsRecording(true);
+          } catch (err) {
+            recorderRef.current = null;
+            setIsRecording(false);
+            reportClientError('audio', err);
+          }
+        }
+
+        return true;
+      } catch (err) {
+        // Release everything: a failed start must not leave the microphone indicator on.
+        stopTracks();
+        if (ctx && ctx !== audioCtxRef.current) ctx.close().catch(() => {});
+        setMicAvailable(false);
+        setIsRecording(false);
+        setMicError(describeMicError(err, {...getBrowserEnv(), secureContext: window.isSecureContext}));
+        if (!(err instanceof DOMException && err.name === 'NotAllowedError')) reportClientError('audio', err);
+        return false;
+      }
+    },
+    [stopTracks]
+  );
 
   const stopCapture = useCallback(async (): Promise<Blob | null> => {
     stopAnalyser();

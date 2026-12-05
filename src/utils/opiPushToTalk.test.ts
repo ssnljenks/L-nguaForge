@@ -101,10 +101,7 @@ test('resolveOpiCallStatusLine reflects Push-to-Talk phases and priorities', () 
   );
   assert.equal(resolveOpiCallStatusLine({...base, isExaminerSpeaking: true}), 'Examiner speaking…');
   assert.equal(resolveOpiCallStatusLine({...base, isTranscribing: true}), 'Transcribing your answer…');
-  assert.equal(
-    resolveOpiCallStatusLine({...base, isThinking: true, speakerLabel: 'Partner'}),
-    'Partner thinking…'
-  );
+  assert.equal(resolveOpiCallStatusLine({...base, isThinking: true, speakerLabel: 'Partner'}), 'Partner thinking…');
 });
 
 test('resolveOpiCallStatusLine preserves Hands-Free status lines', () => {

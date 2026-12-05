@@ -144,12 +144,7 @@ export function resolveOpiLiveState(msg: Record<string, unknown>, nowMs = Date.n
   const roleplayDone = Boolean(opiRaw.roleplayDone);
   const topicSource = opiRaw.topicSource === 'brief' ? 'brief' : 'examiner_choice';
   const targetFunctionKey = opiRaw.targetFunctionKey ? normalizeIlrFunctionKey(opiRaw.targetFunctionKey) : undefined;
-  const durationTargetSeconds = clampNumber(
-    opiRaw.durationTargetSeconds,
-    60,
-    60 * 60,
-    OPI_STANDARD_DURATION_SECONDS
-  );
+  const durationTargetSeconds = clampNumber(opiRaw.durationTargetSeconds, 60, 60 * 60, OPI_STANDARD_DURATION_SECONDS);
   const initialElapsedSeconds = clampNumber(opiRaw.elapsedSeconds, 0, 24 * 60 * 60, 0);
   const candidateTurnCount = clampNumber(opiRaw.candidateTurnCount, 0, 200, 0);
   const resumeHistory = sanitizeResumeHistory(opiRaw.resumeHistory);
