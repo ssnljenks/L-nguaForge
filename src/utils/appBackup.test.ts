@@ -22,6 +22,7 @@ import {
   sanitizeVocabItems,
 } from './storageSchemas.ts';
 import {DEFAULT_VOCAB_REMINDER_PREFS} from './vocabReminders.ts';
+import type {ErrorEvent} from '../types.ts';
 
 function makeSampleBackupData(overrides: Partial<AppBackupData> = {}): AppBackupData {
   return {
@@ -425,4 +426,46 @@ test('merge puts the newest Talk threads first, so the 20-thread cap drops the o
   assert.equal(merged.chatThreads[0].id, 'new-0');
   // What Talk keeps when the next thread starts: the newest 19 plus the new one.
   assert.ok(merged.chatThreads.slice(0, 19).some((t) => t.id === 'new-0'));
+});
+
+test('merging the same backup twice never duplicates error events (Patterns counts stay true)', () => {
+  const at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const events: ErrorEvent[] = [
+    {
+      id: 'ev-1',
+      key: 'ser_estar',
+      source: 'opi' as const,
+      sessionId: 's1',
+      wrong: 'es cansado',
+      fix: 'está cansado',
+      language: 'es' as const,
+      at,
+    },
+    {
+      id: 'ev-2',
+      key: 'por_para',
+      source: 'talk' as const,
+      sessionId: 's2',
+      wrong: 'por ti',
+      fix: 'para ti',
+      language: 'es' as const,
+      at,
+    },
+  ];
+  const backup = makeSampleBackupData({errorEvents: events});
+  const once = mergeAppBackupData(makeSampleBackupData({errorEvents: events}), backup);
+  const twice = mergeAppBackupData(once, backup);
+  assert.deepEqual(
+    twice.errorEvents.map((e) => e.id),
+    ['ev-1', 'ev-2']
+  );
+  // A new event in the backup is still added.
+  const withNew = mergeAppBackupData(
+    twice,
+    makeSampleBackupData({errorEvents: [...events, {...events[0], id: 'ev-3'}]})
+  );
+  assert.deepEqual(
+    withNew.errorEvents.map((e) => e.id),
+    ['ev-1', 'ev-2', 'ev-3']
+  );
 });

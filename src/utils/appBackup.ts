@@ -321,7 +321,13 @@ export function mergeAppBackupData(current: AppBackupData, incoming: AppBackupDa
   const mergedHistory = dedupeById(current.history, incoming.history, (h) => h.completedAt, 60);
   const mergedDlpt = dedupeById(current.dlptResults, incoming.dlptResults, (r) => r.completedAt, 60);
   const mergedErrorLog = dedupeById(current.errorLog, incoming.errorLog, (e) => e.createdAt, 200);
-  const mergedErrorEvents = appendErrorEventsToStore(current.errorEvents, incoming.errorEvents);
+  // Error events count toward Patterns: an event already here (same id) must not be added again, or merging the
+  // same backup twice would double every recurring error.
+  const currentEventIds = new Set(current.errorEvents.map((ev) => ev.id));
+  const mergedErrorEvents = appendErrorEventsToStore(
+    current.errorEvents,
+    incoming.errorEvents.filter((ev) => !currentEventIds.has(ev.id))
+  );
   // Talk keeps the 20 most recent threads (FreeChatModule): newest first so the next new thread drops the oldest.
   const mergedThreads = dedupeById(current.chatThreads, incoming.chatThreads, (t) => t.updatedAt);
 
