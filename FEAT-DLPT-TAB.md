@@ -166,10 +166,15 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
   circuit breaker and client back-off unchanged; 24-hour server cache), split at sentence ends into chunks under the
   1,200-character limit and fetched before playing. Any chunk the natural voice can't deliver is read by the device
   voice. If the phone blocks or interrupts audio, a "Tap to continue" button resumes; a play counts only at its end.
-- Every listening passage says **"Audio generated from a real article"** (practice passages: "from the practice
-  text"), and the player says which voice was heard. Text appears only after answering (Practice) or in the results.
-- **Future feature:** real broadcast audio (RNE, RTP feeds are already configured) with transcripts, so listening
-  can use real speakers. It needs a transcript source the publishers allow; not started.
+- **Real recordings first (pilot, Dec 2026).** Listening now serves approved clips from the reviewed audio library
+  (`server/audio-library/`) before anything else: real speakers, with a human-checked transcript as the passage and
+  questions approved with the clip. A clip is offered only at levels it has approved questions for. It is labelled
+  **"Real recording"** and shows source, license, link and the license's attribution line; no Gemini call is made
+  while the learner waits. See `FEAT-DLPT-AUDIO-PILOT.md`.
+- Every other listening passage is a **labelled fallback**: "Fallback: Audio generated from a real article (no real
+  recording)" (practice passages: "from the practice text"), and the player says which voice was heard. Text appears
+  only after answering (Practice) or in the results.
+- The dead RNE and RTP feeds were removed (Dec 2026), and real audio is never transcribed while a learner waits.
 
 ### Phase 6: questions (`server/dlptService.ts`, `server/dlptQuality.ts`)
 
@@ -223,7 +228,8 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
 - **Levels are estimates.** Item levels come from `gemini-3.1-flash-lite` reading the RSS text, not from trained
   raters; level 1 and 1+ passages are short openings of news stories, while real level 1 items are often notices, ads
   and messages.
-- **Listening is synthetic speech**, not broadcast audio: no real accents, noise or overlapping speakers.
+- **Listening is mostly synthetic speech** until the audio library fills up: the pilot ships with an empty library,
+  so every passage is a labelled voice fallback until reviewed clips are published (`FEAT-DLPT-AUDIO-PILOT.md`).
 - **Spanish Test-like listening always plays twice**; the real CA test plays some passages once.
 - **Not modelled:** the real CA algorithm and scoring, the 15-minute break, note-taking space, comment screens.
 - **Cost per new passage:** one `gemini-3.8-flash` call (questions) + one `gemini-3.1-flash-lite` call (answer check),
@@ -231,7 +237,8 @@ the pair clearer; that is outside this work, so it's listed as a suggestion, not
 
 ## Future features
 
-- **Real broadcast listening** with transcripts (see Phase 5).
+- **More real recordings**: the pilot library (Phase 5) has to be filled by hand; a reviewed weekly refresh job is
+  the next step (`RESEARCH-DLPT-REAL-AUDIO.md`), not built yet.
 - **Gist drill** (listen, then write a 3-sentence English summary graded for additions, omissions and distortions). It
   needs a transcript of the audio, which real feed audio never has, so it is out of the UI: Today offers only DLPT
   drills. The code is parked, not deleted: `src/components/brief/BriefGistModal.tsx` and `brief/gist/*`,
@@ -247,14 +254,14 @@ an hour only, and always shows the source and link.
 
 ### Current sources
 
-| Source (feed)                    | What the terms say (as found)                                                                                                                                                                             | Verdict                                                                                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| BBC News Mundo, BBC News Brasil  | BBC Terms of Use cover RSS content; the RSS licence (2005) let other sites show the feeds (headlines, summaries, links). No licence for reusing article text was found.                                   | Keep the RSS snippet only. Longer text needs BBC permission.                                                                 |
-| Clarín (AR)                      | Terms page not found by search. Argentine outlets' terms (C5N, Página/12) typically forbid total or partial reproduction without written authorization.                                                   | Keep off unless Clarín grants permission.                                                                                    |
-| El Tiempo (CO)                   | [eltiempo.com/terminos-condiciones](https://www.eltiempo.com/terminos-condiciones): users may not use bots, scrapers or crawlers to access the content except as expressly allowed.                       | **Keep off**: an article fetch would breach this.                                                                            |
-| El Nuevo Día (PR)                | Terms not found by search.                                                                                                                                                                                | Keep off; check the site's footer terms.                                                                                     |
-| Público (PT)                     | [publico.pt/nos/termos-e-condicoes](https://publico.pt/nos/termos-e-condicoes): content protected by copyright, not to be used beyond free uses allowed by law without Público's express written consent. | Keep off; would need written consent.                                                                                        |
-| RNE (RTVE), RTP Antena 1 (audio) | Public broadcasters. RTVE terms not found; RTP's general terms (PDF) mention a ban on commercial reproduction of certain elements; archive footage has its own licensing.                                 | Not text feeds, so no article fetch applies. The best candidates to **ask** for a licence (public service, educational use). |
+| Source (feed)                    | What the terms say (as found)                                                                                                                                                                             | Verdict                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| BBC News Mundo, BBC News Brasil  | BBC Terms of Use cover RSS content; the RSS licence (2005) let other sites show the feeds (headlines, summaries, links). No licence for reusing article text was found.                                   | Keep the RSS snippet only. Longer text needs BBC permission. |
+| Clarín (AR)                      | Terms page not found by search. Argentine outlets' terms (C5N, Página/12) typically forbid total or partial reproduction without written authorization.                                                   | Keep off unless Clarín grants permission.                    |
+| El Tiempo (CO)                   | [eltiempo.com/terminos-condiciones](https://www.eltiempo.com/terminos-condiciones): users may not use bots, scrapers or crawlers to access the content except as expressly allowed.                       | **Keep off**: an article fetch would breach this.            |
+| El Nuevo Día (PR)                | Terms not found by search.                                                                                                                                                                                | Keep off; check the site's footer terms.                     |
+| Público (PT)                     | [publico.pt/nos/termos-e-condicoes](https://publico.pt/nos/termos-e-condicoes): content protected by copyright, not to be used beyond free uses allowed by law without Público's express written consent. | Keep off; would need written consent.                        |
+| RNE (RTVE), RTP Antena 1 (audio) | **Removed Dec 2026**: both feeds were dead, and the terms forbid reuse. Real audio now comes from the reviewed audio library (`docs/audio-licenses.md`).                                                  | Not used.                                                    |
 
 Bottom line: none of the current sources clearly allows longer excerpts. Longer passages need either permission from
 one of them or new, openly licensed sources.
