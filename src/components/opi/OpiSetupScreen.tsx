@@ -390,7 +390,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
         {/* Desktop Primary CTA */}
         <div className="hidden md:flex items-center justify-between gap-4 pt-4 border-t border-[#23303E]">
           <p className="text-xs text-[#94A3B8]">
-            Mic audio stays on this device (last call only) for breakdown clip playback in Debrief.
+            The app doesn&rsquo;t save your voice. The transcript stays on this device for your Debrief.
           </p>
           <button
             type="button"

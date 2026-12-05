@@ -219,7 +219,7 @@ export const RoleplaySetupScreen: React.FC<RoleplaySetupScreenProps> = ({
         {/* Desktop Primary CTA */}
         <div className="hidden md:flex items-center justify-between gap-4 pt-4 border-t border-[#23303E]">
           <p className="text-xs text-[#94A3B8]">
-            You speak first or reply right after their greeting. Audio stays on your device.
+            You speak first or reply right after their greeting. The app doesn&rsquo;t save your voice.
           </p>
           <button
             type="button"

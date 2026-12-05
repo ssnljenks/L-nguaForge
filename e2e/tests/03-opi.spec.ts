@@ -6,6 +6,11 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
   await gotoTab(page, 'OPI prep');
   await expect(page.getByTestId('opi-mode-description')).toContainText('No hints, no level badge, no live transcript');
   await checkScreen(page, testInfo, '05-test-prep-opi-setup');
+  // The app keeps no call audio, and says so honestly (REVIEW-2026-12-05 M-3).
+  await expect(page.getByRole('main')).not.toContainText(/Mic audio stays|clip playback/);
+  if (testInfo.project.name.endsWith('desktop')) {
+    await expect(page.getByRole('main')).toContainText('The app doesn’t save your voice.');
+  }
 
   await page.getByRole('button', {name: 'Start the call'}).filter({visible: true}).first().click();
   const call = page.getByTestId('opi-call-screen');
@@ -29,6 +34,9 @@ test('OPI Exam mode: phone-call screen, debrief auto-opens, redo, past sessions'
   const ceiling = page.getByTestId('debrief-ceiling-card');
   await expect(ceiling).toContainText('Where it broke down');
   await expect(page.getByTestId('ceiling-problem-span')).toHaveText('Si las oficinas cierran');
+  // No replay button for audio the app never saved.
+  await expect(ceiling.getByRole('button', {name: /clip/i})).toHaveCount(0);
+  await expect(ceiling).not.toContainText(/stored locally|Mic audio/);
   await expect(page.getByTestId('debrief-functions-grid')).toContainText(/Level [123] functions/);
   await expect(page.getByTestId('debrief-functions-grid').locator('[data-testid^="fn-card-"]')).toHaveCount(6);
   await checkScreen(page, testInfo, '07-debrief');
