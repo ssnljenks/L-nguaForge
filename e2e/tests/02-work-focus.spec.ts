@@ -147,6 +147,8 @@ test('Settings: the permissions row keeps its text readable on a phone', async (
   // Before REVIEW-2026-12-05 the button squeezed the text to one word per line on a 390 px screen.
   const [rowBox, titleBox] = [await row.boundingBox(), await title.boundingBox()];
   expect(rowBox && titleBox).toBeTruthy();
-  expect(titleBox!.width).toBeGreaterThan(rowBox!.width * 0.6);
+  // On a phone the button now wraps below the text; on desktop it sits beside it. Either way the title stays on one
+  // line with room to read.
+  expect(titleBox!.width).toBeGreaterThan(Math.min(200, rowBox!.width * 0.6));
   expect(titleBox!.height).toBeLessThan(30);
 });
