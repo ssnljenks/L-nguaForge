@@ -9,6 +9,7 @@ import {
   generateTodayPlan,
   getDaysUntilTest,
   isWorkTaggedStory,
+  goalOptionsFor,
 } from './todayPlan.ts';
 
 const NOW = Date.parse('2026-11-24T15:00:00.000Z');
@@ -362,4 +363,10 @@ test('the OPI never uses a work/military story, even when Item 2 is a Work brief
     }
   }
   assert.ok(sawOpiOnWorkBriefDay, 'covers a day where Item 2 is a work story and Item 3 is the OPI');
+});
+
+test('speaking goals stop at 3; listening and reading still offer 3+ (REVIEW-2026-12-05 M-5)', () => {
+  assert.deepEqual(goalOptionsFor('speaking'), ['1', '1+', '2', '2+', '3']);
+  assert.deepEqual(goalOptionsFor('listening'), ['1', '1+', '2', '2+', '3', '3+']);
+  assert.deepEqual(goalOptionsFor('reading'), ['1', '1+', '2', '2+', '3', '3+']);
 });

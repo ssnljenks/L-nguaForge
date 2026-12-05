@@ -22,6 +22,7 @@ import type {
   FreeChatThread,
   GeminiLiveVoice,
   IlrGoalLevel,
+  SpeakingGoalLevel,
   IlrGoals,
   LiveInputMode,
   LiveMicSensitivity,
@@ -197,12 +198,16 @@ const ILR_GOAL_LEVELS: readonly IlrGoalLevel[] = ['1', '1+', '2', '2+', '3', '3+
 const DEFAULT_ILR_GOALS: IlrGoals = {listening: '3', reading: '3', speaking: '3'};
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+const SPEAKING_GOAL_LEVELS: readonly SpeakingGoalLevel[] = ['1', '1+', '2', '2+', '3'];
+
 function sanitizeIlrGoals(raw: unknown, fallback: IlrGoals = DEFAULT_ILR_GOALS): IlrGoals {
   if (!isRecord(raw)) return {...fallback};
   return {
     listening: oneOf(raw.listening, ILR_GOAL_LEVELS, fallback.listening),
     reading: oneOf(raw.reading, ILR_GOAL_LEVELS, fallback.reading),
-    speaking: oneOf(raw.speaking, ILR_GOAL_LEVELS, fallback.speaking),
+    // 3+ is no longer offered for speaking (estimates stop at 3): a saved 3+ becomes 3, the nearest goal the app
+    // can track, instead of falling back to the default (REVIEW-2026-12-05 M-5).
+    speaking: raw.speaking === '3+' ? '3' : oneOf(raw.speaking, SPEAKING_GOAL_LEVELS, fallback.speaking),
   };
 }
 

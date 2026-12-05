@@ -6,6 +6,7 @@ import type {
   DlptDrillResult,
   ErrorEvent,
   IlrGoalLevel,
+  SpeakingGoalLevel,
   IlrGoals,
   MilitaryDomain,
   OpiSession,
@@ -22,6 +23,13 @@ import {getLocalDateKey} from './planKeys.ts';
 export {getLocalDateKey, getPlanCompletionKey} from './planKeys.ts';
 
 export const ILR_GOAL_OPTIONS: readonly IlrGoalLevel[] = ['1', '1+', '2', '2+', '3', '3+'];
+
+/** Speaking goals stop at 3: the OPI estimate grid tops out there, so a 3+ goal could never show as met. */
+export const SPEAKING_GOAL_OPTIONS: readonly SpeakingGoalLevel[] = ['1', '1+', '2', '2+', '3'];
+
+export function goalOptionsFor(skill: 'listening' | 'reading' | 'speaking'): readonly IlrGoalLevel[] {
+  return skill === 'speaking' ? SPEAKING_GOAL_OPTIONS : ILR_GOAL_OPTIONS;
+}
 
 export const DEFAULT_ILR_GOALS: IlrGoals = {
   listening: '3',

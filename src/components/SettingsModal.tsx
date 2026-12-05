@@ -48,7 +48,7 @@ import {
   normalizeLiveInputMode,
   normalizeLiveMicSensitivity,
 } from '../utils/liveMicGate';
-import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, ILR_GOAL_OPTIONS} from '../utils/todayPlan';
+import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, goalOptionsFor} from '../utils/todayPlan';
 import {clearWordCacheOnly, getLocalCacheStats, WORD_CACHE_EVENT} from '../utils/localDictionary';
 import {useSpeechSynthesis} from '../hooks/useSpeech';
 import {PWAInstallButton} from './PWAControls';
@@ -388,7 +388,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }
                   className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 font-mono text-sm text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
                 >
-                  {ILR_GOAL_OPTIONS.map((lvl) => (
+                  {goalOptionsFor(skill).map((lvl) => (
                     <option key={lvl} value={lvl}>
                       ILR {lvl}
                     </option>

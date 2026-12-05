@@ -102,11 +102,13 @@ export type LiveMicSensitivity = 'quiet' | 'balanced' | 'noisy';
 export type LiveInputMode = 'hands_free' | 'push_to_talk';
 
 export type IlrGoalLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
+/** The app's speaking estimates (OPI grid, debrief) stop at 3, so 3+ is not offered as a speaking goal. */
+export type SpeakingGoalLevel = Exclude<IlrGoalLevel, '3+'>;
 
 export interface IlrGoals {
   listening: IlrGoalLevel;
   reading: IlrGoalLevel;
-  speaking: IlrGoalLevel;
+  speaking: SpeakingGoalLevel;
 }
 
 export interface MissionConfig {
