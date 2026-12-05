@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import type {Sanitizer} from '../utils/storageSchemas';
+import {writeStoredValue} from '../utils/storageWrite';
 
 /** Reads and validates a stored JSON value (falling back across optional legacyKeys); returns `fallback` when missing, unparsable or invalid. */
 export function readStoredValue<T>(
@@ -33,6 +34,7 @@ export function readStoredValue<T>(
  * useState persisted to localStorage. Pass a sanitizer so corrupted or outdated stored data is
  * repaired (or replaced by `initialValue`) instead of crashing the component that reads it.
  * Optional `legacyKeys` are consulted on initial mount so versioned keys migrate without data loss.
+ * A failed write (storage full or blocked) is reported through STORAGE_WRITE_FAILED_EVENT instead of being ignored.
  */
 export function useLocalStorage<T>(
   key: string,
@@ -48,11 +50,7 @@ export function useLocalStorage<T>(
   });
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors gracefully
-    }
+    writeStoredValue(key, state);
   }, [key, state]);
 
   return [state, setState];
