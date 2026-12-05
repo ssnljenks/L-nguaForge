@@ -233,7 +233,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           data-testid="settings-device-permissions"
           className="rounded-xl border border-[#23303E] bg-[#0B1117] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="flex items-start gap-3 min-w-0 flex-1">
+          {/* basis-56: on a phone the button wraps below the text instead of squeezing it to one word per line. */}
+          <div className="flex items-start gap-3 min-w-0 flex-1 basis-56">
             <ShieldCheck className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-0.5 min-w-0">
               <p className="text-xs font-semibold text-[#F8FAFC]">iPhone, iPad &amp; Device Permissions</p>
