@@ -2,19 +2,15 @@
 
 Everything placed in this folder is loaded automatically when LinguaForge starts and becomes available to **every learner in your unit** in the **DLPT** tab—no manual uploading or trimming required by individual learners.
 
-## How it works with live broadcasts
+## Audio in this folder must be prepared
 
-- **Live broadcasts (automatic):** LinguaForge automatically pulls public-radio audio feeds configured in `server/sources.json` (such as RNE Radio Nacional for Spanish and RTP Antena 1 for Portuguese), transcribes the opening speech window once per episode, and builds DLPT questions from that verified transcript.
-- **Shared Unit Bank (this folder):** Use this folder to add authentic non-news DLPT genres that RSS feeds cannot supply—such as professor/student discussions, interviews, announcements, everyday dialogues, and ILR Level 1 / 1+ / 2+ / 3 recordings cleared for your unit.
+An audio entry is served in DLPT Listening **only if it carries a verified `transcript`**. Real audio is never
+transcribed while a learner waits. For reviewed real-audio clips with stored questions, use the new **audio library**
+(`server/audio-library/`, see `FEAT-DLPT-AUDIO-PILOT.md`), which is the recommended path. Only add audio from sources
+cleared in `docs/audio-licenses.md`.
 
-## Where to source realistic, open or government-cleared audio
-
-- **DLI GLOSS (`gloss.dliflc.edu`):** Publicly accessible DoD/DLIFLC authentic audio & reading lessons tagged directly by ILR level (`1` through `3+`) and topic.
-- **UT Austin COERLL — Spanish & Portuguese Proficiency Exercises (`laits.utexas.edu/spe/`, `coerll.utexas.edu`):** Creative Commons (`CC BY`) native-speaker interviews across Latin American, Peninsular, and Brazilian dialects (great for Level 1+ through 3 dialogues and interviews).
-- **FSI Language Courses (Public Domain):** Classic US government domain dialogues and drills (especially strong for ILR Level 1 and 1+ announcements and everyday exchanges).
-- **Unit-cleared training recordings:** Any unclassified, unit-cleared native speaker recordings or briefings.
-
-> Never add classified, CUI, or restricted-copyright audio to this repository.
+> Never add classified, CUI, or restricted-copyright audio to this repository, and never add real DLPT, OPI or other
+> official test material.
 
 ## Quick start: adding a clip in 2 steps
 
@@ -32,7 +28,7 @@ Everything placed in this folder is loaded automatically when LinguaForge starts
      --write
    ```
    - Omit `--write` to preview the generated JSON entry first.
-   - If you already have an official transcript (for example from DLI GLOSS), pass `--transcript-file path/to/transcript.txt` to skip AI transcription.
+   - If the source publishes an official transcript, pass `--transcript-file path/to/transcript.txt` to skip AI transcription.
    - Restart the server (or redeploy) and every learner in your unit will immediately get the new clip in DLPT Listening.
 
 ## Manifest entry format (`manifest.json`)

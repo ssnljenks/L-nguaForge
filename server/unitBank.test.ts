@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {BriefService} from './briefService.ts';
 import {DlptService} from './dlptService.ts';
-import {buildFakeWavBuffer, createFakeAudioTranscriber, createFakeGenerator} from './fakeGemini.ts';
+import {buildFakeWavBuffer, createFakeGenerator} from './fakeGemini.ts';
 import {loadUnitBank, resolveUnitBankAudioPath} from './unitBank.ts';
 
 function makeTempUnitBank(): string {
@@ -65,6 +65,20 @@ test('loadUnitBank validates entries, skips unsafe ones, and BriefService + Dlpt
           audioFile: 'prof-student.wav',
           startSec: 0,
           endSec: 0.3,
+          transcript:
+            'Profesora, yo creo que las redes sociales ayudan a los estudiantes a informarse, aunque a veces también difunden rumores que nadie verifica antes de compartirlos con sus amigos.',
+        },
+        {
+          id: 'es-unit-unprepared',
+          title: 'Clip without a verified transcript',
+          language: 'es',
+          dialectId: 'mexican',
+          ilrLevel: '2+',
+          topic: 'society',
+          mediaType: 'audio',
+          sourceName: 'Unit Audio Bank',
+          orientationLine: 'This passage is from a recording that has not been prepared yet.',
+          audioFile: 'prof-student.wav',
         },
         {
           id: 'bad-traversal',
@@ -83,7 +97,7 @@ test('loadUnitBank validates entries, skips unsafe ones, and BriefService + Dlpt
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
     const loaded = loadUnitBank(dir);
-    assert.equal(loaded.entries.length, 1);
+    assert.equal(loaded.entries.length, 2);
     assert.equal(loaded.entries[0].id, 'es-unit-dialogue-2p');
     assert.equal(loaded.skipped.length, 1);
     assert.equal(loaded.skipped[0].id, 'bad-traversal');
@@ -95,8 +109,10 @@ test('loadUnitBank validates entries, skips unsafe ones, and BriefService + Dlpt
       level: '2+',
       audioPreference: 'real_only',
     });
+    // A recording without a verified transcript is never served: it would have to be transcribed while a learner waits.
     assert.equal(realOnly.items.length, 1);
     assert.equal(realOnly.items[0].id, 'es-unit-dialogue-2p');
+    assert.equal(briefs.isRealAudioCandidate(briefs.getItemById('es-unit-unprepared')), false);
     assert.equal(realOnly.realAudioCount, 1);
 
     const poolItem = briefs.toDlptPoolItem(realOnly.items[0]);
@@ -108,8 +124,7 @@ test('loadUnitBank validates entries, skips unsafe ones, and BriefService + Dlpt
 
     const dlpt = new DlptService(briefs);
     const generate = createFakeGenerator();
-    const transcribe = createFakeAudioTranscriber();
-    const payload = await dlpt.buildPassage(realOnly.items[0], 'listening', '2+', generate, transcribe);
+    const payload = await dlpt.buildPassage(realOnly.items[0], 'listening', '2+', generate);
 
     assert.equal(payload.passage.passageSource, 'transcript');
     assert.equal(payload.passage.sourceKind, 'unit_bank');

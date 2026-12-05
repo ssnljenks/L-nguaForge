@@ -591,3 +591,45 @@ test('DlptService.buildPassage forwards author and CC BY 3.0 license attribution
   assert.equal(built.passage.licenseName, 'CC BY 3.0');
   assert.equal(built.passage.licenseUrl, 'https://creativecommons.org/licenses/by/3.0/');
 });
+
+test('real audio is never transcribed while a learner waits: only recordings with a prepared transcript are served', async () => {
+  const briefs = new BriefService({fetchImpl: async () => new Response('', {status: 500})});
+  const unprepared = item({
+    id: 'broadcast-unprepared',
+    mediaType: 'audio',
+    audioUrl: 'https://radio.test/episode-1.mp3',
+    audioOrigin: 'broadcast_audio',
+    rawContent: undefined,
+    studyExcerpt: undefined,
+    transcript: undefined,
+  });
+  const prepared = item({
+    id: 'broadcast-prepared',
+    mediaType: 'audio',
+    audioUrl: 'https://radio.test/episode-2.mp3',
+    audioOrigin: 'broadcast_audio',
+    rawContent: undefined,
+    studyExcerpt: RSS_TEXT,
+    transcript: RSS_TEXT,
+    audioClipStartSec: 3,
+    audioClipEndSec: 61,
+  });
+  briefs.useFixtureItems([unprepared, prepared]);
+  assert.equal(briefs.isRealAudioCandidate(unprepared), false);
+  assert.equal(briefs.isRealAudioCandidate(prepared), true);
+
+  const pool = briefs.getDlptPool({language: 'es', skill: 'listening', level: '2', audioPreference: 'real_only'});
+  assert.deepEqual(
+    pool.items.map((i) => i.id),
+    ['broadcast-prepared']
+  );
+
+  // Building the prepared passage makes only question-writing calls: no audio is fetched and nothing is transcribed.
+  const prompts: StructuredPromptRequest[] = [];
+  const payload = await new DlptService(briefs).buildPassage(prepared, 'listening', '2', questionModel(prompts));
+  assert.equal(payload.passage.passageSource, 'transcript');
+  assert.equal(payload.passage.audioClip?.startSec, 3);
+  assert.equal(payload.passage.audioClip?.endSec, 61);
+  assert.ok(prompts.length >= 1);
+  assert.ok(prompts.every((p) => typeof p.contents === 'string'));
+});

@@ -10,7 +10,6 @@ import type {
   MilitaryDomain,
   TargetLanguage,
 } from '../src/types.ts';
-import {isBriefIlrLevel, isBriefTopic} from '../src/utils/briefLogic.ts';
 import {countWords, excerptForLevel} from '../src/utils/dlptPassage.ts';
 import {questionsForPassage} from '../src/utils/dlptSession.ts';
 import {MODELS} from './config.ts';
@@ -24,8 +23,7 @@ import {
 import {pickDiverse, QUESTION_TYPES_BY_LEVEL, qualityProblem, verifyAnswers} from './dlptQuality.ts';
 import {log} from './logger.ts';
 import {UserFacingError} from './errors.ts';
-import {BUDGETS, type GenerateStructured, type RetryBudget, ThinkingLevel, type TranscribeAudio} from './gemini.ts';
-import {isDlptPassageGenre} from './unitBank.ts';
+import {type GenerateStructured, type RetryBudget, ThinkingLevel} from './gemini.ts';
 import {createUntrustedFence} from './untrustedContent.ts';
 
 export const DLPT_QUESTIONS_EMPTY_MESSAGE = 'Could not write DLPT practice questions for this passage.';
@@ -477,19 +475,16 @@ export class DlptService {
 
       for (const item of items) {
         if (skill === 'listening' && this.briefs.isRealAudioCandidate(item)) {
-          // Real audio clips either already carry a verified transcript or transcribe on demand when opened.
-          if (item.transcript) {
-            const enoughWords =
-              audioPreference === 'real_only'
-                ? countWords(item.transcript) >= DLPT_MIN_SOURCE_WORDS
-                : excerptForLevel(item.transcript, level, skill, item.language) !== null;
-            if (enoughWords) {
-              ready.push(item);
-            } else {
-              droppedTooShortCount += 1;
-            }
-          } else {
+          // Real audio clips are prepared offline, so their verified transcript is already here.
+          const transcript = item.transcript ?? '';
+          const enoughWords =
+            audioPreference === 'real_only'
+              ? countWords(transcript) >= DLPT_MIN_SOURCE_WORDS
+              : excerptForLevel(transcript, level, skill, item.language) !== null;
+          if (enoughWords) {
             ready.push(item);
+          } else {
+            droppedTooShortCount += 1;
           }
           continue;
         }
@@ -582,8 +577,7 @@ export class DlptService {
     item: StoredBriefItem,
     skill: DlptSkill,
     level: DlptPracticeLevel,
-    generate: GenerateStructured,
-    transcribeAudio?: TranscribeAudio
+    generate: GenerateStructured
   ): Promise<DlptPassagePayload> {
     const startedAt = this.now();
     const key = `${item.id}|${skill}|${level}`;
@@ -602,7 +596,7 @@ export class DlptService {
     }
     const running = this.inFlight.get(key);
     if (running) return running;
-    const job = this.build(item, skill, level, generate, transcribeAudio).finally(() => this.inFlight.delete(key));
+    const job = this.build(item, skill, level, generate).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, job);
     const payload = await job;
     this.remember(key, payload);
@@ -613,44 +607,19 @@ export class DlptService {
     item: StoredBriefItem,
     skill: DlptSkill,
     level: DlptPracticeLevel,
-    generate: GenerateStructured,
-    transcribeAudio?: TranscribeAudio
+    generate: GenerateStructured
   ): Promise<DlptPassagePayload> {
     const totalStart = this.now();
     const isRealAudio = skill === 'listening' && this.briefs.isRealAudioCandidate(item);
 
-    let workingItem = item;
+    const workingItem = item;
     let source: {text: string; source: 'rss' | 'article' | 'practice' | 'transcript'};
     const resolveStart = this.now();
 
     if (isRealAudio) {
-      if (workingItem.transcript && countWords(workingItem.transcript) >= DLPT_MIN_SOURCE_WORDS) {
-        source = {text: workingItem.transcript, source: 'transcript'};
-      } else {
-        if (!transcribeAudio) {
-          throw new UserFacingError(503, 'Audio transcription is unavailable right now.');
-        }
-        const slice = await this.briefs.resolveAudioSlice(workingItem);
-        const transcribed = await transcribeAudio({
-          model: MODELS.transcribe,
-          audio: slice.buffer,
-          mimeType: slice.mimeType,
-          language: workingItem.language,
-          sourceName: workingItem.sourceName,
-          budget: BUDGETS.standard,
-        });
-        const updated = this.briefs.updateItemTranscription(workingItem.id, {
-          transcript: transcribed.transcript,
-          startSec: transcribed.startSec,
-          endSec: transcribed.endSec,
-          ...(isBriefIlrLevel(transcribed.ilrLevel) ? {ilrLevel: transcribed.ilrLevel} : {}),
-          ...(isDlptPassageGenre(transcribed.genre) ? {genre: transcribed.genre} : {}),
-          ...(isBriefTopic(transcribed.topic) ? {topic: transcribed.topic} : {}),
-          orientationLine: transcribed.orientationLine,
-        });
-        if (updated) workingItem = updated;
-        source = {text: transcribed.transcript, source: 'transcript'};
-      }
+      // Real recordings are served only once they are prepared offline (verified transcript and clip bounds).
+      // Nothing is ever transcribed while a learner waits: isRealAudioCandidate already requires the transcript.
+      source = {text: workingItem.transcript ?? '', source: 'transcript'};
     } else {
       source = await this.briefs.resolveSourceText(workingItem);
     }

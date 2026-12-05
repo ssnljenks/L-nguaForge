@@ -658,9 +658,13 @@ export class BriefService {
     return this.lookupItem(id);
   }
 
-  /** True when an item can be streamed as authentic native audio in DLPT Listening. */
+  /**
+   * True when an item can be streamed as authentic native audio in DLPT Listening. Only prepared recordings qualify:
+   * the verified transcript must already exist, because real audio is never transcribed while a learner waits.
+   */
   public isRealAudioCandidate(item: StoredBriefItem | undefined): boolean {
     if (!item || item.mediaType !== 'audio' || item.sourceKind === 'practice') return false;
+    if (countWords(item.transcript ?? '') < DLPT_MIN_SOURCE_WORDS) return false;
     if (item.sourceKind === 'unit_bank') {
       return Boolean(item.unitBankAudioPath && item.unitBankAudioMimeType);
     }
@@ -717,37 +721,6 @@ export class BriefService {
     }
 
     throw new UserFacingError(404, 'Audio recording is not available for this passage.');
-  }
-
-  /** Caches verified transcription and segment bounds on an audio item so every unit learner reuses it. */
-  public updateItemTranscription(
-    id: string,
-    data: {
-      transcript: string;
-      startSec: number;
-      endSec: number;
-      ilrLevel?: BriefIlrLevel;
-      genre?: DlptPassageGenre;
-      topic?: BriefTopic;
-      orientationLine?: string;
-    }
-  ): StoredBriefItem | undefined {
-    const existing = this.cache.get(id);
-    if (!existing) return undefined;
-    const updated: StoredBriefItem = {
-      ...existing,
-      transcript: data.transcript,
-      studyExcerpt: data.transcript,
-      drillable: true,
-      audioClipStartSec: data.startSec,
-      audioClipEndSec: data.endSec,
-      ...(data.ilrLevel ? {ilrLevel: data.ilrLevel} : {}),
-      ...(data.genre && isDlptPassageGenre(data.genre) ? {genre: data.genre} : {}),
-      ...(data.topic ? {topic: data.topic} : {}),
-      ...(data.orientationLine ? {orientationLine: data.orientationLine} : {}),
-    };
-    this.cache.set(id, updated);
-    return updated;
   }
 
   /**

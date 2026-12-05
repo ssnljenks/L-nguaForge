@@ -3,12 +3,10 @@ import type {ServerConfig} from './config.ts';
 import {clientErrorHandler} from './clientErrors.ts';
 import {toPublicError} from './errors.ts';
 import {
-  createGeminiAudioTranscriber,
   createGeminiSpeechSynthesizer,
   createGeminiSpeechTranscriber,
   type GenerateStructured,
   type SynthesizeSpeech,
-  type TranscribeAudio,
   type TranscribeSpeech,
 } from './gemini.ts';
 import {registerBriefRoutes} from './routes/brief.ts';
@@ -36,8 +34,6 @@ export interface AppOptions {
   generate: GenerateStructured;
   /** Neural TTS synthesizer; defaults to Gemini TTS. Tests pass a stub. */
   synthesizeSpeech?: SynthesizeSpeech;
-  /** Audio transcriber for broadcast feeds & unit bank clips; defaults to Gemini Transcribe. Tests pass a stub. */
-  transcribeAudio?: TranscribeAudio;
   /** Direct learner speech transcriber for OPI/Role-play voice capture; defaults to Gemini Transcribe. Tests pass a stub. */
   transcribeSpeech?: TranscribeSpeech;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
@@ -49,7 +45,6 @@ export function createApp({
   config,
   generate,
   synthesizeSpeech,
-  transcribeAudio,
   transcribeSpeech,
   roleplayTokens,
 }: AppOptions): Express {
@@ -68,7 +63,6 @@ export function createApp({
   const deps = {
     generate,
     synthesizeSpeech: synthesizeSpeech ?? createGeminiSpeechSynthesizer(),
-    transcribeAudio: transcribeAudio ?? createGeminiAudioTranscriber(),
     transcribeSpeech: transcribeSpeech ?? createGeminiSpeechTranscriber(),
     roleplayTokens: roleplayTokens ?? createRoleplayTokenSealerFromEnv(),
   };

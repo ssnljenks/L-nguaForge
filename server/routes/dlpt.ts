@@ -18,8 +18,8 @@ import type {RouteDeps} from './types.ts';
 
 /**
  * DLPT tab. Reading passages are real RSS text, shared unit-bank texts, or publisher-allowed article openings.
- * Listening passages prefer authentic broadcast or shared unit-bank recordings (transcribed once on demand via
- * Gemini Transcribe) and fall back seamlessly to real-article text read aloud when preferred.
+ * Listening passages prefer prepared authentic recordings (transcribed and checked offline, never while a learner
+ * waits) and fall back to real-article text read aloud, clearly labelled, when preferred.
  */
 export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: BriefService = globalBriefService): void {
   const dlpt = new DlptService(briefs);
@@ -76,7 +76,7 @@ export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: Brie
       if (!allowed || !item) {
         throw new UserFacingError(404, 'That passage is no longer available. Another passage will be used.');
       }
-      res.json(await dlpt.buildPassage(item, skill, level, deps.generate, deps.transcribeAudio));
+      res.json(await dlpt.buildPassage(item, skill, level, deps.generate));
     })
   );
 

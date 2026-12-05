@@ -10,7 +10,6 @@ import {describeError, log} from './server/logger.ts';
 import {geminiBudget} from './server/quota.ts';
 import fs from 'fs';
 import {
-  createFakeAudioTranscriber,
   createFakeGenerator,
   createFakeLiveClient,
   createFakeSpeechSynthesizer,
@@ -18,7 +17,6 @@ import {
   FIXTURES_DIR,
 } from './server/fakeGemini.ts';
 import {
-  createGeminiAudioTranscriber,
   createGeminiGenerator,
   createGeminiSpeechSynthesizer,
   createGeminiSpeechTranscriber,
@@ -37,10 +35,9 @@ async function startServer() {
   const fakeGenerator = config.geminiFake ? createFakeGenerator() : null;
   const generate = fakeGenerator ?? createGeminiGenerator();
   const synthesizeSpeech = config.geminiFake ? createFakeSpeechSynthesizer() : createGeminiSpeechSynthesizer();
-  const transcribeAudio = config.geminiFake ? createFakeAudioTranscriber() : createGeminiAudioTranscriber();
   const transcribeSpeech = config.geminiFake ? createFakeSpeechTranscriber() : createGeminiSpeechTranscriber();
   const roleplayTokens = createRoleplayTokenSealerFromEnv();
-  const app = createApp({config, generate, synthesizeSpeech, transcribeAudio, transcribeSpeech, roleplayTokens});
+  const app = createApp({config, generate, synthesizeSpeech, transcribeSpeech, roleplayTokens});
   const httpServer = http.createServer(app);
   if (config.geminiFake) {
     // Test-only: canned Gemini answers, fixed Brief items and their audio (see server/fakeGemini.ts).
