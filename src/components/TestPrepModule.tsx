@@ -309,7 +309,7 @@ export const TestPrepModule: React.FC<TestPrepModuleProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#F8FAFC]">PREP &amp; Interp Lab</p>
-                <p className="text-xs text-[#94A3B8]">90s monologues &amp; consecutive interpretation</p>
+                <p className="text-xs text-[#94A3B8]">90s speaking drills &amp; briefing translation</p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-[#94A3B8] shrink-0" />

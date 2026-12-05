@@ -1,6 +1,7 @@
 import {randomUUID} from 'crypto';
 import {Type} from '@google/genai';
 import type {Router} from 'express';
+import {resolveAudioMimeType} from '../audioFetch.ts';
 import {MODELS} from '../config.ts';
 import {buildErrorReportingInstruction, extractReportedErrors, REPORTED_ERRORS_SCHEMA} from '../errorReporting.ts';
 import {handleAsync, UserFacingError} from '../errors.ts';
@@ -17,7 +18,7 @@ import {
 import type {RouteDeps} from './types.ts';
 import {createUntrustedFence} from '../untrustedContent.ts';
 
-export function registerLabRoutes(router: Router, {generate}: RouteDeps): void {
+export function registerLabRoutes(router: Router, {generate, transcribeSpeech}: RouteDeps): void {
   // PREP monologue prompt generator
   router.post(
     '/lab/prep-prompt',
@@ -246,6 +247,48 @@ ${buildErrorReportingInstruction(language, ['grammar', 'register', 'gist'])}`,
         modelRendition: sanitizeString(data.modelRendition, 3000),
         errors: extractReportedErrors(data.errors, language),
       });
+    })
+  );
+
+  // Direct learner speech transcription for 90s Speaking (PREP) & Consecutive Translation drills
+  router.post(
+    '/lab/transcribe',
+    handleAsync(async (req, res, signal) => {
+      if (!transcribeSpeech) {
+        throw new UserFacingError(503, 'Voice transcription is unavailable right now. Please type your response.');
+      }
+      const rawContentType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
+      const mimeType = resolveAudioMimeType(rawContentType, 'https://local.invalid/lab-recording.webm');
+      if (!mimeType) {
+        throw new UserFacingError(400, 'Unsupported audio recording format.');
+      }
+      const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (audio.length < 100) {
+        throw new UserFacingError(400, 'Recording was too short. Speak for a moment before stopping.');
+      }
+      if (audio.length > 6 * 1024 * 1024) {
+        throw new UserFacingError(413, 'Voice recording is too large. Please keep each recording under 2 minutes.');
+      }
+      const {language, dialectLabel} = resolveTrainingContext({
+        language: req.query.language,
+        dialect: req.query.dialect,
+      });
+      const spokenLanguage = req.query.spokenLanguage === 'en' ? 'en' : 'target';
+
+      const result = await transcribeSpeech({
+        model: MODELS.transcribe,
+        audio,
+        mimeType,
+        language,
+        dialectLabel,
+        spokenLanguage,
+        budget: {attemptTimeoutMs: 20_000, totalBudgetMs: 30_000, maxAttempts: 2},
+        signal,
+      });
+
+      const transcript = sanitizeString(result.transcript, 3500);
+      assertUnclassifiedText(transcript);
+      res.json({transcript});
     })
   );
 }

@@ -543,6 +543,7 @@ export interface TranscribeSpeechRequest {
   mimeType: string;
   language: 'es' | 'pt';
   dialectLabel: string;
+  spokenLanguage?: 'target' | 'en';
   budget: RetryBudget;
   signal?: AbortSignal;
 }
@@ -558,7 +559,7 @@ const SPEECH_TRANSCRIBE_SCHEMA: Schema = {
 };
 
 /**
- * Transcribes a short OPI / Role-play learner voice recording verbatim using Gemini Transcribe.
+ * Transcribes a learner voice recording verbatim using Gemini Transcribe.
  * Never corrects grammar, never translates, and returns an empty string for silence or background noise.
  */
 export function createGeminiSpeechTranscriber(getClient: () => GoogleGenAI = getAiClient): TranscribeSpeech {
@@ -568,11 +569,15 @@ export function createGeminiSpeechTranscriber(getClient: () => GoogleGenAI = get
     const startedAt = Date.now();
     let attempts = 0;
     const langName = request.language === 'es' ? 'Spanish' : 'Portuguese';
-    const prompt = `Listen to this short voice recording of a language learner speaking in an ILR Oral Proficiency Interview (${langName}, ${request.dialectLabel} dialect).
+    const speakerContext =
+      request.spokenLanguage === 'en'
+        ? `a language learner delivering an English consecutive interpretation (mostly English, possibly with occasional ${langName} proper nouns or borrowed terms)`
+        : `a language learner speaking in ${langName} (${request.dialectLabel} dialect, possibly with brief English code-switching)`;
+    const prompt = `Listen to this voice recording of ${speakerContext}.
 
 Return ONLY valid JSON: {"transcript": "..."}.
 Rules:
-- Transcribe verbatim what the speaker actually said, keeping natural punctuation and any brief English words if they code-switched.
+- Transcribe verbatim what the speaker actually said, keeping natural punctuation and any code-switched words as spoken.
 - Do NOT correct grammar, do NOT paraphrase, do NOT translate, and do NOT add commentary.
 - If the recording contains only silence, static, breathing, or unintelligible background noise with no clear spoken words, return {"transcript": ""}.`;
 

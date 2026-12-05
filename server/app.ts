@@ -53,6 +53,7 @@ export function createApp({config, generate, synthesizeSpeech, transcribeSpeech,
 
   const api = express.Router();
   api.use('/opi/transcribe', express.raw({type: ['audio/*', 'application/octet-stream'], limit: '4mb'}));
+  api.use('/lab/transcribe', express.raw({type: ['audio/*', 'application/octet-stream'], limit: '6mb'}));
   api.use(express.json({limit: '1mb'}));
   const deps = {
     generate,
