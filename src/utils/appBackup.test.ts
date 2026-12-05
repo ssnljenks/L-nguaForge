@@ -375,3 +375,54 @@ test('raw localStorage snapshots with JSON-string values are decoded, not droppe
   assert.equal(parsed.data.vocabItems[0].term, SEED_VOCAB[0].term);
   assert.equal(parsed.data.config.dialect, 'br_bahian');
 });
+
+/** n OPI sessions, one per day ending on `lastDay`, newest first like the app stores them. */
+function sessionsEndingOn(prefix: string, n: number, lastDay: string) {
+  const end = Date.parse(`${lastDay}T12:00:00.000Z`);
+  return Array.from({length: n}, (_, i) => ({
+    ...SEED_SAMPLE_SESSIONS[0],
+    id: `${prefix}-${i}`,
+    startedAt: new Date(end - i * 86_400_000).toISOString(),
+  }));
+}
+
+test('merge keeps the newest records when a cap is reached, even when they come from the backup', () => {
+  // This phone: 25 older sessions (the app's cap). The backup (another phone): 5 sessions from this week.
+  const current = makeSampleBackupData({sessions: sessionsEndingOn('old', 25, '2026-10-31')});
+  const incoming = makeSampleBackupData({sessions: sessionsEndingOn('new', 5, '2026-12-04')});
+  const merged = mergeAppBackupData(current, incoming);
+  assert.equal(merged.sessions.length, 25);
+  const ids = merged.sessions.map((s) => s.id);
+  for (let i = 0; i < 5; i += 1) assert.ok(ids.includes(`new-${i}`), `backup session new-${i} kept`);
+  // Newest first, as the app shows and caps them; the 5 oldest from this phone made room.
+  assert.equal(ids[0], 'new-0');
+  assert.deepEqual(
+    merged.sessions.map((s) => s.startedAt),
+    [...merged.sessions.map((s) => s.startedAt)].sort().reverse()
+  );
+  assert.ok(!ids.includes('old-24') && !ids.includes('old-20'));
+});
+
+test('merge puts the newest Talk threads first, so the 20-thread cap drops the oldest', () => {
+  const thread = (id: string, updatedAt: string) => ({
+    id,
+    title: id,
+    language: 'es' as const,
+    dialect: 'neutral_latam',
+    registerMode: 'professional' as const,
+    updatedAt,
+    messages: [],
+    savedTerms: [],
+  });
+  const current = makeSampleBackupData({
+    chatThreads: Array.from({length: 20}, (_, i) =>
+      thread(`old-${i}`, `2026-10-${String(30 - i).padStart(2, '0')}T10:00:00.000Z`)
+    ),
+  });
+  const incoming = makeSampleBackupData({chatThreads: [thread('new-0', '2026-12-04T10:00:00.000Z')]});
+  const merged = mergeAppBackupData(current, incoming);
+  assert.equal(merged.chatThreads.length, 21, 'merge itself drops nothing');
+  assert.equal(merged.chatThreads[0].id, 'new-0');
+  // What Talk keeps when the next thread starts: the newest 19 plus the new one.
+  assert.ok(merged.chatThreads.slice(0, 19).some((t) => t.id === 'new-0'));
+});
