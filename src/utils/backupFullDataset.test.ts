@@ -172,7 +172,7 @@ function heavyUser(): AppBackupData {
         correctionMode: 'recast',
         pickedUp: [{term: 'laburo', meaning: 'work', regionTag: 'Rioplatense', kind: 'word'}],
         recastNotes: ['porteños say laburo'],
-        messages: Array.from({length: 40}, (_, m) => ({
+        messages: Array.from({length: 40}, (_msg, m) => ({
           id: `talk-${t}-m${m}`,
           role: m % 2 ? 'user' : 'assistant',
           text: `Mensaje ${m} del chat ${t}: ¿qué tal el laburo?`,
