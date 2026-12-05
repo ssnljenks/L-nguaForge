@@ -98,6 +98,29 @@ import {ErrorBoundary} from './components/ErrorBoundary';
 import {usePWAInstall} from './hooks/usePWAInstall';
 import {setReportTab} from './services/errorReporter';
 import {createId} from './utils/ids';
+import {deleteVocabWithUndo, restoreDeletedVocab, type DeletedVocab} from './utils/vocabUndo';
+import {VocabUndoToast} from './components/vault/VocabUndoToast';
+import {
+  askBrowserToKeepData,
+  hasRealLearnerData,
+  sanitizeStoragePersistState,
+  shouldRequestPersistence,
+  shouldShowIosHomeScreenTip,
+  STORAGE_PERSIST_STORAGE_KEY,
+  type StoragePersistState,
+} from './utils/storagePersistence';
+import {IosHomeScreenTip} from './components/shared/IosHomeScreenTip';
+import {BackupReminderCard} from './components/shared/BackupReminderCard';
+import {
+  BACKUP_STATUS_STORAGE_KEY,
+  formatLastBackup,
+  oldestOwnRecordAt,
+  recordBackupDownloaded,
+  sanitizeBackupStatus,
+  shouldShowBackupReminder,
+  snoozeBackupReminder,
+  type BackupStatus,
+} from './utils/backupReminder';
 import {PWA_INSTALL_DISMISSED_STORAGE_KEY, shouldShowFirstVisitInstallPrompt} from './utils/pwaInstallLogic';
 import {getStartupOverlays} from './utils/startupOverlays';
 import {setApiWorkFocus} from './services/requestContext';
@@ -400,8 +423,67 @@ export default function App() {
     });
   };
 
+  const [persistState, setPersistState] = useLocalStorage<StoragePersistState>(
+    STORAGE_PERSIST_STORAGE_KEY,
+    {},
+    sanitizeStoragePersistState
+  );
+  const hasRealData = useMemo(
+    () => hasRealLearnerData({vocabItems, sessions, history, dlptResults, chatThreads}),
+    [vocabItems, sessions, history, dlptResults, chatThreads]
+  );
+  const persistAskInFlightRef = useRef(false);
+  // Ask the browser to keep the data once, when there is first something worth keeping (REVIEW-2026-12-05 H-2).
+  // Whatever it answers is fine: a "no" is recorded quietly and the app works exactly the same.
+  useEffect(() => {
+    if (persistAskInFlightRef.current || !shouldRequestPersistence(persistState, hasRealData)) return;
+    persistAskInFlightRef.current = true;
+    void askBrowserToKeepData(typeof navigator === 'undefined' ? undefined : navigator.storage).then((result) => {
+      setPersistState((prev) => ({...prev, askedAt: new Date().toISOString(), result}));
+    });
+  }, [persistState, hasRealData, setPersistState]);
+  const showIosHomeScreenTip =
+    !opiCallActive &&
+    !showFirstVisitInstallPrompt &&
+    shouldShowIosHomeScreenTip({
+      isIOSSafari: pwa.isIOSSafari,
+      isInstalled: pwa.isInstalled,
+      hasRealData,
+      state: persistState,
+    });
+  const dismissIosHomeScreenTip = () =>
+    setPersistState((prev) => ({...prev, iosTipDismissedAt: new Date().toISOString()}));
+
+  const [backupStatus, setBackupStatus] = useLocalStorage<BackupStatus>(
+    BACKUP_STATUS_STORAGE_KEY,
+    {},
+    sanitizeBackupStatus
+  );
+  // Read once per launch: the reminder and the "last backup" wording need day precision, not a ticking clock.
+  const [launchNowMs] = useState(() => Date.now());
+  const oldestOwnDataAt = useMemo(
+    () => oldestOwnRecordAt({vocabItems, sessions, history, dlptResults, chatThreads}),
+    [vocabItems, sessions, history, dlptResults, chatThreads]
+  );
+  const lastBackupLabel = formatLastBackup(backupStatus.lastBackupAt, launchNowMs);
+  const showBackupReminder = shouldShowBackupReminder({
+    nowMs: launchNowMs,
+    status: backupStatus,
+    oldestOwnDataAt,
+  });
+
+  const [deletedVocab, setDeletedVocab] = useState<DeletedVocab | null>(null);
+
   const handleDeleteVocab = (id: string) => {
-    setVocabItems((prev) => prev.filter((v) => v.id !== id));
+    const {removed} = deleteVocabWithUndo(vocabItems, id);
+    setVocabItems((prev) => deleteVocabWithUndo(prev, id).items);
+    if (removed) setDeletedVocab(removed);
+  };
+
+  const handleUndoDeleteVocab = () => {
+    if (!deletedVocab) return;
+    setVocabItems((prev) => restoreDeletedVocab(prev, deletedVocab));
+    setDeletedVocab(null);
   };
 
   const handleReviewVocabFsrs = useCallback(
@@ -567,6 +649,7 @@ export default function App() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    setBackupStatus((prev) => recordBackupDownloaded(prev, Date.now()));
     setStorageStatusNotice('Backup file downloaded to your device.');
   };
 
@@ -817,7 +900,7 @@ export default function App() {
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-sm font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap"
           >
             <Settings className="w-4 h-4 text-[#94A3B8]" />
-            <span>Mission Settings</span>
+            <span>Settings</span>
           </button>
         </div>
       </aside>
@@ -846,7 +929,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                aria-label="Open mission settings"
+                aria-label="Open settings"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1]"
               >
                 <Settings className="w-4 h-4" />
@@ -969,6 +1052,34 @@ export default function App() {
                   browserPermission === 'default' && !vocabReminderPrefs.browserNotificationsEnabled
                 }
                 onEnableBrowserNotifications={() => void handleToggleBrowserNotifications()}
+              />
+            )}
+            {showIosHomeScreenTip && (
+              <IosHomeScreenTip
+                onShowHow={() => {
+                  dismissIosHomeScreenTip();
+                  setInstallGuideOpen(true);
+                }}
+                onDismiss={dismissIosHomeScreenTip}
+              />
+            )}
+            {showBackupReminder &&
+              activeTab === 'today' &&
+              !opiCallActive &&
+              !storageWriteFailed &&
+              !showIosHomeScreenTip && (
+                <BackupReminderCard
+                  lastBackupLabel={lastBackupLabel}
+                  onBackup={handleExportBackup}
+                  onSnooze={() => setBackupStatus((prev) => snoozeBackupReminder(prev, Date.now()))}
+                />
+              )}
+            {deletedVocab && activeTab === 'vocab' && (
+              <VocabUndoToast
+                key={deletedVocab.item.id}
+                term={deletedVocab.item.term}
+                onUndo={handleUndoDeleteVocab}
+                onExpire={() => setDeletedVocab(null)}
               />
             )}
             {activePlanReturn && activeTab !== 'today' && !opiCallActive && (
@@ -1202,6 +1313,7 @@ export default function App() {
             onLoadSampleData={() => void handleLoadSampleData()}
             onRemoveSampleData={handleRemoveSampleData}
             onExportBackup={handleExportBackup}
+            lastBackupLabel={lastBackupLabel}
             onRestoreBackup={handleRestoreBackup}
             onResetAllData={handleResetAllData}
           />

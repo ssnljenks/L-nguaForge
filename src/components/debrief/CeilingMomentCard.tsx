@@ -1,10 +1,8 @@
-import {getBrowserEnv} from '../../audio/capabilities';
-import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {AlertTriangle, Play, RotateCcw, Square} from 'lucide-react';
+import React, {useState} from 'react';
+import {AlertTriangle, RotateCcw} from 'lucide-react';
 import type {AppendErrorEventsFn, DebriefReport, OpiRedoRecord, OpiSession} from '../../types';
 import {formatSecondsClock} from '../../utils/ilrLogic';
-import {extractClipWindow, splitProblemSpan} from '../../utils/opiLogic';
-import {loadOpiAudioForSession, type StoredOpiAudio} from '../../utils/opiAudioStore';
+import {splitProblemSpan} from '../../utils/opiLogic';
 import {CeilingRedoPanel} from './CeilingRedoPanel';
 
 interface CeilingMomentCardProps {
@@ -14,7 +12,10 @@ interface CeilingMomentCardProps {
   onAppendErrorEvents?: AppendErrorEventsFn;
 }
 
-/** "Where it broke down": the ceiling moment, the local mic clip (IndexedDB) and Redo this answer. */
+/**
+ * "Where it broke down": the ceiling moment and Redo this answer. The app does not keep call audio, so there is no
+ * replay of the moment (REVIEW-2026-12-05 M-3).
+ */
 export const CeilingMomentCard: React.FC<CeilingMomentCardProps> = ({
   activeSession,
   ceiling,
@@ -23,87 +24,7 @@ export const CeilingMomentCard: React.FC<CeilingMomentCardProps> = ({
 }) => {
   const [redoOpen, setRedoOpen] = useState(false);
 
-  // Local IndexedDB clip playback state
-  const [storedAudio, setStoredAudio] = useState<StoredOpiAudio | null>(null);
-  const [isPlayingClip, setIsPlayingClip] = useState(false);
-  const [clipNotice, setClipNotice] = useState<string | null>(null);
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
-
-  const stopClipPlayback = useCallback(() => {
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current = null;
-    }
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current);
-      audioUrlRef.current = null;
-    }
-    setIsPlayingClip(false);
-  }, []);
-
-  useEffect(() => stopClipPlayback, [stopClipPlayback]);
-
-  // Mic audio of the most recent recorded call, if this is that session.
-  const sessionId = activeSession.id;
-  useEffect(() => {
-    let cancelled = false;
-    void loadOpiAudioForSession(sessionId).then((audio) => {
-      if (!cancelled) setStoredAudio(audio);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
-
   const splitSpan = splitProblemSpan(ceiling.candidateUtterance, ceiling.problemSpan);
-
-  const handlePlayBreakdownClip = () => {
-    if (isPlayingClip) {
-      stopClipPlayback();
-      return;
-    }
-    if (!storedAudio) {
-      setClipNotice(
-        getBrowserEnv().platform === 'ios'
-          ? "Replay clips aren't recorded on iPhone yet: the microphone is kept free for voice input."
-          : 'Mic audio is stored locally for your most recent recorded call only.'
-      );
-      return;
-    }
-    setClipNotice(null);
-    const url = URL.createObjectURL(storedAudio.blob);
-    audioUrlRef.current = url;
-    const audio = new Audio(url);
-    audioElRef.current = audio;
-
-    const {startSec, endSec} = extractClipWindow(
-      ceiling.timestampSeconds,
-      storedAudio.durationSeconds || activeSession.durationSeconds
-    );
-
-    audio.onloadedmetadata = () => {
-      const safeDur =
-        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : storedAudio.durationSeconds;
-      audio.currentTime = Math.min(startSec, Math.max(0, safeDur - 1));
-    };
-    audio.ontimeupdate = () => {
-      if (audio.currentTime >= endSec) {
-        stopClipPlayback();
-      }
-    };
-    audio.onended = () => stopClipPlayback();
-    audio.onerror = () => {
-      stopClipPlayback();
-      setClipNotice('Unable to play the local audio clip in this browser.');
-    };
-
-    setIsPlayingClip(true);
-    audio.play().catch(() => {
-      stopClipPlayback();
-      setClipNotice('Audio playback was blocked or unavailable.');
-    });
-  };
 
   return (
     <section
@@ -167,26 +88,7 @@ export const CeilingMomentCard: React.FC<CeilingMomentCardProps> = ({
         </div>
       </div>
 
-      {/* Action Row: Play clip + Redo this answer */}
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
-        <button
-          type="button"
-          data-testid="debrief-play-clip-btn"
-          onClick={handlePlayBreakdownClip}
-          className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-medium transition-colors ${
-            storedAudio
-              ? 'border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:border-[#D99B26]'
-              : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8] hover:text-[#CBD5E1]'
-          }`}
-        >
-          {isPlayingClip ? (
-            <Square className="w-3.5 h-3.5 text-[#F87171]" />
-          ) : (
-            <Play className="w-3.5 h-3.5 text-[#D99B26]" />
-          )}
-          <span>{isPlayingClip ? 'Stop clip' : 'Play clip'}</span>
-        </button>
-
         <button
           type="button"
           data-testid="debrief-redo-answer-btn"
@@ -197,8 +99,6 @@ export const CeilingMomentCard: React.FC<CeilingMomentCardProps> = ({
           <span>{activeSession.redoRecord ? 'View / Redo this answer' : 'Redo this answer'}</span>
         </button>
       </div>
-
-      {clipNotice && <p className="text-xs text-[#94A3B8]">{clipNotice}</p>}
 
       {redoOpen && (
         <CeilingRedoPanel

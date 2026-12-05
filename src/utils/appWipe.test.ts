@@ -82,6 +82,8 @@ test('a Replace restore keeps device preferences that a backup does not carry; a
     linguaforge_dlpt_setup_v1: '{"skill":"listening"}',
     linguaforge_interp_prefs_v1: '{"scratchpadMode":"paper","playbackRate":0.85}',
     linguaforge_prep_prefs_v1: '{"thinkTimeEnabled":true,"phaseCuesEnabled":true,"showStarters":true}',
+    linguaforge_storage_persist_v1: '{"askedAt":"2026-12-05T10:00:00.000Z","result":"denied"}',
+    linguaforge_backup_status_v1: '{"lastBackupAt":"2026-12-01T10:00:00.000Z"}',
     [DATA_SAFETY_STORAGE_KEY]: 'true',
   };
   const restoring = createFakeStorage(initial);

@@ -48,7 +48,7 @@ import {
   normalizeLiveInputMode,
   normalizeLiveMicSensitivity,
 } from '../utils/liveMicGate';
-import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, ILR_GOAL_OPTIONS} from '../utils/todayPlan';
+import {DEFAULT_ILR_GOALS, formatTestCountdown, getDaysUntilTest, goalOptionsFor} from '../utils/todayPlan';
 import {clearWordCacheOnly, getLocalCacheStats, WORD_CACHE_EVENT} from '../utils/localDictionary';
 import {useSpeechSynthesis} from '../hooks/useSpeech';
 import {PWAInstallButton} from './PWAControls';
@@ -86,6 +86,8 @@ interface SettingsModalProps {
   onLoadSampleData?: () => void;
   onRemoveSampleData?: () => void;
   onExportBackup: () => void;
+  /** When a backup was last downloaded on this device ("3 days ago"), or null if never. */
+  lastBackupLabel?: string | null;
   onRestoreBackup: (data: AppBackupData, mode: 'replace' | 'merge') => void;
   onResetAllData: () => void;
 }
@@ -115,6 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoadSampleData,
   onRemoveSampleData,
   onExportBackup,
+  lastBackupLabel = null,
   onRestoreBackup,
   onResetAllData,
 }) => {
@@ -196,7 +199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="flex items-center justify-between pb-4 border-b border-[#23303E]">
         <div>
           <h2 id="settings-modal-title" className="text-lg font-semibold text-[#F8FAFC]">
-            Mission &amp; Audio Configuration
+            Settings
           </h2>
           <p className="text-xs text-[#94A3B8] mt-0.5">
             All preferences, saved vocabulary, transcripts, and drill logs persist locally in your browser.
@@ -385,7 +388,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }
                   className="w-full min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] px-3 py-2 font-mono text-sm text-[#E6EDF3] focus:outline-none focus:border-[#D99B26]"
                 >
-                  {ILR_GOAL_OPTIONS.map((lvl) => (
+                  {goalOptionsFor(skill).map((lvl) => (
                     <option key={lvl} value={lvl}>
                       ILR {lvl}
                     </option>
@@ -841,6 +844,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
           </div>
         </div>
+
+        <p data-testid="settings-last-backup" className="text-xs text-[#CBD5E1]">
+          {lastBackupLabel ? (
+            <>
+              Last backup on this device: <span className="font-semibold text-[#F8FAFC]">{lastBackupLabel}</span>
+            </>
+          ) : (
+            'No backup made on this device yet.'
+          )}
+        </p>
 
         {memoryCounts && (
           <p className="font-mono text-xs text-[#CBD5E1] tabular-nums">

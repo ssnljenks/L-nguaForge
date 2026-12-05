@@ -46,8 +46,8 @@ export const RecurringErrorsView: React.FC<RecurringErrorsViewProps> = ({
           Recurring errors
         </h1>
         <p className="text-xs sm:text-sm text-[#94A3B8] max-w-2xl leading-relaxed">
-          Ranked across your OPI, Role-play, Talk, DLPT, Gist, and Interpretation sessions over the last 14 days. Errors
-          just above your current floor (Level {targetLevel}) carry the highest weight.
+          Ranked across your OPI, Role-play, Talk, DLPT and Interpretation sessions over the last 14 days. Errors just
+          above your current floor (Level {targetLevel}) carry the highest weight.
         </p>
       </div>
 
@@ -57,8 +57,8 @@ export const RecurringErrorsView: React.FC<RecurringErrorsViewProps> = ({
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-[#F8FAFC]">No recurring errors logged in the last 14 days</h2>
             <p className="text-xs text-[#94A3B8] max-w-md mx-auto leading-relaxed">
-              Complete an OPI debrief, Role-play, Talk wrap-up, DLPT Brief drill, or Gist summary. Recurring grammar,
-              register, listening trap, and fidelity habits will rank here automatically.
+              Complete an OPI debrief, Role-play, Talk wrap-up or DLPT drill. Recurring grammar, register, listening
+              trap, and fidelity habits will rank here automatically.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -75,7 +75,7 @@ export const RecurringErrorsView: React.FC<RecurringErrorsViewProps> = ({
               onClick={() => onNavigateTab('brief')}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl border border-[#23303E] bg-[#0B1117] text-xs font-semibold text-[#CBD5E1] hover:text-white transition-colors"
             >
-              <span>Open Daily Brief</span>
+              <span>Open DLPT practice</span>
             </button>
           </div>
         </div>

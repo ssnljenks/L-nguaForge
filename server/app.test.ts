@@ -974,12 +974,8 @@ test('/api/brief routes return filtered feeds, DLPT drill questions, and study e
   const unknownDrill = await post(`${h.url}/api/brief/drill`, {briefId: 'unknown-id'});
   assert.equal(unknownDrill.status, 404);
 
-  // 4. POST /api/brief/refresh
-  const refreshRes = await post(`${h.url}/api/brief/refresh`, {});
-  assert.equal(refreshRes.status, 200);
-  const refreshBody = await refreshRes.json();
-  assert.equal(refreshBody.ok, true);
-  assert.ok(refreshBody.lastRefreshedAt);
+  // 4. The feed is refreshed by the server's own background job; there is no public refresh route.
+  assert.equal((await post(`${h.url}/api/brief/refresh`, {})).status, 404);
 
   // 5. Phase 7: POST /api/brief/grade-gist
   // Gist needs an audio item with a real transcript (REVIEW C-2). The text-only practice story is refused...

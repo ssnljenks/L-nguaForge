@@ -29,7 +29,7 @@ test('getJson and postJson time out with a retryable message (REVIEW L-5)', asyn
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     })) as typeof fetch;
   await assert.rejects(getJson('/api/brief/feed', 20), /Request timed out\. Tap Retry/);
-  await assert.rejects(postJson('/api/brief/refresh', {}, 20), /Request timed out\. Tap Retry/);
+  await assert.rejects(postJson('/api/opi/turn', {}, 20), /Request timed out\. Tap Retry/);
 });
 
 test('network failures say the user is offline instead of "Failed to fetch"', async () => {

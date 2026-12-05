@@ -469,3 +469,25 @@ test('merging the same backup twice never duplicates error events (Patterns coun
     ['ev-1', 'ev-2', 'ev-3']
   );
 });
+
+test('a backup with a speaking goal of 3+ restores it as 3, with every other goal kept (REVIEW-2026-12-05 M-5)', async () => {
+  const file = JSON.stringify(
+    createAppBackup({
+      config: DEFAULT_MISSION_CONFIG,
+      vocabItems: SEED_VOCAB,
+      sessions: [],
+      history: [],
+      dlptResults: [],
+      errorLog: [],
+      errorEvents: [],
+      chatThreads: [],
+      todayPlanCompletion: {},
+      vocabReminderPrefs: DEFAULT_VOCAB_REMINDER_PREFS,
+    })
+  ).replace(/"ilrGoals":\{[^}]*\}/, '"ilrGoals":{"listening":"3+","reading":"2+","speaking":"3+"}');
+  const parsed = await parseAppBackup(file);
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.data.config.ilrGoals, {listening: '3+', reading: '2+', speaking: '3'});
+  assert.equal(parsed.data.vocabItems.length, SEED_VOCAB.length);
+});

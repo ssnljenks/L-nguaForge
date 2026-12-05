@@ -189,7 +189,7 @@ export const PWAInstallDialog: React.FC<PWAInstallDialogProps> = ({
           </ol>
         )}
 
-        <p className="text-[11px] text-[#7D8FA3]">You can also install anytime from the top bar or Mission Settings.</p>
+        <p className="text-[11px] text-[#7D8FA3]">You can also install anytime from the top bar or Settings.</p>
       </div>
 
       {/* Footer Actions */}

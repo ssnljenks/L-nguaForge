@@ -86,19 +86,4 @@ export function registerBriefRoutes(router: Router, deps: RouteDeps, service: Br
       res.json(grade);
     })
   );
-
-  /**
-   * Triggers a feed refresh from open-source RSS sources.
-   */
-  router.post(
-    '/brief/refresh',
-    handleAsync(async (_req, res) => {
-      const outcome = await service.requestRefresh(deps.generate);
-      res.json({
-        ok: true,
-        lastRefreshedAt: service.getLastRefreshedAt(),
-        newItemsCount: outcome.newItemsCount,
-      });
-    })
-  );
 }

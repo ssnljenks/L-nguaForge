@@ -112,6 +112,11 @@ html[data-ios-top-cover='true'] {
   bottom: calc(var(--mobile-nav-height) + var(--safe-bottom));
 }
 
+/* Above the Vocab tab's fixed bottom buttons on phones (the Undo bar after a delete). */
+@utility bottom-above-vocab-cta {
+  bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 5.5rem);
+}
+
 @utility pb-mobile-shell {
   padding-bottom: calc(10.5rem + var(--safe-bottom));
 }

@@ -66,9 +66,7 @@ export const FingerScratchpad: React.FC<FingerScratchpadProps> = ({resetKey}) =>
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const allStrokes = activeStrokeRef.current
-      ? [...strokesRef.current, activeStrokeRef.current]
-      : strokesRef.current;
+    const allStrokes = activeStrokeRef.current ? [...strokesRef.current, activeStrokeRef.current] : strokesRef.current;
 
     for (const stroke of allStrokes) {
       const pts = stroke.points;

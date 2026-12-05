@@ -25,7 +25,7 @@ const MASTERY_LABELS: Record<VocabItem['mastery'], {label: string; className: st
 const SOURCE_LABELS: Record<NonNullable<VocabItem['source']>, string> = {
   talk: 'Talk',
   opi: 'OPI',
-  brief: 'Brief',
+  brief: 'DLPT',
   manual: 'Manual',
 };
 

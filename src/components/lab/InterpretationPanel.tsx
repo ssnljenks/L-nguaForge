@@ -810,9 +810,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
           {!blindMode && (
             <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-4 space-y-2">
               <div className="flex items-center justify-between text-xs text-[#7D8FA3]">
-                <span>
-                  {isChunkMode ? `Chunk ${safeChunkIndex + 1} of ${totalChunks} Script` : 'Source Script'}
-                </span>
+                <span>{isChunkMode ? `Chunk ${safeChunkIndex + 1} of ${totalChunks} Script` : 'Source Script'}</span>
                 <button
                   type="button"
                   onClick={handlePlayPauseResume}
@@ -830,9 +828,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                     </p>
                   ))}
                   {activeChunk && (
-                    <p className="pl-3 border-l-2 border-[#D99B26] text-[#F8FAFC] font-medium">
-                      {activeChunk.text}
-                    </p>
+                    <p className="pl-3 border-l-2 border-[#D99B26] text-[#F8FAFC] font-medium">{activeChunk.text}</p>
                   )}
                   {safeChunkIndex < totalChunks - 1 && (
                     <p className="text-xs text-[#94A3B8]">

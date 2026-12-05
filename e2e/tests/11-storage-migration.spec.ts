@@ -59,3 +59,44 @@ test.describe('storage migration', () => {
     await expect(page.getByRole('main')).toContainText(vocab[0].term);
   });
 });
+
+test('a saved speaking goal of 3+ shows as 3, which is now the top speaking goal, and nothing else changes', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('__e2e_goal_seeded')) return;
+    localStorage.setItem('__e2e_goal_seeded', '1');
+    const cfg = JSON.parse(localStorage.getItem('linguaforge_config_v1') ?? '{}');
+    localStorage.setItem(
+      'linguaforge_config_v1',
+      JSON.stringify({
+        ...cfg,
+        language: 'es',
+        dialect: 'rioplatense',
+        testDate: '2027-03-15',
+        ilrGoals: {listening: '3+', reading: '2+', speaking: '3+'},
+      })
+    );
+  });
+  await page.goto('/');
+  await openSettings(page);
+  const speaking = page.getByTestId('settings-goal-speaking');
+  await expect(speaking).toHaveValue('3');
+  await expect(speaking.locator('option')).toHaveText(['ILR 1', 'ILR 1+', 'ILR 2', 'ILR 2+', 'ILR 3']);
+  await expect(page.getByTestId('settings-goal-listening')).toHaveValue('3+');
+  await expect(page.getByTestId('settings-goal-reading')).toHaveValue('2+');
+  await expect(page.getByTestId('settings-goal-listening').locator('option')).toHaveCount(6);
+
+  // Any settings change saves the migrated goal; the rest of the settings are untouched.
+  await page.getByTestId('settings-goal-reading').selectOption('3');
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('linguaforge_config_v1') ?? '{}')))
+    .toMatchObject({
+      dialect: 'rioplatense',
+      testDate: '2027-03-15',
+      ilrGoals: {listening: '3+', reading: '3', speaking: '3'},
+    });
+  await page.reload();
+  await openSettings(page);
+  await expect(page.getByTestId('settings-goal-speaking')).toHaveValue('3');
+});

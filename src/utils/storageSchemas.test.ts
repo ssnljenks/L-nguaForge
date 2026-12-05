@@ -110,7 +110,8 @@ test('Phase 9 mission config ilrGoals/testDate and today plan completion sanitiz
     testDate: '2026-12-15',
   });
   assert.ok(cfg);
-  assert.deepEqual(cfg.ilrGoals, {listening: '2+', reading: '3', speaking: '3+'});
+  // A saved speaking 3+ becomes 3: speaking goals stop at 3 (REVIEW-2026-12-05 M-5).
+  assert.deepEqual(cfg.ilrGoals, {listening: '2+', reading: '3', speaking: '3'});
   assert.equal(cfg.testDate, '2026-12-15');
 
   const badDate = sanitizeConfig({...DEFAULT_MISSION_CONFIG, testDate: 'not-a-date'});
@@ -523,4 +524,25 @@ test('Phase 7/8 sanitizeErrorLogEntries keeps valid gist additions/omissions and
   assert.equal(entries[0].category, 'addition');
   assert.equal(entries[0].severity, 'high');
   assert.equal(entries[0].learnerSpan, 'surrendered in Panama');
+});
+
+test('a saved speaking goal of 3+ moves to 3 and nothing else in the settings changes (REVIEW-2026-12-05 M-5)', () => {
+  const saved = {
+    ...DEFAULT_MISSION_CONFIG,
+    language: 'pt',
+    dialect: 'eu_portuguese',
+    workFocusEnabled: true,
+    domain: 'c2_comms',
+    ilrGoals: {listening: '3+', reading: '3+', speaking: '3+'},
+    testDate: '2027-03-15',
+  };
+  const cfg = sanitizeConfig(JSON.parse(JSON.stringify(saved)));
+  assert.ok(cfg);
+  assert.deepEqual(cfg, {...saved, ilrGoals: {listening: '3+', reading: '3+', speaking: '3'}});
+  // Already-valid speaking goals are kept as they are.
+  for (const speaking of ['1', '1+', '2', '2+', '3'] as const) {
+    assert.equal(sanitizeConfig({...saved, ilrGoals: {...saved.ilrGoals, speaking}})?.ilrGoals?.speaking, speaking);
+  }
+  // Running the migration again changes nothing.
+  assert.deepEqual(sanitizeConfig(cfg), cfg);
 });

@@ -195,13 +195,13 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
                 </span>
               </label>
 
-              {/* From today's brief */}
+              {/* From today's DLPT passage */}
               <label
                 htmlFor="opi-topic-brief"
                 aria-label={
                   briefStory
-                    ? `From today's brief: ${briefStory.title}`
-                    : "From today's brief — Open-source story for Level 3 probe briefing"
+                    ? `From today's DLPT passage: ${briefStory.title}`
+                    : "From today's DLPT passage — retell and discuss it at Level 3"
                 }
                 className={`flex items-start gap-3 rounded-xl border px-3.5 sm:px-4 py-2.5 sm:py-3 min-h-[52px] cursor-pointer transition-colors ${
                   topicSource === 'brief'
@@ -222,7 +222,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
                   <span className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-[#F8FAFC]">
                     <span className="inline-flex items-center gap-2">
                       <Newspaper className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" aria-hidden="true" />
-                      From today&apos;s brief
+                      From today&apos;s DLPT passage
                     </span>
                     {briefStory && (
                       <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#16202B] text-[#D99B26]">
@@ -236,7 +236,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
                     </span>
                   ) : (
                     <span className="block text-xs text-[#94A3B8] mt-0.5">
-                      Practice briefing today&apos;s top story as Level 3 probe material
+                      Retell and discuss today&apos;s DLPT passage at Level 3
                     </span>
                   )}
                 </span>
@@ -390,7 +390,7 @@ export const OpiSetupScreen: React.FC<OpiSetupScreenProps> = ({
         {/* Desktop Primary CTA */}
         <div className="hidden md:flex items-center justify-between gap-4 pt-4 border-t border-[#23303E]">
           <p className="text-xs text-[#94A3B8]">
-            Mic audio stays on this device (last call only) for breakdown clip playback in Debrief.
+            The app doesn&rsquo;t save your voice. The transcript stays on this device for your Debrief.
           </p>
           <button
             type="button"

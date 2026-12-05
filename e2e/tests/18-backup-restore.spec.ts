@@ -171,3 +171,101 @@ test('Merge adds what is missing and never duplicates', async ({page}, testInfo)
   expect(await stored(page, 'linguaforge_history_v1')).toHaveLength(1);
   expect(await stored(page, 'linguaforge_error_events_v1')).toHaveLength(1);
 });
+
+test.describe('last backup date and the monthly reminder', () => {
+  test.beforeEach(async ({page}) => {
+    // Undo the suite-wide snooze once, so the reminder behaves as for a real learner.
+    await page.addInitScript(() => {
+      if (localStorage.getItem('__e2e_backup_status_reset')) return;
+      localStorage.setItem('__e2e_backup_status_reset', '1');
+      localStorage.removeItem('linguaforge_backup_status_v1');
+    });
+  });
+
+  test('Settings shows when this device last made a backup', async ({page}, testInfo) => {
+    await page.goto('/');
+    await openSettings(page);
+    await expect(page.getByTestId('settings-last-backup')).toHaveText('No backup made on this device yet.');
+    await page.getByRole('button', {name: 'Close settings'}).click();
+
+    await downloadBackup(page, testInfo.outputPath('backup.json'));
+    await openSettings(page);
+    await expect(page.getByTestId('settings-last-backup')).toHaveText('Last backup on this device: today');
+    await page.reload();
+    await openSettings(page);
+    await expect(page.getByTestId('settings-last-backup')).toHaveText('Last backup on this device: today');
+  });
+
+  test('a learner with a week of data and no backup gets a gentle reminder on Today, which a backup clears', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await gotoTab(page, 'Today');
+    const reminder = page.getByTestId('backup-reminder');
+    await expect(reminder).toContainText('Back up your progress');
+    await expect(reminder).toContainText('haven’t made a backup');
+
+    const download = page.waitForEvent('download');
+    await reminder.getByRole('button', {name: 'Download backup'}).click();
+    expect((await download).suggestedFilename()).toMatch(/^linguaforge-ilr-backup-/);
+    await expect(reminder).toHaveCount(0);
+    await page.reload();
+    await gotoTab(page, 'Today');
+    await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
+  });
+
+  test('"Remind me next month" closes it until next month', async ({page}) => {
+    await page.goto('/');
+    await gotoTab(page, 'Today');
+    await page.getByTestId('backup-reminder-later').click();
+    await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
+    const snoozedUntil = await page.evaluate(
+      () => JSON.parse(localStorage.getItem('linguaforge_backup_status_v1') ?? '{}').reminderSnoozedUntil
+    );
+    const days = (Date.parse(snoozedUntil) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29);
+    expect(days).toBeLessThan(31);
+    await page.reload();
+    await gotoTab(page, 'Today');
+    await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
+  });
+});
+
+test.describe('no backup reminder', () => {
+  test('for sample data only, or for data newer than a week', async ({page}) => {
+    await page.addInitScript(() => {
+      if (localStorage.getItem('__e2e_backup_status_reset')) return;
+      localStorage.setItem('__e2e_backup_status_reset', '1');
+      localStorage.removeItem('linguaforge_backup_status_v1');
+      // Replace the suite's seeded words with sample words, months old.
+      const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
+      const vocab = JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]').map(
+        (v: {id: string}, i: number) => ({...v, id: `sample-v-${i}`, createdAt: old})
+      );
+      localStorage.setItem('linguaforge_vocab_v2', JSON.stringify(vocab));
+      for (const key of ['linguaforge_chat_threads_v2', 'linguaforge_history_v1', 'linguaforge_error_events_v1'])
+        localStorage.removeItem(key);
+    });
+    await page.goto('/');
+    await gotoTab(page, 'Today');
+    await expect(page.getByRole('main')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
+
+    // A word of the learner's own, saved yesterday, is too new for a reminder.
+    await page.evaluate(() => {
+      const vocab = JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]');
+      vocab.push({
+        ...vocab[0],
+        id: 'v-own',
+        term: 'a raíz de',
+        createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+      });
+      localStorage.setItem('linguaforge_vocab_v2', JSON.stringify(vocab));
+    });
+    await page.reload();
+    await gotoTab(page, 'Today');
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
+  });
+});
