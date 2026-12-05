@@ -30,15 +30,17 @@ export const LINGUAFORGE_KNOWN_STORAGE_KEYS = [
 ] as const;
 
 /**
- * This device's own UI choices: which tab tips were seen, the dismissed install prompt, the DLPT start-screen
- * choices, and whether this browser was already asked to keep the data (and the iPhone tip closed). A backup does
- * not carry them, so a Replace restore keeps them; only a full wipe clears them.
+ * This device's own UI choices and records: which tab tips were seen, the dismissed install prompt, the DLPT
+ * start-screen choices, whether this browser was already asked to keep the data (and the iPhone tip closed), and when
+ * a backup was last downloaded here. A backup does not carry them, so a Replace restore keeps them; only a full wipe
+ * clears them.
  */
 export const DEVICE_PREFERENCE_STORAGE_KEYS: readonly string[] = [
   'linguaforge_seen_tabs_v2',
   'linguaforge_pwa_prompt_dismissed_v1',
   'linguaforge_dlpt_setup_v1',
   'linguaforge_storage_persist_v1',
+  'linguaforge_backup_status_v1',
 ];
 
 export interface WipeAppMemoryOptions {

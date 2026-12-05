@@ -110,6 +110,17 @@ import {
   type StoragePersistState,
 } from './utils/storagePersistence';
 import {IosHomeScreenTip} from './components/shared/IosHomeScreenTip';
+import {BackupReminderCard} from './components/shared/BackupReminderCard';
+import {
+  BACKUP_STATUS_STORAGE_KEY,
+  formatLastBackup,
+  oldestOwnRecordAt,
+  recordBackupDownloaded,
+  sanitizeBackupStatus,
+  shouldShowBackupReminder,
+  snoozeBackupReminder,
+  type BackupStatus,
+} from './utils/backupReminder';
 import {PWA_INSTALL_DISMISSED_STORAGE_KEY, shouldShowFirstVisitInstallPrompt} from './utils/pwaInstallLogic';
 import {getStartupOverlays} from './utils/startupOverlays';
 import {setApiWorkFocus} from './services/requestContext';
@@ -431,8 +442,35 @@ export default function App() {
       setPersistState((prev) => ({...prev, askedAt: new Date().toISOString(), result}));
     });
   }, [persistState, hasRealData, setPersistState]);
+  const showIosHomeScreenTip =
+    !opiCallActive &&
+    !showFirstVisitInstallPrompt &&
+    shouldShowIosHomeScreenTip({
+      isIOSSafari: pwa.isIOSSafari,
+      isInstalled: pwa.isInstalled,
+      hasRealData,
+      state: persistState,
+    });
   const dismissIosHomeScreenTip = () =>
     setPersistState((prev) => ({...prev, iosTipDismissedAt: new Date().toISOString()}));
+
+  const [backupStatus, setBackupStatus] = useLocalStorage<BackupStatus>(
+    BACKUP_STATUS_STORAGE_KEY,
+    {},
+    sanitizeBackupStatus
+  );
+  // Read once per launch: the reminder and the "last backup" wording need day precision, not a ticking clock.
+  const [launchNowMs] = useState(() => Date.now());
+  const oldestOwnDataAt = useMemo(
+    () => oldestOwnRecordAt({vocabItems, sessions, history, dlptResults, chatThreads}),
+    [vocabItems, sessions, history, dlptResults, chatThreads]
+  );
+  const lastBackupLabel = formatLastBackup(backupStatus.lastBackupAt, launchNowMs);
+  const showBackupReminder = shouldShowBackupReminder({
+    nowMs: launchNowMs,
+    status: backupStatus,
+    oldestOwnDataAt,
+  });
 
   const [deletedVocab, setDeletedVocab] = useState<DeletedVocab | null>(null);
 
@@ -611,6 +649,7 @@ export default function App() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    setBackupStatus((prev) => recordBackupDownloaded(prev, Date.now()));
     setStorageStatusNotice('Backup file downloaded to your device.');
   };
 
@@ -1015,20 +1054,24 @@ export default function App() {
                 onEnableBrowserNotifications={() => void handleToggleBrowserNotifications()}
               />
             )}
-            {!opiCallActive &&
-              !showFirstVisitInstallPrompt &&
-              shouldShowIosHomeScreenTip({
-                isIOSSafari: pwa.isIOSSafari,
-                isInstalled: pwa.isInstalled,
-                hasRealData,
-                state: persistState,
-              }) && (
-                <IosHomeScreenTip
-                  onShowHow={() => {
-                    dismissIosHomeScreenTip();
-                    setInstallGuideOpen(true);
-                  }}
-                  onDismiss={dismissIosHomeScreenTip}
+            {showIosHomeScreenTip && (
+              <IosHomeScreenTip
+                onShowHow={() => {
+                  dismissIosHomeScreenTip();
+                  setInstallGuideOpen(true);
+                }}
+                onDismiss={dismissIosHomeScreenTip}
+              />
+            )}
+            {showBackupReminder &&
+              activeTab === 'today' &&
+              !opiCallActive &&
+              !storageWriteFailed &&
+              !showIosHomeScreenTip && (
+                <BackupReminderCard
+                  lastBackupLabel={lastBackupLabel}
+                  onBackup={handleExportBackup}
+                  onSnooze={() => setBackupStatus((prev) => snoozeBackupReminder(prev, Date.now()))}
                 />
               )}
             {deletedVocab && activeTab === 'vocab' && (
@@ -1270,6 +1313,7 @@ export default function App() {
             onLoadSampleData={() => void handleLoadSampleData()}
             onRemoveSampleData={handleRemoveSampleData}
             onExportBackup={handleExportBackup}
+            lastBackupLabel={lastBackupLabel}
             onRestoreBackup={handleRestoreBackup}
             onResetAllData={handleResetAllData}
           />

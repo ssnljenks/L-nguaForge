@@ -86,6 +86,8 @@ interface SettingsModalProps {
   onLoadSampleData?: () => void;
   onRemoveSampleData?: () => void;
   onExportBackup: () => void;
+  /** When a backup was last downloaded on this device ("3 days ago"), or null if never. */
+  lastBackupLabel?: string | null;
   onRestoreBackup: (data: AppBackupData, mode: 'replace' | 'merge') => void;
   onResetAllData: () => void;
 }
@@ -115,6 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoadSampleData,
   onRemoveSampleData,
   onExportBackup,
+  lastBackupLabel = null,
   onRestoreBackup,
   onResetAllData,
 }) => {
@@ -841,6 +844,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
           </div>
         </div>
+
+        <p data-testid="settings-last-backup" className="text-xs text-[#CBD5E1]">
+          {lastBackupLabel ? (
+            <>
+              Last backup on this device: <span className="font-semibold text-[#F8FAFC]">{lastBackupLabel}</span>
+            </>
+          ) : (
+            'No backup made on this device yet.'
+          )}
+        </p>
 
         {memoryCounts && (
           <p className="font-mono text-xs text-[#CBD5E1] tabular-nums">

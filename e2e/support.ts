@@ -9,8 +9,9 @@ import {expect, type Page, type Request, test as base, type TestInfo} from '@pla
  *   start() (window.e2eSpeech.say(...) queues more), and speechSynthesis finishes each utterance at
  *   once, so OPI and role-play calls move on without real audio. Natural-voice (Gemini TTS) clips are
  *   stubbed the same way (window.e2eAudio.refuse(true) simulates an autoplay refusal).
- * - The data-safety notice is pre-acknowledged, and the first-visit install prompt and the iPhone Home Screen tip
- *   pre-dismissed, unless a test opts out with `freshInstall` (01-first-launch and 19-storage-persistence check them).
+ * - The data-safety notice is pre-acknowledged, and the first-visit install prompt, the iPhone Home Screen tip and the
+ *   backup reminder pre-dismissed, unless a test opts out with `freshInstall` (01-first-launch, 18-backup-restore and
+ *   19-storage-persistence check them).
  * - `api` records every /api request and response body, for assertions on real network payloads.
  */
 
@@ -236,6 +237,11 @@ export const test = base.extend<Fixtures>({
           localStorage.setItem(
             'linguaforge_storage_persist_v1',
             JSON.stringify({iosTipDismissedAt: '2026-01-01T00:00:00.000Z'})
+          );
+          // And the monthly backup reminder on Today (18-backup-restore checks it).
+          localStorage.setItem(
+            'linguaforge_backup_status_v1',
+            JSON.stringify({reminderSnoozedUntil: '2099-01-01T00:00:00.000Z'})
           );
         }
       });
