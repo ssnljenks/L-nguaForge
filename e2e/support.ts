@@ -279,7 +279,7 @@ export async function gotoTab(page: Page, tab: 'Today' | 'Talk' | 'OPI prep' | '
 
 export async function openSettings(page: Page) {
   await page
-    .getByRole('button', {name: /mission settings/i})
+    .getByRole('button', {name: /^(open )?settings$/i})
     .filter({visible: true})
     .first()
     .click();

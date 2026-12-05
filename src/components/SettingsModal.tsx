@@ -199,7 +199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="flex items-center justify-between pb-4 border-b border-[#23303E]">
         <div>
           <h2 id="settings-modal-title" className="text-lg font-semibold text-[#F8FAFC]">
-            Mission &amp; Audio Configuration
+            Settings
           </h2>
           <p className="text-xs text-[#94A3B8] mt-0.5">
             All preferences, saved vocabulary, transcripts, and drill logs persist locally in your browser.

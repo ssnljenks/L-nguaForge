@@ -452,9 +452,9 @@ function isSpeakingFixCategory(topError: RankedErrorPattern | null): boolean {
  * (1) Vocab warm-up of FSRS cards due today.
  * (2) Brief DLPT drill for the weaker of Listening/Reading at the right level from all topics.
  * (3) Speaking item (amber border): 2-min fix if a grammar/function error tops the list;
- *     otherwise OPI "Brief it back" on Item 2's story when speaking floor >= 2+, or a Role-play at probe level.
+ *     otherwise OPI "Retell it" on Item 2's passage when speaking floor >= 2+, or a Role-play at probe level.
  *
- * When Work focus is ON, every other day alternates replacing either Item 2 (Work Brief)
+ * When Work focus is ON, every other day alternates replacing either Item 2 (Work DLPT)
  * or Item 3 (Talk -> Work talk) so work language remains an add-on rather than the core.
  */
 export function generateTodayPlan(params: {
@@ -520,7 +520,7 @@ export function generateTodayPlan(params: {
         ? `${dueCards.length} ${dueCards.length === 1 ? 'card' : 'cards'} due today · FSRS active recall`
         : warmupCards.length > 0
           ? `All caught up · Quick ${warmupCards.length}-card refresh`
-          : 'Save a word in Talk or Brief to start FSRS recall',
+          : 'Save a word in Talk or DLPT to start FSRS recall',
     minutes: 5,
     dueCount: dueCards.length,
     warmupCards,
@@ -528,7 +528,7 @@ export function generateTodayPlan(params: {
     highlightAmber: false,
   };
 
-  // --- Item 2: Brief drill (weaker of Listening vs Reading) ---
+  // --- Item 2: DLPT drill (weaker of Listening vs Reading) ---
   const lNum = profile.listening.numeric;
   const rNum = profile.reading.numeric;
   let weakerBriefSkill: 'listening' | 'reading' = 'listening';
@@ -560,7 +560,7 @@ export function generateTodayPlan(params: {
     id: 'brief',
     stepNumber: 2,
     title: isWorkBrief
-      ? `Work Brief · ${domainInfo.shortLabel}`
+      ? `Work DLPT · ${domainInfo.shortLabel}`
       : `${effectiveSkill === 'listening' ? 'Listening' : 'Reading'} DLPT · ILR ${chosenStory.ilrLevel}`,
     subtitle: chosenStory.title,
     minutes: 10,
@@ -601,7 +601,7 @@ export function generateTodayPlan(params: {
       highlightAmber: true,
     };
   } else if (profile.speaking.numeric !== null && profile.speaking.numeric >= 2.5) {
-    // The OPI never uses work/military content, even when Item 2 is a Work brief (REVIEW H-8).
+    // The OPI never uses work/military content, even when Item 2 is a Work DLPT drill (REVIEW H-8).
     const opiStory = isWorkTaggedStory(chosenStory)
       ? pickBriefStory({
           pool: briefPool.length > 0 ? briefPool : SEED_BRIEF_ITEMS,
@@ -615,8 +615,8 @@ export function generateTodayPlan(params: {
       id: 'speaking',
       stepNumber: 3,
       kind: 'opi_brief_back',
-      title: 'OPI · Brief it back',
-      subtitle: `Defend and analyze today's Brief story: "${opiStory.title}"`,
+      title: 'OPI · Retell it',
+      subtitle: `Retell, defend and analyze today's DLPT passage: "${opiStory.title}"`,
       minutes: 10,
       briefItem: opiStory,
       isWorkAddon: false,

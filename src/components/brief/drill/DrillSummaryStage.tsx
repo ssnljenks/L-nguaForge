@@ -176,7 +176,7 @@ export const DrillSummaryStage: React.FC<DrillSummaryStageProps> = ({
           className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[52px] rounded-xl bg-[#D99B26] text-[#0B1117] text-xs sm:text-sm font-semibold hover:bg-[#E5AE42] transition-colors"
         >
           <MessageSquare className="w-4 h-4" />
-          <span>Brief it back in OPI</span>
+          <span>Retell it in OPI</span>
         </button>
       </div>
 

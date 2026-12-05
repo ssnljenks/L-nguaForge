@@ -1,5 +1,9 @@
 # DLPT practice tab (replaces the Brief tab)
 
+> **History.** This is the design record from when the DLPT tab replaced the Brief tab. Names here are as they were
+> then: "Test prep" is now **OPI prep**, and the Brief tab no longer exists. For the app as it is now, see README.md
+> and TESTING.md.
+
 Branch `feat/dlpt-tab`. One commit per phase. This file records the audit, the decisions, the limits, what could not
 be verified, and what Steven needs to do.
 

@@ -900,7 +900,7 @@ export default function App() {
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-sm font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap"
           >
             <Settings className="w-4 h-4 text-[#94A3B8]" />
-            <span>Mission Settings</span>
+            <span>Settings</span>
           </button>
         </div>
       </aside>
@@ -929,7 +929,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                aria-label="Open mission settings"
+                aria-label="Open settings"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1]"
               >
                 <Settings className="w-4 h-4" />

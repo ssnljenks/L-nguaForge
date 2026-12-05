@@ -180,7 +180,7 @@ test('generateTodayPlan picks 2-min fix when a grammar/function error tops the e
 
   assert.equal(plan.items[0].id, 'vocab');
   assert.equal(plan.items[0].dueCount, 2);
-  // Reading (2) is weaker than Listening (2+) -> Brief picks a reading item
+  // Reading (2) is weaker than Listening (2+) -> the DLPT step picks a reading item
   assert.equal(plan.items[1].targetSkill, 'reading');
   assert.equal(plan.items[1].briefItem.mediaType, 'text');
   // Item 3 picks 2-min fix with amber highlight
@@ -189,7 +189,7 @@ test('generateTodayPlan picks 2-min fix when a grammar/function error tops the e
   assert.equal(plan.items[2].highlightAmber, true);
 });
 
-test('generateTodayPlan picks OPI Brief-it-back when speaking >= 2+ and Role-play when below 2+', () => {
+test('generateTodayPlan picks OPI Retell-it when speaking >= 2+ and Role-play when below 2+', () => {
   const high = generateTodayPlan({
     language: 'es',
     domain: 'maritime_surveillance',
@@ -219,7 +219,7 @@ test('generateTodayPlan picks OPI Brief-it-back when speaking >= 2+ and Role-pla
   assert.equal(low.plan.items[2].probeLevel, 2);
 });
 
-test('generateTodayPlan alternates Work focus add-on every other day between Item 2 (Work Brief) and Item 3 (Work talk)', () => {
+test('generateTodayPlan alternates Work focus add-on every other day between Item 2 (Work DLPT) and Item 3 (Work talk)', () => {
   const dates = ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'];
   const slots = dates.map(
     (dateKey) =>
@@ -259,7 +259,7 @@ test('generateTodayPlan alternates Work focus add-on every other day between Ite
   assert.equal(workTalkPlan.items[1].isWorkAddon, false);
 });
 
-test('generateTodayPlan never picks a non-drillable item (feed audio without a transcript) for the Brief drill (REVIEW C-2)', () => {
+test('generateTodayPlan never picks a non-drillable item (feed audio without a transcript) for the DLPT drill (REVIEW C-2)', () => {
   const audioNoTranscript: BriefItem = {
     ...SEED_BRIEF_ITEMS.find((i) => i.language === 'es')!,
     id: 'es-feed-audio-1',
@@ -284,7 +284,7 @@ test('generateTodayPlan never picks a non-drillable item (feed audio without a t
       nowMs: NOW,
     });
     const brief = plan.items.find((i) => 'briefItem' in i && i.briefItem) as {briefItem: BriefItem} | undefined;
-    assert.ok(brief, 'plan includes a Brief item');
+    assert.ok(brief, 'plan includes a DLPT item');
     assert.notEqual(brief.briefItem.id, 'es-feed-audio-1');
     assert.notEqual(brief.briefItem.drillable, false);
   }
@@ -316,7 +316,7 @@ test('a new user with only the built-in sample session has no Speaking estimate 
   assert.equal(own.speaking.level, '2');
 });
 
-test('Today plan keeps work/military stories out of the Brief drill and the OPI without Work focus (REVIEW H-8)', () => {
+test('Today plan keeps work/military stories out of the DLPT drill and the OPI without Work focus (REVIEW H-8)', () => {
   for (let day = 1; day <= 28; day++) {
     const dateKey = `2026-11-${String(day).padStart(2, '0')}`;
     const {plan} = generateTodayPlan({
@@ -324,7 +324,7 @@ test('Today plan keeps work/military stories out of the Brief drill and the OPI 
       domain: 'maritime_surveillance',
       workFocusEnabled: false,
       vocabItems: [],
-      sessions: [makeOpiSession('2+', 2)], // speaking >= 2+ -> Item 3 is "OPI · Brief it back"
+      sessions: [makeOpiSession('2+', 2)], // speaking >= 2+ -> Item 3 is "OPI · Retell it"
       dlptResults: [makeDlptResult('listening', '3', 3), makeDlptResult('reading', '2', 2)],
       errorEvents: [],
       dateKey,

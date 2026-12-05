@@ -118,8 +118,8 @@ export const VocabWarmupModal: React.FC<VocabWarmupModalProps> = ({
         {deck.length === 0 ? (
           <div className="py-6 text-center space-y-4">
             <p className="text-sm text-[#CBD5E1]">
-              No {LANGUAGE_LABELS[config.language]} cards saved yet. Save expressions in Talk or Brief to build your
-              FSRS deck.
+              No {LANGUAGE_LABELS[config.language]} cards saved yet. Save expressions in Talk or DLPT to build your FSRS
+              deck.
             </p>
             <button
               type="button"

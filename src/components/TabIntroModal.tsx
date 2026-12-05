@@ -26,7 +26,7 @@ const TAB_INTROS: Record<ModuleTab, TabIntroSpec> = {
       'Track your Listening, Reading, and Speaking estimates against your ILR goals and walk through a focused 25-minute daily plan.',
     bullets: [
       'Tap the ILR profile card anytime to inspect your recurring errors and launch targeted 2-minute fixes.',
-      'Follow the 3-step plan: FSRS Vocab warm-up, a Brief drill for your weaker receptive skill, and a Speaking drill.',
+      'Follow the 3-step plan: FSRS Vocab warm-up, a DLPT drill for your weaker receptive skill, and a Speaking drill.',
       'Adjust your ILR goals (default 3/3/3), Work focus, or optional exam date anytime in Settings.',
     ],
     cta: 'Start Today',

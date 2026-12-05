@@ -421,7 +421,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
             <ChevronRight className="w-5 h-5 text-[#7D8FA3] shrink-0 self-center" />
           </button>
 
-          {/* Item 2: Brief DLPT drill */}
+          {/* Item 2: DLPT drill */}
           <button
             type="button"
             data-testid="plan-item-brief"
@@ -450,7 +450,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
                     ) : (
                       <Newspaper className="w-3.5 h-3.5" />
                     )}
-                    Brief · DLPT
+                    DLPT
                   </span>
                   <span aria-hidden="true" className="text-[#556980]">
                     ·
@@ -562,7 +562,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
         >
           <span className="inline-flex items-center gap-2.5 text-xs font-medium text-[#CBD5E1]">
             <FileText className="w-4 h-4 text-[#7DD3FC]" />
-            <span>Browse all Brief stories</span>
+            <span>Open DLPT practice</span>
           </span>
           <ArrowRight className="w-3.5 h-3.5 text-[#7D8FA3]" />
         </button>
@@ -625,7 +625,7 @@ export const TodayModule: React.FC<TodayModuleProps> = ({
         </Suspense>
       )}
 
-      {/* Step 2 Modal: Brief DLPT Drill */}
+      {/* Step 2 Modal: DLPT drill */}
       {activeBriefModal === 'dlpt' && (
         <Suspense fallback={null}>
           <BriefDrillModal
