@@ -591,3 +591,22 @@ test('failure classification and loadPassageWithRetry: retry once on transient e
     assert.equal(limited.isOutage, true);
   }
 });
+
+test('pickClosestItem: reviewed library clips prepared for the level come first; unprepared ones are never picked', () => {
+  const lib = (id: string, preparedLevels: DlptPoolItem['preparedLevels']): DlptPoolItem => ({
+    ...item(id, '3', '2026-01-01T00:00:00Z'),
+    sourceKind: 'audio_library',
+    hasRealAudio: true,
+    audioOrigin: 'library_audio',
+    preparedLevels,
+  });
+  const pool = [item('feed-2', '2'), lib('lib-3', ['3']), lib('lib-2', ['2'])];
+  // At level 2 the clip with approved level-2 questions beats an exact-level feed passage.
+  assert.equal(pickClosestItem(pool, new Set(), '2')?.id, 'lib-2');
+  // The level-3 clip has no level-2 questions, so it is skipped even when nothing else is left.
+  assert.equal(pickClosestItem(pool, new Set(['lib-2']), '2')?.id, 'feed-2');
+  assert.equal(pickClosestItem(pool, new Set(['lib-2', 'feed-2']), '2'), null);
+  assert.equal(pickClosestItem(pool, new Set(), '3')?.id, 'lib-3');
+  // A library clip saved offline keeps the level its saved questions were approved for.
+  assert.equal(pickClosestItem([lib('lib-x', undefined)], new Set(), '3'), null);
+});

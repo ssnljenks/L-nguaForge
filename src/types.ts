@@ -373,21 +373,19 @@ export type BriefTopic = 'society' | 'politics' | 'economy' | 'culture' | 'scite
 /** ILR level of a passage. 1 and 1+ exist for the DLPT tab's lower-range practice; feed analysis rates 1 to 3+. */
 export type BriefIlrLevel = '1' | '1+' | '2' | '2+' | '3' | '3+';
 
-/** Where a Brief/DLPT item comes from: a publisher's RSS feed, the shared unit bank, or a LinguaForge practice passage. */
-export type BriefSourceKind = 'feed' | 'practice' | 'unit_bank';
+/**
+ * Where a Brief/DLPT item comes from: a publisher's RSS feed, the shared unit bank, a LinguaForge practice passage, or
+ * the reviewed real-audio library (DLPT Listening only).
+ */
+export type BriefSourceKind = 'feed' | 'practice' | 'unit_bank' | 'audio_library';
 
 export type DlptAudioPreference = 'prefer_real' | 'real_only';
 
-export type DlptAudioOrigin = 'broadcast_audio' | 'unit_bank_audio';
+/** broadcast_audio: legacy RSS audio; unit_bank_audio: the unit's own bank; library_audio: reviewed real-audio library. */
+export type DlptAudioOrigin = 'broadcast_audio' | 'unit_bank_audio' | 'library_audio';
 
 export type DlptPassageGenre =
-  | 'news_broadcast'
-  | 'radio_report'
-  | 'interview'
-  | 'dialogue'
-  | 'announcement'
-  | 'commentary'
-  | 'article';
+  'news_broadcast' | 'radio_report' | 'interview' | 'dialogue' | 'announcement' | 'commentary' | 'article';
 
 export interface DlptAudioClip {
   /** Same-origin bounded audio URL (e.g. /api/dlpt/audio/<id>). */
@@ -490,6 +488,10 @@ export interface DlptPoolItem {
   hasRealAudio?: boolean;
   audioOrigin?: DlptAudioOrigin;
   genre?: DlptPassageGenre;
+  /** Reviewed library clips only: the practice levels that have approved questions (the only levels it can serve). */
+  preparedLevels?: DlptPracticeLevel[];
+  /** Credit line required by the source's license (library clips). */
+  attribution?: string;
 }
 
 export interface DlptPoolResponse {
@@ -526,6 +528,8 @@ export interface DlptPassage {
   /** Present on Listening passages backed by a real native recording instead of synthesized TTS. */
   audioClip?: DlptAudioClip;
   genre?: DlptPassageGenre;
+  /** Credit line required by the source's license (library clips). */
+  attribution?: string;
 }
 
 export interface DlptPassagePayload {

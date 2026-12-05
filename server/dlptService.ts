@@ -29,6 +29,8 @@ import {createUntrustedFence} from './untrustedContent.ts';
 export const DLPT_QUESTIONS_EMPTY_MESSAGE = 'Could not write DLPT practice questions for this passage.';
 export const PASSAGE_TOO_SHORT_MESSAGE =
   'This story’s feed text is too short for a passage at this level. Another passage will be used.';
+export const NOT_PREPARED_FOR_LEVEL_MESSAGE =
+  'This recording has no reviewed questions at this level. Another passage will be used.';
 export const NO_VALID_QUESTIONS_MESSAGE =
   'The questions written for this passage did not pass the quality checks. Another passage will be used.';
 
@@ -474,6 +476,11 @@ export class DlptService {
       const needsFetch: StoredBriefItem[] = [];
 
       for (const item of items) {
+        if (item.sourceKind === 'audio_library') {
+          // Reviewed library clips serve only the levels they have approved questions for.
+          if (skill === 'listening' && (item.libraryQuestions?.[level]?.length ?? 0) > 0) ready.push(item);
+          continue;
+        }
         if (skill === 'listening' && this.briefs.isRealAudioCandidate(item)) {
           // Real audio clips are prepared offline, so their verified transcript is already here.
           const transcript = item.transcript ?? '';
@@ -611,6 +618,7 @@ export class DlptService {
   ): Promise<DlptPassagePayload> {
     const totalStart = this.now();
     const isRealAudio = skill === 'listening' && this.briefs.isRealAudioCandidate(item);
+    if (item.sourceKind === 'audio_library') return this.buildFromLibrary(item, skill, level, totalStart);
 
     const workingItem = item;
     let source: {text: string; source: 'rss' | 'article' | 'practice' | 'transcript'};
@@ -784,6 +792,79 @@ export class DlptService {
               },
             }
           : {}),
+      },
+      questions,
+    };
+  }
+
+  /**
+   * A reviewed library clip: the human-checked transcript is the passage and the questions are the ones approved with
+   * it. No Gemini call is made while the learner waits.
+   */
+  private buildFromLibrary(
+    item: StoredBriefItem,
+    skill: DlptSkill,
+    level: DlptPracticeLevel,
+    totalStart: number
+  ): DlptPassagePayload {
+    const stored = item.libraryQuestions?.[level] ?? [];
+    const text = (item.transcript ?? '').trim();
+    if (skill !== 'listening' || !this.briefs.isRealAudioCandidate(item) || stored.length === 0 || !text) {
+      log.info('dlpt_passage_timing', {
+        itemId: item.id,
+        language: item.language,
+        skill,
+        level,
+        cacheHit: false,
+        passageSource: 'library',
+        totalMs: this.now() - totalStart,
+        outcome: 'not_prepared_for_level',
+      });
+      throw new UserFacingError(422, NOT_PREPARED_FOR_LEVEL_MESSAGE, {code: 'not_prepared_for_level'});
+    }
+    const words = countWords(text);
+    const count = Math.max(1, questionsForPassage(level, skill, item.language, text));
+    const questions = stored.slice(0, count);
+    log.info('dlpt_passage_timing', {
+      itemId: item.id,
+      language: item.language,
+      skill,
+      level,
+      cacheHit: false,
+      passageSource: 'library',
+      excerptWords: words,
+      totalMs: this.now() - totalStart,
+      outcome: 'ok',
+      kept: questions.length,
+    });
+    return {
+      passage: {
+        id: item.id,
+        title: item.title,
+        sourceName: item.sourceName,
+        sourceUrl: item.sourceUrl,
+        ...(item.author ? {author: item.author} : {}),
+        ...(item.licenseName ? {licenseName: item.licenseName} : {}),
+        ...(item.licenseUrl ? {licenseUrl: item.licenseUrl} : {}),
+        ...(item.attribution ? {attribution: item.attribution} : {}),
+        sourceKind: 'audio_library',
+        passageSource: 'transcript',
+        language: item.language,
+        dialectId: item.dialectId,
+        ilrLevel: item.ilrLevel,
+        targetLevel: level,
+        topic: item.topic,
+        orientationLine: item.orientationLine,
+        text,
+        words,
+        ...(item.genre ? {genre: item.genre} : {}),
+        audioClip: {
+          url: `/api/dlpt/audio/${encodeURIComponent(item.id)}`,
+          startSec: 0,
+          endSec: item.audioClipEndSec ?? 0,
+          origin: 'library_audio',
+          ...(item.audioDurationSec ? {durationSec: item.audioDurationSec} : {}),
+        },
       },
       questions,
     };

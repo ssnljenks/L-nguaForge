@@ -41,16 +41,20 @@ import {extractReportedErrors} from './errorReporting.ts';
 import {UserFacingError} from './errors.ts';
 import {BUDGETS, type GenerateStructured, ThinkingLevel} from './gemini.ts';
 import {ArticleFetcher} from './articleFetch.ts';
-import {
-  AudioSliceCache,
-  fetchBoundedAudio,
-  type FetchedAudioSlice,
-  mimeTypeForAudioExtension,
-} from './audioFetch.ts';
+import {AudioSliceCache, fetchBoundedAudio, type FetchedAudioSlice, mimeTypeForAudioExtension} from './audioFetch.ts';
 import {fetchFeedXml, type FeedFetchOptions, isSafeFeedUrl} from './feedFetch.ts';
 import {capWordsPreservingParagraphs, parseFeedXml, type RawFeedItem} from './feedParser.ts';
 import {defaultUnitBankDir, isDlptPassageGenre, loadUnitBank} from './unitBank.ts';
 import {clampText, createUntrustedFence} from './untrustedContent.ts';
+import {normalizeForSourceMatch} from './textMatch.ts';
+import {
+  type AudioLibraryClip,
+  type AudioStore,
+  defaultAudioLibraryDir,
+  loadAudioLibrary,
+  LocalAudioStore,
+  preparedLevels,
+} from './audioLibrary.ts';
 
 export interface SourceFeedConfig {
   id: string;
@@ -88,6 +92,12 @@ export interface StoredBriefItem extends BriefItem {
   audioClipStartSec?: number;
   audioClipEndSec?: number;
   audioDurationSec?: number;
+  /** Reviewed audio library only: file name in the library store (never sent to clients). */
+  libraryAudioFile?: string;
+  /** Reviewed audio library only: approved questions per practice level, written offline. */
+  libraryQuestions?: AudioLibraryClip['questions'];
+  /** Credit line required by the source's license. */
+  attribution?: string;
 }
 
 const MAX_CACHE_SIZE = 150;
@@ -251,15 +261,7 @@ const SEED_EXTENDED_DATA: Record<string, {studyExcerpt: string; keyVocabulary: {
   },
 };
 
-export function normalizeForSourceMatch(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export {normalizeForSourceMatch};
 
 /**
  * Verifies that a verbatim or near-verbatim sourceQuote is genuinely grounded in sourceText.
@@ -472,6 +474,43 @@ function vocabularyFromSource(raw: unknown, sourceText: string): {term: string; 
     .slice(0, BRIEF_FIELD_LIMITS.vocabItems);
 }
 
+/** A reviewed library clip as a DLPT item. The transcript is the passage; the questions were approved with it. */
+function libraryClipToItem(clip: AudioLibraryClip): StoredBriefItem {
+  return {
+    id: clip.id,
+    title: clip.title,
+    sourceName: clip.sourceName,
+    sourceUrl: clip.sourceUrl,
+    ...(clip.author ? {author: clip.author} : {}),
+    licenseName: clip.licenseName,
+    licenseUrl: clip.licenseUrl,
+    mediaType: 'audio',
+    language: clip.language,
+    dialectId: clip.dialectId,
+    publishedAt: clip.review?.reviewedAt ?? clip.createdAt,
+    ilrLevel: clip.ilrLevel,
+    topic: clip.topic,
+    genre: clip.genre,
+    orientationLine: clip.orientationLine,
+    summary: clip.summary ?? clip.orientationLine,
+    matchingDomains: [],
+    estimatedMinutes: Math.max(1, Math.round(clip.durationSec / 60)),
+    lengthLabel: 'Real recording',
+    transcript: clip.transcript,
+    studyExcerpt: clip.transcript,
+    keyVocabulary: [],
+    drillable: true,
+    sourceKind: 'audio_library',
+    audioOrigin: 'library_audio',
+    libraryAudioFile: clip.audioFile,
+    libraryQuestions: clip.questions,
+    attribution: clip.attribution,
+    audioClipStartSec: 0,
+    audioClipEndSec: clip.durationSec,
+    audioDurationSec: clip.durationSec,
+  };
+}
+
 export class BriefService {
   private cache = new Map<string, StoredBriefItem>();
   private lastRefreshedAt: string = new Date().toISOString();
@@ -485,20 +524,53 @@ export class BriefService {
   private readonly audioCache = new AudioSliceCache();
   private readonly unitBankDir: string;
   private fixtureMediaDir: string | null = null;
+  /**
+   * Reviewed real-audio library (DLPT Listening only). Kept apart from the feed cache so the Brief tab, drills and
+   * other tabs never see these clips.
+   */
+  private library = new Map<string, StoredBriefItem>();
+  private libraryStore: AudioStore;
 
   constructor(
     options: Pick<FeedFetchOptions, 'resolveHost' | 'fetchImpl'> & {
       articleFetcher?: ArticleFetcher;
       unitBankDir?: string;
+      audioLibraryDir?: string;
     } = {}
   ) {
     this.fetchOptions = {resolveHost: options.resolveHost, fetchImpl: options.fetchImpl};
     this.articles =
       options.articleFetcher ?? new ArticleFetcher({resolveHost: options.resolveHost, fetchImpl: options.fetchImpl});
     this.unitBankDir = options.unitBankDir ?? defaultUnitBankDir();
+    const libraryDir = options.audioLibraryDir ?? defaultAudioLibraryDir();
+    this.libraryStore = new LocalAudioStore(libraryDir);
     this.initSeedData();
     this.loadSourcesConfig();
     this.loadUnitBankData();
+    this.loadAudioLibraryData(libraryDir);
+  }
+
+  /** Loads the approved clips of the reviewed audio library (see server/audioLibrary.ts). */
+  private loadAudioLibraryData(libraryDir: string): void {
+    const {clips} = loadAudioLibrary(libraryDir);
+    this.library = new Map();
+    for (const clip of clips) {
+      this.library.set(clip.id, libraryClipToItem(clip));
+    }
+  }
+
+  /**
+   * Swaps in another audio library folder (test mode uses server/fixtures/audio-library). Only approved, valid clips
+   * are loaded, exactly as in production.
+   */
+  public useAudioLibrary(libraryDir: string): void {
+    this.libraryStore = new LocalAudioStore(libraryDir);
+    this.loadAudioLibraryData(libraryDir);
+  }
+
+  /** Number of approved library clips loaded (for logs and tests). */
+  public audioLibrarySize(): number {
+    return this.library.size;
   }
 
   private initSeedData(): void {
@@ -658,6 +730,11 @@ export class BriefService {
     return this.lookupItem(id);
   }
 
+  /** DLPT routes only: an item from the reviewed audio library or the shared cache. */
+  public getDlptItem(id: string): StoredBriefItem | undefined {
+    return this.library.get(id) ?? this.lookupItem(id);
+  }
+
   /**
    * True when an item can be streamed as authentic native audio in DLPT Listening. Only prepared recordings qualify:
    * the verified transcript must already exist, because real audio is never transcribed while a learner waits.
@@ -665,6 +742,10 @@ export class BriefService {
   public isRealAudioCandidate(item: StoredBriefItem | undefined): boolean {
     if (!item || item.mediaType !== 'audio' || item.sourceKind === 'practice') return false;
     if (countWords(item.transcript ?? '') < DLPT_MIN_SOURCE_WORDS) return false;
+    if (item.sourceKind === 'audio_library') {
+      // Validated (approved, file present, licence checked) when the library was loaded.
+      return Boolean(item.libraryAudioFile) && this.library.get(item.id) === item;
+    }
     if (item.sourceKind === 'unit_bank') {
       return Boolean(item.unitBankAudioPath && item.unitBankAudioMimeType);
     }
@@ -683,6 +764,11 @@ export class BriefService {
   public async resolveAudioSlice(item: StoredBriefItem): Promise<FetchedAudioSlice> {
     if (!this.isRealAudioCandidate(item)) {
       throw new UserFacingError(404, 'Audio recording is not available for this passage.');
+    }
+
+    if (item.sourceKind === 'audio_library' && item.libraryAudioFile) {
+      const {buffer, mimeType} = await this.libraryStore.read(item.libraryAudioFile);
+      return {buffer, mimeType, truncated: false};
     }
 
     if (item.sourceKind === 'unit_bank' && item.unitBankAudioPath && item.unitBankAudioMimeType) {
@@ -751,17 +837,22 @@ export class BriefService {
         userDomain: options.userDomain,
       }) as StoredBriefItem[];
 
-      for (const item of audioCandidates) {
+      const libraryCandidates = filterBriefItems(Array.from(this.library.values()), {
+        language: options.language,
+        mediaType: 'audio',
+        topic: options.topic ?? 'all',
+        workFilter: options.workFilter,
+        userDomain: options.userDomain,
+      }) as StoredBriefItem[];
+
+      for (const item of [...libraryCandidates, ...audioCandidates]) {
         if (!this.isRealAudioCandidate(item)) continue;
-        // Unit bank clips rank first (curated & level-tagged), followed by live broadcast RSS feeds.
         realAudio.push(item);
       }
-      realAudio.sort((a, b) => {
-        const aUnit = a.sourceKind === 'unit_bank' ? 0 : 1;
-        const bUnit = b.sourceKind === 'unit_bank' ? 0 : 1;
-        if (aUnit !== bUnit) return aUnit - bUnit;
-        return b.publishedAt.localeCompare(a.publishedAt);
-      });
+      // Reviewed library clips first, then the unit's own bank, then anything else.
+      const rank = (item: StoredBriefItem) =>
+        item.sourceKind === 'audio_library' ? 0 : item.sourceKind === 'unit_bank' ? 1 : 2;
+      realAudio.sort((a, b) => rank(a) - rank(b) || b.publishedAt.localeCompare(a.publishedAt));
 
       if (audioPreference === 'real_only') {
         return {
@@ -846,6 +937,10 @@ export class BriefService {
       ...(hasRealAudio ? {hasRealAudio: true} : {}),
       ...(hasRealAudio && item.audioOrigin ? {audioOrigin: item.audioOrigin} : {}),
       ...(item.genre ? {genre: item.genre} : {}),
+      ...(item.sourceKind === 'audio_library' && item.libraryQuestions
+        ? {preparedLevels: preparedLevels({questions: item.libraryQuestions})}
+        : {}),
+      ...(item.attribution ? {attribution: item.attribution} : {}),
     };
   }
 

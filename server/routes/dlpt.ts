@@ -2,13 +2,7 @@ import type {Router} from 'express';
 import {isBriefTopic} from '../../src/utils/briefLogic.ts';
 import {isDlptPracticeLevel} from '../../src/utils/dlptSetup.ts';
 import {isMilitaryDomain} from '../../src/utils/ilrLogic.ts';
-import type {
-  BriefTopic,
-  DlptAudioPreference,
-  DlptPoolResponse,
-  DlptSkill,
-  MilitaryDomain,
-} from '../../src/types.ts';
+import type {BriefTopic, DlptAudioPreference, DlptPoolResponse, DlptSkill, MilitaryDomain} from '../../src/types.ts';
 import {parseByteRangeHeader} from '../audioFetch.ts';
 import {type BriefService, globalBriefService} from '../briefService.ts';
 import {DlptService} from '../dlptService.ts';
@@ -18,8 +12,9 @@ import type {RouteDeps} from './types.ts';
 
 /**
  * DLPT tab. Reading passages are real RSS text, shared unit-bank texts, or publisher-allowed article openings.
- * Listening passages prefer prepared authentic recordings (transcribed and checked offline, never while a learner
- * waits) and fall back to real-article text read aloud, clearly labelled, when preferred.
+ * Listening passages come first from the reviewed real-audio library (clips, transcripts and questions approved
+ * offline; no Gemini call while a learner waits), then other prepared recordings, and only then fall back to
+ * real-article text read aloud, clearly labelled.
  */
 export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: BriefService = globalBriefService): void {
   const dlpt = new DlptService(briefs);
@@ -71,8 +66,9 @@ export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: Brie
       const skill: DlptSkill = req.body?.skill === 'listening' ? 'listening' : 'reading';
       const level = req.body?.level;
       if (!isDlptPracticeLevel(level)) throw new UserFacingError(400, 'Level must be 1, 1+, 2, 2+ or 3.');
-      const item = briefs.getItemById(id);
-      const allowed = Boolean(item) && (item!.mediaType === 'text' || (skill === 'listening' && briefs.isRealAudioCandidate(item)));
+      const item = briefs.getDlptItem(id);
+      const allowed =
+        Boolean(item) && (item!.mediaType === 'text' || (skill === 'listening' && briefs.isRealAudioCandidate(item)));
       if (!allowed || !item) {
         throw new UserFacingError(404, 'That passage is no longer available. Another passage will be used.');
       }
@@ -83,7 +79,7 @@ export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: Brie
   const serveDlptAudio = handleAsync(async (req, res) => {
     const id = sanitizeString(req.params.id, 100);
     if (!id) throw new UserFacingError(400, 'Missing audio passage id.');
-    const item = briefs.getItemById(id);
+    const item = briefs.getDlptItem(id);
     if (!item || !briefs.isRealAudioCandidate(item)) {
       throw new UserFacingError(404, 'Audio recording not found.');
     }
@@ -133,4 +129,3 @@ export function registerDlptRoutes(router: Router, deps: RouteDeps, briefs: Brie
   router.head('/dlpt/audio/:id', serveDlptAudio);
   router.get('/dlpt/audio/:id', serveDlptAudio);
 }
-

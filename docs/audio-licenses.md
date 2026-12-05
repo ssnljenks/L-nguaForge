@@ -4,41 +4,43 @@ Checked on **5 December 2026** from the development sandbox. Every page below wa
 
 The ingestion tool (`scripts/audio-ingest.ts`) accepts only source IDs whose status in [`server/audio-library/sources.json`](../server/audio-library/sources.json) is `verified` or `verified_conditional`. Anything else is refused.
 
-**This is not legal advice.** "Verified" means *I read the publisher's own terms and they appear to allow the pilot's use*. Sources marked **conditional** have ambiguities. Get written confirmation from them before the library is used beyond a closed, non-commercial pilot.
+**This is not legal advice.** "Verified" means _I read the publisher's own terms and they appear to allow the pilot's use_. Sources marked **conditional** have ambiguities. Get written confirmation from them before the library is used beyond a closed, non-commercial pilot.
 
 ## Status key
 
-| Status | Meaning | Can be ingested? |
-|---|---|---|
-| `verified` | Terms page opened; a standard open license or public-domain status clearly covers download, storage, cutting and serving with attribution. | Yes |
-| `verified_conditional` | Terms page opened; use is allowed **with conditions or an ambiguity** (e.g. non-commercial only, music must be removed, purpose wording). | Yes, for the non-commercial pilot, only if the conditions are followed |
-| `blocked` | The terms page could not be opened from the sandbox. | No |
-| `excluded` | Terms forbid our use, or the license is NC/ND/SA, or unverifiable. | No |
+| Status                 | Meaning                                                                                                                                    | Can be ingested?                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `verified`             | Terms page opened; a standard open license or public-domain status clearly covers download, storage, cutting and serving with attribution. | Yes                                                                    |
+| `verified_conditional` | Terms page opened; use is allowed **with conditions or an ambiguity** (e.g. non-commercial only, music must be removed, purpose wording).  | Yes, for the non-commercial pilot, only if the conditions are followed |
+| `blocked`              | The terms page could not be opened from the sandbox.                                                                                       | No                                                                     |
+| `excluded`             | Terms forbid our use, or the license is NC/ND/SA, or unverifiable.                                                                         | No                                                                     |
 
 ## Summary
 
-| ID | Source | Language | License as stated | Status | Confidence |
-|---|---|---|---|---|---|
-| `coerll-spe` | COERLL Spanish Proficiency Exercises | es (LatAm + Spain) | "CC-BY" (no version stated) | `verified` | Medium-high |
-| `nasa-universo-curioso` | NASA *Universo curioso de la NASA* podcast | es (LatAm/US) | US Government work, NASA Media Usage Guidelines | `verified_conditional` | Medium |
-| `radio-senado` | Rádio Senado (Brazil) | pt-BR | Radioagência Senado terms of use (**not** Creative Commons) | `verified_conditional` | Medium |
-| `radio-camara` | Rádio Câmara (Brazil) | pt-BR | "Creative Commons BY" (no version stated); third-party pieces BY-ND | `verified_conditional` | Medium |
-| `coerll-conversa-brasileira` | COERLL Conversa Brasileira | pt-BR | CC BY 3.0 | `verified` | High |
-| `coerll-pce` | COERLL Portuguese Communication Exercises | pt-BR (+ some pt-PT) | "CC-BY" (no version stated) | `verified` | Medium-high |
-| `coerll-ta-falado` | COERLL Tá Falado | pt-BR | CC BY 3.0 | `verified` (low suitability) | High |
-| `coerll-lingua-da-gente` | COERLL Língua da Gente | pt-BR | CC BY 3.0 | `verified` | High |
-| `coerll-clicabrasil` | COERLL ClicaBrasil | pt-BR | CC BY-NC-SA (per your brief; not re-checked) | `excluded` | n/a |
+| ID                           | Source                                     | Language             | License as stated                                                   | Status                       | Confidence  |
+| ---------------------------- | ------------------------------------------ | -------------------- | ------------------------------------------------------------------- | ---------------------------- | ----------- |
+| `coerll-spe`                 | COERLL Spanish Proficiency Exercises       | es (LatAm + Spain)   | "CC-BY" (no version stated)                                         | `verified`                   | Medium-high |
+| `nasa-universo-curioso`      | NASA _Universo curioso de la NASA_ podcast | es (LatAm/US)        | US Government work, NASA Media Usage Guidelines                     | `verified_conditional`       | Medium      |
+| `radio-senado`               | Rádio Senado (Brazil)                      | pt-BR                | Radioagência Senado terms of use (**not** Creative Commons)         | `verified_conditional`       | Medium      |
+| `radio-camara`               | Rádio Câmara (Brazil)                      | pt-BR                | "Creative Commons BY" (no version stated); third-party pieces BY-ND | `verified_conditional`       | Medium      |
+| `coerll-conversa-brasileira` | COERLL Conversa Brasileira                 | pt-BR                | CC BY 3.0                                                           | `verified`                   | High        |
+| `coerll-pce`                 | COERLL Portuguese Communication Exercises  | pt-BR (+ some pt-PT) | "CC-BY" (no version stated)                                         | `verified`                   | Medium-high |
+| `coerll-ta-falado`           | COERLL Tá Falado                           | pt-BR                | CC BY 3.0                                                           | `verified` (low suitability) | High        |
+| `coerll-lingua-da-gente`     | COERLL Língua da Gente                     | pt-BR                | CC BY 3.0                                                           | `verified`                   | High        |
+| `coerll-clicabrasil`         | COERLL ClicaBrasil                         | pt-BR                | CC BY-NC-SA (per your brief; not re-checked)                        | `excluded`                   | n/a         |
 
 No source was **blocked**. Every terms page and every audio host below loaded from the sandbox.
 
 ## Hosts this work used (all reachable; nothing new to allow)
 
 Terms pages:
+
 - `coerll.utexas.edu`, `www.laits.utexas.edu`, `cob.coerll.utexas.edu`, `linguadagente.coerll.utexas.edu`
 - `www.nasa.gov`, `ciencia.nasa.gov`
 - `www12.senado.leg.br`, `www.camara.leg.br`
 
 Audio files (checked with a 64 KB range request):
+
 - `chrt.fm` → `traffic.megaphone.fm` → `dcs-cached.megaphone.fm` (NASA)
 - `www12.senado.leg.br` (Senado `/audio/*.mp3`)
 - `www.laits.utexas.edu` (SPE `.m4v`)
@@ -61,7 +63,7 @@ Not checked: the download host for Rádio Câmara MP3s (no feed or direct file l
 - **Fit for DLPT:** each task has a **scripted "simplified" clip** (exclude it: it is slowed, simplified speech) and **unscripted native-speaker clips** ("What the native speakers say is what they really said"). Use only the unscripted ones. Tasks are graded Beginning, Intermediate, Advanced and Superior; expect ILR 0+ to 2+. **Spanish transcripts exist** on each clip page.
 - **Confidence:** medium-high. The unversioned "CC-BY" is the only weak point.
 
-## 2. NASA *Universo curioso de la NASA* (`nasa-universo-curioso`)
+## 2. NASA _Universo curioso de la NASA_ (`nasa-universo-curioso`)
 
 - **Terms pages:**
   - NASA Images and Media Usage Guidelines: <https://www.nasa.gov/nasa-brand-center/images-and-media/>
@@ -80,9 +82,10 @@ Not checked: the download host for Rádio Câmara MP3s (no feed or direct file l
   - The **audio** is credited to NASA, because it is NASA's own recording, not AI output.
   - The **questions** are labelled as written by LinguaForge's AI and not reviewed by NASA.
   - Questions are written "According to the passage…", never "According to NASA…". The deterministic check rejects question stems that mention NASA (`server/audioLibrary.ts`, `nasaSafeQuestion`).
+
 - **Transcript:** the **official transcript is on each episode page** (speaker-labelled, music cues in brackets). The ingestion tool can use it when it matches the audio (see `FEAT-DLPT-AUDIO-PILOT.md`).
 - **Who is speaking:** the host and NASA scientists. **Unverified:** whether every guest is a federal employee. Works by contractors or outside guests are not automatically public domain. Prefer segments with NASA staff and keep the per-speaker name in the manifest.
-- **Attribution wording (proposed):** "Audio: *Universo curioso de la NASA*, NASA (US Government work, not subject to US copyright). Music removed. Questions written by LinguaForge AI; not reviewed or endorsed by NASA."
+- **Attribution wording (proposed):** "Audio: _Universo curioso de la NASA_, NASA (US Government work, not subject to US copyright). Music removed. Questions written by LinguaForge AI; not reviewed or endorsed by NASA."
 - **Confidence:** medium. The terms are clear for educational use. The music, contractor and AI conditions are why it is conditional.
 
 ## 3. Rádio Senado (`radio-senado`)

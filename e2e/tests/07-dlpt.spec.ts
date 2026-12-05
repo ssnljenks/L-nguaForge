@@ -124,7 +124,7 @@ test('Spanish Test-like listening: two plays with Next only after the audio and 
 
   for (let p = 0; p < 3; p++) {
     await expect(questions(page).first()).toBeVisible({timeout: 15_000});
-    await expect(page.getByTestId('dlpt-audio-label')).toContainText('Audio generated from a real article');
+    await expect(page.getByTestId('dlpt-audio-label')).toContainText('Fallback: Audio generated from a real article');
     await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
     await expect(page.getByTestId('dlpt-next')).toHaveCount(0);
     await expect(page.getByTestId('dlpt-next-hint')).toContainText('Next appears when the audio has played');
@@ -571,30 +571,43 @@ test('DLPT Practice listening: delayed /api/tts/speak plays cleanly after Play t
   await expect(page.getByTestId('dlpt-audio-error')).toHaveCount(0);
 });
 
-test('DLPT Real audio listening: streams authentic broadcast audio with zero TTS calls, enforces 2-play lock, and replays on Results', async ({
+/** Picks "Real audio only" under Options on the start screen. */
+async function realAudioOnly(page: Page) {
+  await page.locator('details summary', {hasText: 'Options'}).click();
+  await page.getByTestId('dlpt-audio-pref-real-only').click();
+  await expect(page.getByTestId('dlpt-audio-pref-real-only')).toHaveAttribute('aria-pressed', 'true');
+}
+
+/** The reviewed library clip's provenance: label, source, license, attribution and the AI-questions note. */
+async function expectLibraryProvenance(page: Page, scope = page.locator('body')) {
+  await expect(scope.getByTestId('dlpt-audio-label').first()).toContainText('Real recording');
+  await expect(scope.getByTestId('dlpt-source').first()).toContainText('Source: E2E fixture recordings');
+  await expect(scope.getByTestId('dlpt-source-license').first()).toContainText('CC BY 4.0');
+  await expect(scope.getByTestId('dlpt-source-attribution').first()).toContainText('Test audio, not a real broadcast');
+  await expect(scope.getByTestId('dlpt-ai-questions-note').first()).toContainText(
+    'Only the questions were written by AI'
+  );
+}
+
+test('DLPT real clip, Spanish Test-like: the reviewed recording plays twice, with zero TTS and zero Gemini calls', async ({
   page,
   api,
 }, testInfo) => {
   await page.goto('/');
   await gotoTab(page, 'DLPT');
-  await setUp(page, {skill: 'Listening', level: '1+', mode: 'Test-like'});
-
-  // Open Options and pick "Real audio only".
-  await page.locator('details summary', {hasText: 'Options'}).click();
-  await page.getByTestId('dlpt-audio-pref-real-only').click();
-  await expect(page.getByTestId('dlpt-audio-pref-real-only')).toHaveAttribute('aria-pressed', 'true');
+  await setUp(page, {skill: 'Listening', level: '3', mode: 'Test-like'});
+  await realAudioOnly(page);
   await checkScreen(page, testInfo, '22-dlpt-real-audio-options');
 
   await page.getByTestId('dlpt-start-btn').click();
   await expect(questions(page).first()).toBeVisible({timeout: 15_000});
-
-  // Provenance is honestly labelled as real broadcast audio (not synthesized TTS).
-  await expect(page.getByTestId('dlpt-audio-label')).toContainText('Real broadcast audio');
+  await expectLibraryProvenance(page);
   await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
   await expect(page.getByTestId('dlpt-next')).toHaveCount(0);
+  await expect(questions(page)).toHaveCount(2);
 
   await playTwice(page);
-  await expect(page.getByTestId('dlpt-real-audio-note')).toContainText('Original public broadcast recording');
+  await expect(page.getByTestId('dlpt-real-audio-note')).toContainText('reviewed audio library');
   await answerAll(page);
   await page.getByTestId('dlpt-orientation').scrollIntoViewIfNeeded();
   await checkScreen(page, testInfo, '23-dlpt-real-audio-listening');
@@ -602,14 +615,83 @@ test('DLPT Real audio listening: streams authentic broadcast audio with zero TTS
   await page.getByTestId('dlpt-next').click();
   const results = page.getByTestId('dlpt-results');
   await expect(results).toBeVisible({timeout: 15_000});
-  await expect(results.getByTestId('dlpt-audio-label')).toContainText('Real broadcast audio');
+  await expect(results.getByTestId('dlpt-score')).toHaveText(/2 of 2 correct \(100%\)/);
+  await expect(results.getByTestId('dlpt-audio-label')).toContainText('Real recording');
   const replayBtn = results.getByTestId('dlpt-results-replay-audio');
   await expect(replayBtn).toBeVisible();
   await replayBtn.click();
   await checkScreen(page, testInfo, '24-dlpt-real-audio-results');
 
-  // Authentic audio must stream from /api/dlpt/audio/:id without ever calling /api/tts/speak.
+  // The real-audio note above shows the clip played from /api/dlpt/audio/:id. Nothing is synthesized and no question
+  // is written while the learner waits.
   expect(api.filter((c) => c.path === '/api/tts/speak').length).toBe(0);
+  const calls = (await (await page.request.get('/__fixtures/calls')).json()) as Record<string, number>;
+  expect(calls['dlpt-questions.json'] ?? 0).toBe(0);
+  expect(calls['dlpt-verify.json'] ?? 0).toBe(0);
+});
+
+test('DLPT real clip, Spanish Practice: replay freely, then the reviewed transcript appears after answering', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '3', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await expectLibraryProvenance(page);
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+  await expect(page.getByTestId('dlpt-passage-text')).toHaveCount(0);
+  await answerAll(page);
+  await expect(page.getByTestId('dlpt-passage-text')).toContainText('archivo sonoro');
+});
+
+test('DLPT real clip, Portuguese Test-like: the real recording comes first, then a clearly labelled fallback', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await setLanguage(page, 'pt');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2+', mode: 'Test-like'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expectLibraryProvenance(page);
+  await playTwice(page);
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+
+  // No second reviewed clip exists in Portuguese, so the next passage is a labelled voice fallback.
+  await expect(questions(page).first()).toBeVisible({timeout: 15_000});
+  await expect(page.getByTestId('dlpt-audio-label')).toContainText('Fallback: Audio generated from a real article');
+  await expect(page.getByTestId('dlpt-source-attribution')).toHaveCount(0);
+});
+
+test('DLPT real clip, Portuguese Practice with Real audio only: one reviewed clip, credited, then results', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await setLanguage(page, 'pt');
+  await gotoTab(page, 'DLPT');
+  await setUp(page, {skill: 'Listening', level: '2+', mode: 'Practice'});
+  await realAudioOnly(page);
+  await page.getByTestId('dlpt-start-btn').click();
+
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await expectLibraryProvenance(page);
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+  await answerAll(page);
+  await expect(page.getByTestId('dlpt-passage-text')).toContainText('feira do bairro');
+  await page.getByTestId('dlpt-next').click();
+  const results = page.getByTestId('dlpt-results');
+  await expect(results).toBeVisible({timeout: 15_000});
+  await expectLibraryProvenance(page, results);
 });
 
 test('DLPT Real audio only empty state offers a one-tap Allow voice fallback button', async ({page}) => {
@@ -630,4 +712,3 @@ test('DLPT Real audio only empty state offers a one-tap Allow voice fallback but
   // Switching to voice fallback clears topic mismatch or falls back to available passages cleanly.
   await expect(page.getByTestId('dlpt-empty').or(questions(page).first())).toBeVisible({timeout: 15_000});
 });
-

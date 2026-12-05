@@ -100,22 +100,37 @@ export const DlptSourceLine: React.FC<{passage: DlptPassage; listening: boolean}
           {passage.passageSource === 'article'
             ? 'Opening of the article, unedited'
             : passage.passageSource === 'transcript'
-              ? passage.sourceKind === 'unit_bank'
-                ? 'Unit bank transcript'
-                : 'Broadcast transcript'
+              ? passage.sourceKind === 'audio_library'
+                ? 'Reviewed transcript of the recording'
+                : passage.sourceKind === 'unit_bank'
+                  ? 'Unit bank transcript'
+                  : 'Broadcast transcript'
               : 'Publisher’s feed text, unedited'}
         </span>
       )}
       {listening && (
         <span data-testid="dlpt-audio-label">
           ·{' '}
-          {passage.audioClip?.origin === 'unit_bank_audio'
-            ? 'Unit audio bank'
-            : passage.audioClip?.origin === 'broadcast_audio'
-              ? 'Real broadcast audio'
-              : practice
-                ? 'Audio generated from the practice text'
-                : 'Audio generated from a real article'}
+          {passage.audioClip?.origin === 'library_audio'
+            ? 'Real recording'
+            : passage.audioClip?.origin === 'unit_bank_audio'
+              ? 'Unit audio bank'
+              : passage.audioClip?.origin === 'broadcast_audio'
+                ? 'Real broadcast audio'
+                : practice
+                  ? 'Fallback: Audio generated from the practice text (no real recording)'
+                  : 'Fallback: Audio generated from a real article (no real recording)'}
+        </span>
+      )}
+      {!practice && passage.attribution && (
+        <span data-testid="dlpt-source-attribution" className="basis-full text-[11px] text-[#7D8FA3]">
+          {passage.attribution}
+        </span>
+      )}
+      {passage.sourceKind === 'audio_library' && (
+        <span data-testid="dlpt-ai-questions-note" className="basis-full text-[11px] text-[#7D8FA3]">
+          The recording and transcript are the original. Only the questions were written by AI, then checked by a
+          reviewer.
         </span>
       )}
     </div>

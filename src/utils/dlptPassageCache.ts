@@ -133,6 +133,9 @@ export function cachedPool(
       ...(p.licenseName ? {licenseName: p.licenseName} : {}),
       ...(p.licenseUrl ? {licenseUrl: p.licenseUrl} : {}),
       sourceKind: p.sourceKind,
+      ...(p.attribution ? {attribution: p.attribution} : {}),
+      // A saved library clip can be replayed offline only at the level its saved questions were approved for.
+      ...(p.sourceKind === 'audio_library' ? {preparedLevels: [e.level]} : {}),
       language: p.language,
       dialectId: p.dialectId,
       ilrLevel: e.level,
