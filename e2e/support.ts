@@ -321,7 +321,9 @@ export const isWebKit = (testInfo: TestInfo) => testInfo.project.name.startsWith
  */
 export async function useSyntheticMicrophone(page: Page) {
   await page.addInitScript(() => {
-    if (!navigator.mediaDevices) return;
+    if (!navigator.mediaDevices) {
+      Object.defineProperty(navigator, 'mediaDevices', {value: {} as MediaDevices, configurable: true});
+    }
     navigator.mediaDevices.getUserMedia = async (constraints?: MediaStreamConstraints) => {
       if (!constraints?.audio) throw new DOMException('Only audio is faked', 'NotSupportedError');
       const Ctx =
