@@ -346,7 +346,14 @@ test('unparseable feed dates fall back to now instead of dropping the feed (REVI
 
 test('server/sources.json lists only real, fetchable feeds and excludes disabled ones (REVIEW L-7)', () => {
   const sources = new BriefService().getSources();
-  assert.ok(sources.length >= 8);
+  assert.ok(sources.length >= 7);
+  // The dead RNE and RTP audio feeds were removed; real listening audio comes from the reviewed audio library.
+  assert.equal(
+    sources.filter((s) => s.mediaType === 'audio').length,
+    0,
+    'no audio feeds: real audio is never fetched at request time'
+  );
+  assert.ok(!sources.some((s) => /rtve\.es|rtp\.pt/.test(s.url)), 'RTVE and RTP terms forbid reuse');
   assert.equal(new Set(sources.map((s) => s.id)).size, sources.length, 'unique ids');
   const disabledIds = new Set(['es-un-news-text', 'pt-agenciabrasil-text']);
   const byId = new Map(sources.map((s) => [s.id, s]));
