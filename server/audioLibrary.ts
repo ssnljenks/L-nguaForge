@@ -422,6 +422,13 @@ export function validateClip(raw: unknown, options: ClipValidationOptions): Clip
 
   // Questions, per practice level.
   const forbidden = source?.conditions.forbiddenQuestionTerms ?? [];
+  // Title, orientation line and summary are AI-drafted too: the same wording rule applies to them.
+  if (forbidden.length > 0) {
+    const pattern = new RegExp(`\\b(${forbidden.map(escapeRegExp).join('|')})\\b`, 'i');
+    if ([title, orientationLine, str(r.summary, 400)].some((t) => pattern.test(t))) {
+      fail('title, orientationLine or summary mentions a term the source forbids in AI-written text');
+    }
+  }
   const rawQuestions = (r.questions && typeof r.questions === 'object' ? r.questions : {}) as Record<string, unknown>;
   const questions: Partial<Record<DlptPracticeLevel, BriefDrillQuestion[]>> = {};
   for (const [levelKey, list] of Object.entries(rawQuestions)) {
