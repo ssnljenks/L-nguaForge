@@ -2,13 +2,7 @@ import React, {useCallback, useEffect, useImperativeHandle, useRef, useState} fr
 import {Check, CheckCircle2, Loader2, Mic, RefreshCw, RotateCcw, Square} from 'lucide-react';
 import type {DrillHistoryEntry, MissionConfig, OpiSession, PrepEvaluation, PrepPromptItem} from '../../types';
 import {SEED_PREP_PROMPTS} from '../../data/seedData';
-import {
-  formatSecondsClock,
-  getDomainInfo,
-  getPrepPhase,
-  LANGUAGE_LABELS,
-  PREP_PHASES,
-} from '../../utils/ilrLogic';
+import {formatSecondsClock, getDomainInfo, getPrepPhase, LANGUAGE_LABELS, PREP_PHASES} from '../../utils/ilrLogic';
 import {getPrepStepNumber, resolvePrepStepState} from '../../utils/labFlow';
 import {generatePrepPrompt, gradePrepMonologue} from '../../services/api';
 import {getCachedPrepPrompt, savePrepPromptCache} from '../../utils/lookupCacheStore';
@@ -286,7 +280,11 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           disabled={prepLoading}
           className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] disabled:opacity-50 transition-colors whitespace-nowrap`}
         >
-          {prepLoading ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+          {prepLoading ? (
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
           <span>{prepLoading ? 'Checking Answer…' : 'Check My 90s Answer'}</span>
         </button>
       );
@@ -330,7 +328,8 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           {/* Plain-English What-to-Do Strip + Unboxed 1-2-3 Step Progress */}
           <div className="pb-4 border-b border-[#23303E] space-y-2.5">
             <p className="text-xs sm:text-sm text-[#CBD5E1]">
-              Organize a 90-second answer: <span className="text-[#F8FAFC] font-medium">Main Point · Reason · Example · Wrap-up.</span>
+              Organize a 90-second answer:{' '}
+              <span className="text-[#F8FAFC] font-medium">Main Point · Reason · Example · Wrap-up.</span>
             </p>
             <nav aria-label="90-second speaking steps" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               {PREP_STEPS.map((step, index) => {
@@ -352,7 +351,11 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
                             : 'text-[#7D8FA3]'
                       }`}
                     >
-                      {isDone ? <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : <span>{step.num}.</span>}
+                      {isDone ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <span>{step.num}.</span>
+                      )}
                       <span>{step.label}</span>
                     </span>
                   </React.Fragment>
@@ -498,7 +501,11 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
                 disabled={prepLoading}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-sky-500/40 bg-sky-500/10 text-xs font-medium text-[#7DD3FC] hover:bg-sky-500/20 disabled:opacity-45 transition-colors whitespace-nowrap"
               >
-                {prepLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                {prepLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
                 <span>Re-check Edit</span>
               </button>
             )}

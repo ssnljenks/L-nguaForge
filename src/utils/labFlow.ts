@@ -1,13 +1,7 @@
 export type PrepWorkflowStep = 'ready' | 'recording' | 'transcribing' | 'ready_to_check' | 'reviewed';
 
 export type InterpWorkflowStep =
-  | 'ready_to_listen'
-  | 'listening'
-  | 'ready_to_speak'
-  | 'recording'
-  | 'transcribing'
-  | 'ready_to_check'
-  | 'reviewed';
+  'ready_to_listen' | 'listening' | 'ready_to_speak' | 'recording' | 'transcribing' | 'ready_to_check' | 'reviewed';
 
 export function resolvePrepStepState(params: {
   isRecording: boolean;

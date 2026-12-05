@@ -1,4 +1,4 @@
-import {expect, gotoTab, test} from '../support';
+import {expect, gotoTab, isWebKit, test} from '../support';
 
 test('Lab: plain-English flow, direct voice transcription, and step-advancing CTA work on mobile & desktop', async ({
   page,
@@ -19,6 +19,11 @@ test('Lab: plain-English flow, direct voice transcription, and step-advancing CT
   // 1. 90s Speaking: Start -> Stop & Transcribe -> Check My 90s Answer -> Feedback
   const prepBtn = page.getByTestId(prepPrimaryTestId);
   await expect(prepBtn).toContainText('Start 90s Recording');
+
+  // Playwright's WebKit has no fake microphone (Chromium plays e2e/fixtures/mic.wav), so the recording steps run on
+  // Chromium only, as in the Talk live-voice tests.
+  if (isWebKit(testInfo)) return;
+
   await prepBtn.click();
 
   await expect(prepBtn).toContainText('Stop Recording');

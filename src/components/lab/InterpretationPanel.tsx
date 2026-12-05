@@ -110,8 +110,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
   });
   const currentStepNum = getInterpStepNumber(workflowStep);
   const spokenLanguage = direction === 'target_to_en' ? 'en' : 'target';
-  const targetOutputLangLabel =
-    direction === 'target_to_en' ? 'English' : LANGUAGE_LABELS[config.language];
+  const targetOutputLangLabel = direction === 'target_to_en' ? 'English' : LANGUAGE_LABELS[config.language];
 
   const handleGenerateBriefing = async () => {
     setInterpGenerating(true);
@@ -315,7 +314,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
           disabled={interpLoading}
           className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] disabled:opacity-50 transition-colors whitespace-nowrap`}
         >
-          {interpLoading ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+          {interpLoading ? (
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
           <span>{interpLoading ? 'Checking Translation…' : 'Check Translation'}</span>
         </button>
       );
@@ -362,7 +365,10 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
               Listen to a short clip, then say what you heard in{' '}
               <span className="text-[#F8FAFC] font-medium">{targetOutputLangLabel}</span>.
             </p>
-            <nav aria-label="Briefing translation steps" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <nav
+              aria-label="Briefing translation steps"
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+            >
               {INTERP_STEPS.map((step, index) => {
                 const isDone = workflowStep === 'reviewed' || step.num < currentStepNum;
                 const isCurrent = workflowStep !== 'reviewed' && step.num === currentStepNum;
@@ -382,7 +388,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                             : 'text-[#7D8FA3]'
                       }`}
                     >
-                      {isDone ? <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : <span>{step.num}.</span>}
+                      {isDone ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <span>{step.num}.</span>
+                      )}
                       <span>{step.label}</span>
                     </span>
                   </React.Fragment>
@@ -419,7 +429,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                 disabled={voice.isCapturing || voice.isTranscribing}
                 className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white disabled:opacity-45 whitespace-nowrap"
               >
-                {tts.isSpeaking ? <Square className="w-3.5 h-3.5 text-[#F87171]" /> : <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />}
+                {tts.isSpeaking ? (
+                  <Square className="w-3.5 h-3.5 text-[#F87171]" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />
+                )}
                 <span>{tts.isSpeaking ? 'Stop Audio' : 'Replay Clip'}</span>
               </button>
             )}
@@ -527,8 +541,14 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                     : 'border border-[#2E4054] bg-[#16202B] text-[#E6EDF3] hover:bg-[#1E2C3A] disabled:opacity-45'
                 }`}
               >
-                {voice.isCapturing ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-[#D99B26]" />}
-                <span>{voice.isCapturing ? 'Stop & Transcribe' : renditionText.trim() ? 'Re-speak' : 'Speak Translation'}</span>
+                {voice.isCapturing ? (
+                  <Square className="w-3.5 h-3.5" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 text-[#D99B26]" />
+                )}
+                <span>
+                  {voice.isCapturing ? 'Stop & Transcribe' : renditionText.trim() ? 'Re-speak' : 'Speak Translation'}
+                </span>
               </button>
             </div>
 
@@ -602,7 +622,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                   disabled={interpLoading}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-sky-500/40 bg-sky-500/10 text-xs font-medium text-[#7DD3FC] hover:bg-sky-500/20 disabled:opacity-45 transition-colors whitespace-nowrap"
                 >
-                  {interpLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  {interpLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
                   <span>Re-check Edit</span>
                 </button>
               )}
