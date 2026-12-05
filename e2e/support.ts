@@ -313,6 +313,46 @@ export async function checkScreen(page: Page, testInfo: TestInfo, name: string) 
 }
 
 export const isWebKit = (testInfo: TestInfo) => testInfo.project.name.startsWith('webkit');
+
+/**
+ * Playwright's WebKit has no fake capture device (Chromium plays e2e/fixtures/mic.wav through its launch flags), so
+ * this gives getUserMedia a synthetic microphone instead: a Web Audio tone, pulsed like speech, fed into a
+ * MediaStreamAudioDestinationNode. The app's real MediaRecorder, level meter and upload path still run on it.
+ */
+export async function useSyntheticMicrophone(page: Page) {
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = async (constraints?: MediaStreamConstraints) => {
+      if (!constraints?.audio) throw new DOMException('Only audio is faked', 'NotSupportedError');
+      const Ctx =
+        window.AudioContext ?? (window as unknown as {webkitAudioContext: typeof AudioContext}).webkitAudioContext;
+      const ctx = new Ctx();
+      await ctx.resume().catch(() => {});
+      const tone = ctx.createOscillator();
+      tone.frequency.value = 220;
+      const pulse = ctx.createOscillator();
+      pulse.frequency.value = 4;
+      const pulseDepth = ctx.createGain();
+      pulseDepth.gain.value = 0.3;
+      const level = ctx.createGain();
+      level.gain.value = 0.5;
+      pulse.connect(pulseDepth).connect(level.gain);
+      const dest = ctx.createMediaStreamDestination();
+      tone.connect(level).connect(dest);
+      tone.start();
+      pulse.start();
+      const stream = dest.stream;
+      for (const track of stream.getAudioTracks()) {
+        const stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          void ctx.close().catch(() => {});
+        };
+      }
+      return stream;
+    };
+  });
+}
 export const isMobile = (testInfo: TestInfo) => testInfo.project.name.endsWith('mobile');
 
 /** Switches the target language through the mission chip sheet. */
