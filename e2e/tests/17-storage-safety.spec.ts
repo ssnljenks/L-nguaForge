@@ -156,3 +156,65 @@ test('storage full with nothing left to free: the learner is told and offered a 
   expect(Buffer.concat(text).toString('utf8')).toContain('a raíz de');
   await clearFiller(page);
 });
+
+const storedWord = (page: Page, term: string) =>
+  page.evaluate(
+    (t) =>
+      (JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]') as {term: string}[]).find(
+        (v) => v.term === t
+      ) ?? null,
+    term
+  );
+
+test('deleting a word offers Undo, which brings back the word and its whole review history', async ({page}) => {
+  await seedVocab(page);
+  await page.goto('/');
+  await openAllVocab(page);
+  // Give the word some review history first.
+  await page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]');
+    items[1] = {...items[1], reviewCount: 6, mastery: 'mastered', lastReviewedAt: '2026-11-30T08:00:00.000Z'};
+    localStorage.setItem('linguaforge_vocab_v2', JSON.stringify(items));
+  });
+  await page.reload();
+  await openAllVocab(page);
+  const before = await storedWord(page, 'ir al grano');
+  expect(before).toMatchObject({reviewCount: 6, mastery: 'mastered'});
+  const orderBefore = await page.evaluate(() =>
+    (JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]') as {id: string}[]).map((v) => v.id)
+  );
+
+  await page.getByRole('button', {name: 'Delete ir al grano'}).click();
+  const toast = page.getByTestId('vocab-undo-toast');
+  await expect(toast).toContainText('Deleted “ir al grano”');
+  await expect.poll(() => storedWord(page, 'ir al grano')).toBeNull();
+
+  await toast.getByRole('button', {name: 'Undo'}).click();
+  await expect(toast).toHaveCount(0);
+  await expect.poll(() => storedWord(page, 'ir al grano')).toEqual(before);
+  expect(
+    await page.evaluate(() =>
+      (JSON.parse(localStorage.getItem('linguaforge_vocab_v2') ?? '[]') as {id: string}[]).map((v) => v.id)
+    )
+  ).toEqual(orderBefore);
+
+  await page.reload();
+  await openAllVocab(page);
+  await expect(page.getByRole('main')).toContainText('ir al grano');
+});
+
+test('a delete that is not undone stays deleted, and the Undo bar closes by itself', async ({page}) => {
+  await page.clock.install();
+  await seedVocab(page);
+  await page.goto('/');
+  await openAllVocab(page);
+  await page.getByRole('button', {name: 'Delete ir al grano'}).click();
+  const toast = page.getByTestId('vocab-undo-toast');
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(8_500);
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  await openAllVocab(page);
+  await expect(page.getByRole('main')).toContainText('no obstante');
+  await expect(page.getByRole('main')).not.toContainText('ir al grano');
+});

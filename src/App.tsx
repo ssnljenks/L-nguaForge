@@ -98,6 +98,8 @@ import {ErrorBoundary} from './components/ErrorBoundary';
 import {usePWAInstall} from './hooks/usePWAInstall';
 import {setReportTab} from './services/errorReporter';
 import {createId} from './utils/ids';
+import {deleteVocabWithUndo, restoreDeletedVocab, type DeletedVocab} from './utils/vocabUndo';
+import {VocabUndoToast} from './components/vault/VocabUndoToast';
 import {PWA_INSTALL_DISMISSED_STORAGE_KEY, shouldShowFirstVisitInstallPrompt} from './utils/pwaInstallLogic';
 import {getStartupOverlays} from './utils/startupOverlays';
 import {setApiWorkFocus} from './services/requestContext';
@@ -400,8 +402,18 @@ export default function App() {
     });
   };
 
+  const [deletedVocab, setDeletedVocab] = useState<DeletedVocab | null>(null);
+
   const handleDeleteVocab = (id: string) => {
-    setVocabItems((prev) => prev.filter((v) => v.id !== id));
+    const {removed} = deleteVocabWithUndo(vocabItems, id);
+    setVocabItems((prev) => deleteVocabWithUndo(prev, id).items);
+    if (removed) setDeletedVocab(removed);
+  };
+
+  const handleUndoDeleteVocab = () => {
+    if (!deletedVocab) return;
+    setVocabItems((prev) => restoreDeletedVocab(prev, deletedVocab));
+    setDeletedVocab(null);
   };
 
   const handleReviewVocabFsrs = useCallback(
@@ -969,6 +981,14 @@ export default function App() {
                   browserPermission === 'default' && !vocabReminderPrefs.browserNotificationsEnabled
                 }
                 onEnableBrowserNotifications={() => void handleToggleBrowserNotifications()}
+              />
+            )}
+            {deletedVocab && activeTab === 'vocab' && (
+              <VocabUndoToast
+                key={deletedVocab.item.id}
+                term={deletedVocab.item.term}
+                onUndo={handleUndoDeleteVocab}
+                onExpire={() => setDeletedVocab(null)}
               />
             )}
             {activePlanReturn && activeTab !== 'today' && !opiCallActive && (
