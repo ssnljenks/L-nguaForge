@@ -90,6 +90,8 @@ interface SettingsModalProps {
   onResetAllData: () => void;
 }
 
+const countLabel = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
@@ -119,6 +121,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const tts = useSpeechSynthesis();
   const [cacheStats, setCacheStats] = useState(() => getLocalCacheStats(config.language));
   const [confirmingWipe, setConfirmingWipe] = useState(false);
+  // Replace erases everything on this device, so it asks once more, like Wipe (REVIEW-2026-12-05).
+  const [confirmingReplace, setConfirmingReplace] = useState(false);
   const [confirmingSample, setConfirmingSample] = useState<'load' | 'remove' | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [pendingBackup, setPendingBackup] = useState<{
@@ -147,6 +151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setRestoreError(parsed.error);
         return;
       }
+      setConfirmingReplace(false);
       setPendingBackup({
         data: parsed.data,
         summary: parsed.summary,
@@ -882,40 +887,82 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : ''}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="confirm-restore-replace-btn"
-                onClick={() => {
-                  const data = pendingBackup.data;
-                  setPendingBackup(null);
-                  onRestoreBackup(data, 'replace');
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#7DD3FC]/55 bg-[#7DD3FC]/15 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/25 transition-colors"
+            {confirmingReplace ? (
+              <div
+                data-testid="restore-replace-confirm-box"
+                className="rounded-lg border border-red-500/45 bg-red-950/25 p-3 space-y-3"
               >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Replace Current Data</span>
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-restore-merge-btn"
-                onClick={() => {
-                  const data = pendingBackup.data;
-                  setPendingBackup(null);
-                  onRestoreBackup(data, 'merge');
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#E6EDF3] hover:border-[#35495E] transition-colors"
-              >
-                <span>Merge with Current</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingBackup(null)}
-                className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#94A3B8] hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
+                <p className="text-xs text-red-200 leading-relaxed">
+                  Replace erases everything saved on this device now
+                  {memoryCounts
+                    ? ` (${countLabel(memoryCounts.vocabCount, 'word')}, ${countLabel(memoryCounts.sessionCount, 'session')}, ${countLabel(memoryCounts.chatThreadCount, 'chat')}, ${countLabel(memoryCounts.drillLogCount, 'drill')})`
+                    : ''}{' '}
+                  and loads the backup instead. This can&apos;t be undone. To keep a copy, download a backup first.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="confirm-restore-replace-final-btn"
+                    onClick={() => {
+                      const data = pendingBackup.data;
+                      setPendingBackup(null);
+                      setConfirmingReplace(false);
+                      onRestoreBackup(data, 'replace');
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-500 transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Yes, replace my data</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onExportBackup}
+                    className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                    <span>Download current data first</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingReplace(false)}
+                    className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#94A3B8] hover:text-white transition-colors"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="confirm-restore-replace-btn"
+                  onClick={() => setConfirmingReplace(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#7DD3FC]/55 bg-[#7DD3FC]/15 text-xs font-semibold text-[#7DD3FC] hover:bg-[#7DD3FC]/25 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Replace Current Data</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-restore-merge-btn"
+                  onClick={() => {
+                    const data = pendingBackup.data;
+                    setPendingBackup(null);
+                    onRestoreBackup(data, 'merge');
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#E6EDF3] hover:border-[#35495E] transition-colors"
+                >
+                  <span>Merge with Current</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingBackup(null)}
+                  className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#94A3B8] hover:text-white transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         ) : confirmingWipe ? (
           <div
