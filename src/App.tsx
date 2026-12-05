@@ -585,7 +585,8 @@ export default function App() {
     };
     const next = mode === 'replace' ? incoming : mergeAppBackupData(current, incoming);
     if (mode === 'replace') {
-      wipeAllAppMemory({preserveDataSafetyAck: true});
+      // The backup has no tab tips, install-prompt or DLPT choices: keep this device's, or they would all come back.
+      wipeAllAppMemory({preserveDataSafetyAck: true, preserveDevicePreferences: true});
     }
     setConfig(next.config);
     setVocabItems(next.vocabItems);
