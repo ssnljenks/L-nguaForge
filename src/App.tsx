@@ -100,6 +100,16 @@ import {setReportTab} from './services/errorReporter';
 import {createId} from './utils/ids';
 import {deleteVocabWithUndo, restoreDeletedVocab, type DeletedVocab} from './utils/vocabUndo';
 import {VocabUndoToast} from './components/vault/VocabUndoToast';
+import {
+  askBrowserToKeepData,
+  hasRealLearnerData,
+  sanitizeStoragePersistState,
+  shouldRequestPersistence,
+  shouldShowIosHomeScreenTip,
+  STORAGE_PERSIST_STORAGE_KEY,
+  type StoragePersistState,
+} from './utils/storagePersistence';
+import {IosHomeScreenTip} from './components/shared/IosHomeScreenTip';
 import {PWA_INSTALL_DISMISSED_STORAGE_KEY, shouldShowFirstVisitInstallPrompt} from './utils/pwaInstallLogic';
 import {getStartupOverlays} from './utils/startupOverlays';
 import {setApiWorkFocus} from './services/requestContext';
@@ -401,6 +411,28 @@ export default function App() {
       return [newEntry, ...prev];
     });
   };
+
+  const [persistState, setPersistState] = useLocalStorage<StoragePersistState>(
+    STORAGE_PERSIST_STORAGE_KEY,
+    {},
+    sanitizeStoragePersistState
+  );
+  const hasRealData = useMemo(
+    () => hasRealLearnerData({vocabItems, sessions, history, dlptResults, chatThreads}),
+    [vocabItems, sessions, history, dlptResults, chatThreads]
+  );
+  const persistAskInFlightRef = useRef(false);
+  // Ask the browser to keep the data once, when there is first something worth keeping (REVIEW-2026-12-05 H-2).
+  // Whatever it answers is fine: a "no" is recorded quietly and the app works exactly the same.
+  useEffect(() => {
+    if (persistAskInFlightRef.current || !shouldRequestPersistence(persistState, hasRealData)) return;
+    persistAskInFlightRef.current = true;
+    void askBrowserToKeepData(typeof navigator === 'undefined' ? undefined : navigator.storage).then((result) => {
+      setPersistState((prev) => ({...prev, askedAt: new Date().toISOString(), result}));
+    });
+  }, [persistState, hasRealData, setPersistState]);
+  const dismissIosHomeScreenTip = () =>
+    setPersistState((prev) => ({...prev, iosTipDismissedAt: new Date().toISOString()}));
 
   const [deletedVocab, setDeletedVocab] = useState<DeletedVocab | null>(null);
 
@@ -983,6 +1015,22 @@ export default function App() {
                 onEnableBrowserNotifications={() => void handleToggleBrowserNotifications()}
               />
             )}
+            {!opiCallActive &&
+              !showFirstVisitInstallPrompt &&
+              shouldShowIosHomeScreenTip({
+                isIOSSafari: pwa.isIOSSafari,
+                isInstalled: pwa.isInstalled,
+                hasRealData,
+                state: persistState,
+              }) && (
+                <IosHomeScreenTip
+                  onShowHow={() => {
+                    dismissIosHomeScreenTip();
+                    setInstallGuideOpen(true);
+                  }}
+                  onDismiss={dismissIosHomeScreenTip}
+                />
+              )}
             {deletedVocab && activeTab === 'vocab' && (
               <VocabUndoToast
                 key={deletedVocab.item.id}
