@@ -926,14 +926,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleExportBackup}
-                    className="min-h-[44px] px-3 rounded-lg bg-[#D99B26] text-xs font-semibold text-[#0B1117] hover:bg-[#E5AE42]"
+                    className="min-h-[52px] px-3 rounded-lg bg-[#D99B26] text-xs font-semibold text-[#0B1117] hover:bg-[#E5AE42]"
                   >
                     Download backup
                   </button>
                   <button
                     type="button"
                     onClick={() => setStorageWriteFailed(false)}
-                    className="min-h-[44px] px-3 rounded-lg border border-red-500/35 bg-[#0B1117] text-xs font-medium text-red-200 hover:text-white"
+                    className="min-h-[52px] px-3 rounded-lg border border-red-500/35 bg-[#0B1117] text-xs font-medium text-red-200 hover:text-white"
                   >
                     Dismiss
                   </button>
