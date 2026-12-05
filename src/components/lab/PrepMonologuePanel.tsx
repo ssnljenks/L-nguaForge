@@ -1,20 +1,51 @@
-import React, {useCallback, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {Check, CheckCircle2, Loader2, Mic, RefreshCw, RotateCcw, Square} from 'lucide-react';
+import React, {useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
+import {
+  Bell,
+  BellOff,
+  Check,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Mic,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Target,
+  X,
+} from 'lucide-react';
 import type {DrillHistoryEntry, MissionConfig, OpiSession, PrepEvaluation, PrepPromptItem} from '../../types';
 import {SEED_PREP_PROMPTS} from '../../data/seedData';
-import {formatSecondsClock, getDomainInfo, getPrepPhase, LANGUAGE_LABELS, PREP_PHASES} from '../../utils/ilrLogic';
+import {formatSecondsClock, getDomainInfo, getPrepPhase, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {getPrepStepNumber, resolvePrepStepState} from '../../utils/labFlow';
+import {
+  DEFAULT_PREP_DEVICE_PREFS,
+  detectWeakestPrepPhase,
+  getPrepRoadmapPhase,
+  mergeFocusedRetryIntoTranscript,
+  PREP_FULL_DURATION_SECONDS,
+  PREP_PHASE_BOUNDARIES_SECONDS,
+  PREP_PREFS_STORAGE_KEY,
+  PREP_ROADMAP,
+  PREP_STARTERS_BY_LANGUAGE,
+  PREP_THINK_SECONDS,
+  sanitizePrepDevicePrefs,
+  triggerPrepPhaseCue,
+  unlockPrepCueAudio,
+  type PrepDevicePrefs,
+  type PrepPhaseId,
+  type PrepStarterChip,
+} from '../../utils/prepAssist';
 import {generatePrepPrompt, gradePrepMonologue} from '../../services/api';
 import {getCachedPrepPrompt, savePrepPromptCache} from '../../utils/lookupCacheStore';
 import {useLabVoiceRecorder} from '../../hooks/useLabVoiceRecorder';
+import {useLocalStorage} from '../../hooks/useLocalStorage';
 import {createId} from '../../utils/ids';
 
-const PREP_DURATION_SECONDS = 90;
-
 const PREP_STEPS = [
-  {num: 1 as const, label: 'Read prompt'},
+  {num: 1 as const, label: 'Read & plan'},
   {num: 2 as const, label: 'Speak 90s'},
-  {num: 3 as const, label: 'Check structure'},
+  {num: 3 as const, label: 'Grade & refine'},
 ];
 
 export interface LabPanelHandle {
@@ -39,8 +70,9 @@ function defaultPrepPrompt(config: MissionConfig): PrepPromptItem {
 }
 
 /**
- * 90-second speaking trainer (Point, Reason, Example, Pivot) with direct hardware mic capture,
- * server-side Gemini transcription, a live mic signal meter, and a step-advancing primary CTA.
+ * 90-second speaking trainer (Point, Reason, Example, Pivot) with an upfront 4-part roadmap,
+ * optional 15-second Think Time countdown, tappable sentence-starter chips, gentle phase-change
+ * chimes/vibrations, direct hardware mic capture, and one-tap focused weak-part retries.
  */
 export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
   config,
@@ -53,76 +85,78 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
   const [prepPrompt, setPrepPrompt] = useState<PrepPromptItem>(() => defaultPrepPrompt(config));
   const [prepElapsed, setPrepElapsed] = useState(0);
   const [prepRunning, setPrepRunning] = useState(false);
+  const [thinkRemaining, setThinkRemaining] = useState<number | null>(null);
+  const [previewPhaseId, setPreviewPhaseId] = useState<PrepPhaseId>('point');
+  const [pinnedStarter, setPinnedStarter] = useState<PrepStarterChip | null>(null);
+  const [phaseCueNotice, setPhaseCueNotice] = useState<string | null>(null);
   const [prepTranscript, setPrepTranscript] = useState('');
   const [prepEval, setPrepEval] = useState<PrepEvaluation | null>(null);
   const [prepLoading, setPrepLoading] = useState(false);
   const [prepGenerating, setPrepGenerating] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
 
+  // Focused weak-part retry state (e.g., retry just Closing / Pivot for 20s without redoing all 90s)
+  const [focusedRetryPhase, setFocusedRetryPhase] = useState<PrepPhaseId | null>(null);
+  const [focusedRetryTip, setFocusedRetryTip] = useState<string | null>(null);
+  const [focusedRetryExample, setFocusedRetryExample] = useState<string | null>(null);
+  const [baseTranscriptBeforeRetry, setBaseTranscriptBeforeRetry] = useState('');
+  const [lastRetryTranscript, setLastRetryTranscript] = useState('');
+
+  const [devicePrefs, setDevicePrefs] = useLocalStorage<PrepDevicePrefs>(
+    PREP_PREFS_STORAGE_KEY,
+    DEFAULT_PREP_DEVICE_PREFS,
+    sanitizePrepDevicePrefs,
+    [],
+    {syncAcrossTabs: false}
+  );
+
   const voice = useLabVoiceRecorder();
   const {cancel: cancelVoice, clearAudio: clearVoiceAudio, stop: stopVoice} = voice;
   const finishingRef = useRef(false);
+  const firedBoundariesRef = useRef<Set<number>>(new Set());
+  const cuesEnabledRef = useRef(devicePrefs.phaseCuesEnabled);
+  useEffect(() => {
+    cuesEnabledRef.current = devicePrefs.phaseCuesEnabled;
+  }, [devicePrefs.phaseCuesEnabled]);
+
+  const focusedPhaseInfo = focusedRetryPhase ? getPrepRoadmapPhase(focusedRetryPhase) : null;
+  const targetDurationSeconds = focusedPhaseInfo ? focusedPhaseInfo.durationSec : PREP_FULL_DURATION_SECONDS;
 
   const finishRecordingAndTranscribe = useCallback(async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
     setPrepRunning(false);
+    setPhaseCueNotice(null);
     try {
       await stopVoice({
         language: config.language,
         dialect: config.dialect,
         spokenLanguage: 'target',
         onTranscript: (text) => {
-          setPrepTranscript(text);
+          if (focusedRetryPhase) {
+            setLastRetryTranscript(text);
+            setPrepTranscript(mergeFocusedRetryIntoTranscript(baseTranscriptBeforeRetry, text, focusedRetryPhase));
+          } else {
+            setPrepTranscript(text);
+          }
           setPrepError(null);
         },
       });
     } finally {
       finishingRef.current = false;
     }
-  }, [config.dialect, config.language, stopVoice]);
+  }, [baseTranscriptBeforeRetry, config.dialect, config.language, focusedRetryPhase, stopVoice]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      stop: () => {
-        setPrepRunning(false);
-        cancelVoice();
-      },
-    }),
-    [cancelVoice]
-  );
-
-  // 90-Second timer synced to wall clock; auto-stops and transcribes when it reaches 1:30.
-  useEffect(() => {
-    if (!prepRunning) return;
-    const startedAt = Date.now();
-    const id = window.setInterval(() => {
-      const elapsed = Math.min(PREP_DURATION_SECONDS, Math.floor((Date.now() - startedAt) / 1000));
-      setPrepElapsed(elapsed);
-      if (elapsed >= PREP_DURATION_SECONDS) {
-        window.clearInterval(id);
-        void finishRecordingAndTranscribe();
-      }
-    }, 250);
-    return () => window.clearInterval(id);
-  }, [finishRecordingAndTranscribe, prepRunning]);
-
-  const activePhase = getPrepPhase(prepElapsed);
-  const isRecordingActive = prepRunning || voice.isCapturing;
-  const workflowStep = resolvePrepStepState({
-    isRecording: isRecordingActive,
-    isTranscribing: voice.isTranscribing,
-    hasTranscript: Boolean(prepTranscript.trim()),
-    hasEvaluation: Boolean(prepEval),
-  });
-  const currentStepNum = getPrepStepNumber(workflowStep);
-
-  const handleStartRecording = () => {
+  const beginActualRecording = useCallback(() => {
+    setThinkRemaining(null);
     setPrepElapsed(0);
     setPrepEval(null);
     setPrepError(null);
-    setPrepTranscript('');
+    setPhaseCueNotice(null);
+    firedBoundariesRef.current.clear();
+    if (!focusedRetryPhase) {
+      setPrepTranscript('');
+    }
     const started = voice.start({
       keepAudioPlayback: true,
       onStartFailed: () => setPrepRunning(false),
@@ -130,18 +164,179 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
     if (started) {
       setPrepRunning(true);
     }
+  }, [focusedRetryPhase, voice]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      stop: () => {
+        setThinkRemaining(null);
+        setPrepRunning(false);
+        setPhaseCueNotice(null);
+        cancelVoice();
+      },
+    }),
+    [cancelVoice]
+  );
+
+  // Optional 15-second Think Time countdown -> auto-begins recording when it reaches 0.
+  const isThinking = thinkRemaining !== null;
+  useEffect(() => {
+    if (!isThinking) return;
+    const endsAt = Date.now() + PREP_THINK_SECONDS * 1000;
+    const id = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setThinkRemaining(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(id);
+        if (cuesEnabledRef.current) {
+          triggerPrepPhaseCue('start');
+        }
+        beginActualRecording();
+      }
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [beginActualRecording, isThinking]);
+
+  // Speaking timer synced to wall clock; fires gentle chimes/buzzes at 15s, 40s, 70s and auto-stops at target duration.
+  useEffect(() => {
+    if (!prepRunning) return;
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      const elapsed = Math.min(targetDurationSeconds, Math.floor((Date.now() - startedAt) / 1000));
+      setPrepElapsed(elapsed);
+
+      if (!focusedRetryPhase) {
+        for (const mark of PREP_PHASE_BOUNDARIES_SECONDS) {
+          if (elapsed >= mark && !firedBoundariesRef.current.has(mark)) {
+            firedBoundariesRef.current.add(mark);
+            const nextPhase = getPrepPhase(mark);
+            setPhaseCueNotice(`Time for ${nextPhase.label}`);
+            if (cuesEnabledRef.current) {
+              triggerPrepPhaseCue('phase');
+            }
+          }
+        }
+      }
+
+      if (elapsed >= targetDurationSeconds) {
+        window.clearInterval(id);
+        if (cuesEnabledRef.current) {
+          triggerPrepPhaseCue('finish');
+        }
+        void finishRecordingAndTranscribe();
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [finishRecordingAndTranscribe, focusedRetryPhase, prepRunning, targetDurationSeconds]);
+
+  // Auto-fade transient phase cue notice after 3.5s
+  useEffect(() => {
+    if (!phaseCueNotice) return;
+    const t = window.setTimeout(() => setPhaseCueNotice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [phaseCueNotice]);
+
+  const activeRecordingPhase = focusedPhaseInfo ?? getPrepRoadmapPhase(getPrepPhase(prepElapsed).id);
+  const isRecordingActive = prepRunning || voice.isCapturing;
+  const displayedPhaseId: PrepPhaseId = focusedRetryPhase
+    ? focusedRetryPhase
+    : isRecordingActive
+      ? activeRecordingPhase.id
+      : previewPhaseId;
+  const displayedPhase = getPrepRoadmapPhase(displayedPhaseId);
+  const startersForPhase = PREP_STARTERS_BY_LANGUAGE[config.language][displayedPhaseId];
+
+  const hasReadyTranscriptForStep = focusedRetryPhase
+    ? Boolean(lastRetryTranscript.trim())
+    : Boolean(prepTranscript.trim());
+
+  const workflowStep = resolvePrepStepState({
+    isThinking,
+    isRecording: isRecordingActive,
+    isTranscribing: voice.isTranscribing,
+    hasTranscript: hasReadyTranscriptForStep,
+    hasEvaluation: Boolean(prepEval),
+  });
+  const currentStepNum = getPrepStepNumber(workflowStep);
+
+  const weakestPhaseId = useMemo(() => (prepEval ? detectWeakestPrepPhase(prepEval) : null), [prepEval]);
+  const weakestPhaseInfo = weakestPhaseId ? getPrepRoadmapPhase(weakestPhaseId) : null;
+
+  const handleStartFlow = () => {
+    unlockPrepCueAudio();
+    setPrepError(null);
+    if (!focusedRetryPhase && devicePrefs.thinkTimeEnabled) {
+      setPrepEval(null);
+      setPrepTranscript('');
+      setPrepElapsed(0);
+      setThinkRemaining(PREP_THINK_SECONDS);
+      return;
+    }
+    beginActualRecording();
+  };
+
+  const handleSkipThinkTime = () => {
+    unlockPrepCueAudio();
+    if (cuesEnabledRef.current) {
+      triggerPrepPhaseCue('start');
+    }
+    beginActualRecording();
+  };
+
+  const handleCancelThinkTime = () => {
+    setThinkRemaining(null);
   };
 
   const handleStopRecording = () => {
     void finishRecordingAndTranscribe();
   };
 
+  const handleStartFocusedRetry = (phaseId: PrepPhaseId) => {
+    if (!prepEval) return;
+    const info = getPrepRoadmapPhase(phaseId);
+    setThinkRemaining(null);
+    setPrepRunning(false);
+    cancelVoice();
+    clearVoiceAudio();
+    setBaseTranscriptBeforeRetry(prepTranscript.trim());
+    setLastRetryTranscript('');
+    setFocusedRetryPhase(phaseId);
+    setFocusedRetryTip(prepEval.phaseFeedback[phaseId] ?? info.plainSummary);
+    setFocusedRetryExample(phaseId === 'pivot' ? prepEval.upgradedConclusion : null);
+    setPreviewPhaseId(phaseId);
+    setPinnedStarter(null);
+    setPrepElapsed(0);
+    setPrepEval(null);
+    setPrepError(null);
+  };
+
+  const handleExitFocusedRetry = () => {
+    setThinkRemaining(null);
+    setPrepRunning(false);
+    cancelVoice();
+    setFocusedRetryPhase(null);
+    setFocusedRetryTip(null);
+    setFocusedRetryExample(null);
+    setLastRetryTranscript('');
+    setPrepElapsed(0);
+    setPrepError(null);
+  };
+
   const handleReset = () => {
+    setThinkRemaining(null);
     setPrepRunning(false);
     setPrepElapsed(0);
     setPrepTranscript('');
     setPrepEval(null);
     setPrepError(null);
+    setPinnedStarter(null);
+    setPhaseCueNotice(null);
+    setFocusedRetryPhase(null);
+    setFocusedRetryTip(null);
+    setFocusedRetryExample(null);
+    setBaseTranscriptBeforeRetry('');
+    setLastRetryTranscript('');
     cancelVoice();
     clearVoiceAudio();
   };
@@ -149,6 +344,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
   const handleGeneratePrepPrompt = async () => {
     setPrepGenerating(true);
     setPrepError(null);
+    setThinkRemaining(null);
     setPrepRunning(false);
     cancelVoice();
     clearVoiceAudio();
@@ -163,6 +359,14 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
       setPrepElapsed(0);
       setPrepTranscript('');
       setPrepEval(null);
+      setPinnedStarter(null);
+      setPhaseCueNotice(null);
+      setFocusedRetryPhase(null);
+      setFocusedRetryTip(null);
+      setFocusedRetryExample(null);
+      setBaseTranscriptBeforeRetry('');
+      setLastRetryTranscript('');
+      setPreviewPhaseId('point');
     } catch (err) {
       setPrepError(err instanceof Error ? err.message : 'Unable to load a new prompt.');
     } finally {
@@ -179,7 +383,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
     setPrepLoading(true);
     setPrepError(null);
     try {
-      const durationSeconds = Math.max(prepElapsed, 30);
+      const durationSeconds = focusedRetryPhase ? PREP_FULL_DURATION_SECONDS : Math.max(prepElapsed, 30);
       const evaluation = await gradePrepMonologue({
         language: config.language,
         dialect: config.dialect,
@@ -188,6 +392,10 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
         durationSeconds,
       });
       setPrepEval(evaluation);
+      setFocusedRetryPhase(null);
+      setFocusedRetryTip(null);
+      setFocusedRetryExample(null);
+      setLastRetryTranscript('');
 
       const nowIso = new Date().toISOString();
       onSaveMonologueSession({
@@ -237,12 +445,42 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
     }
   };
 
+  const handleTapStarterChip = (chip: PrepStarterChip) => {
+    setPinnedStarter((prev) => (prev?.id === chip.id ? null : chip));
+  };
+
+  const handleInsertPinnedStarter = (chip: PrepStarterChip) => {
+    const cleanStarter = chip.target.replace(/…+$/, '').trim();
+    setPrepTranscript((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${cleanStarter} `);
+    if (prepEval) setPrepEval(null);
+  };
+
   const hasPrepSession =
-    isRecordingActive || voice.isTranscribing || prepElapsed > 0 || Boolean(prepTranscript.trim()) || Boolean(prepEval);
+    isThinking ||
+    isRecordingActive ||
+    voice.isTranscribing ||
+    prepElapsed > 0 ||
+    Boolean(prepTranscript.trim()) ||
+    Boolean(prepEval) ||
+    Boolean(focusedRetryPhase);
   const displayError = prepError ?? voice.error;
 
   const renderPrimaryAction = (isMobile: boolean) => {
     const baseWidth = isMobile ? 'flex-1' : '';
+    if (workflowStep === 'thinking') {
+      return (
+        <button
+          type="button"
+          data-testid={isMobile ? 'prep-primary-mobile' : 'prep-primary-desktop'}
+          onClick={handleSkipThinkTime}
+          className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
+        >
+          <Mic className="w-4 h-4 shrink-0" />
+          <span>Start Speaking Now ({formatSecondsClock(thinkRemaining ?? 0)})</span>
+        </button>
+      );
+    }
+
     if (workflowStep === 'recording') {
       return (
         <button
@@ -285,7 +523,13 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           ) : (
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           )}
-          <span>{prepLoading ? 'Checking Answer…' : 'Check My 90s Answer'}</span>
+          <span>
+            {prepLoading
+              ? 'Checking Answer…'
+              : focusedRetryPhase
+                ? 'Grade Updated Answer'
+                : 'Check My 90s Answer'}
+          </span>
         </button>
       );
     }
@@ -305,15 +549,31 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
       );
     }
 
+    if (focusedPhaseInfo) {
+      return (
+        <button
+          type="button"
+          data-testid={isMobile ? 'prep-primary-mobile' : 'prep-primary-desktop'}
+          onClick={handleStartFlow}
+          className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
+        >
+          <Mic className="w-4 h-4 shrink-0" />
+          <span>
+            Record {focusedPhaseInfo.title} ({focusedPhaseInfo.durationSec}s)
+          </span>
+        </button>
+      );
+    }
+
     return (
       <button
         type="button"
         data-testid={isMobile ? 'prep-primary-mobile' : 'prep-primary-desktop'}
-        onClick={handleStartRecording}
+        onClick={handleStartFlow}
         className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
       >
         <Mic className="w-4 h-4 shrink-0" />
-        <span>Start 90s Recording</span>
+        <span>{devicePrefs.thinkTimeEnabled ? 'Start 15s Prep → 90s Speak' : 'Start 90s Recording'}</span>
       </button>
     );
   };
@@ -321,7 +581,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
   return (
     <div className="space-y-6 pb-28 md:pb-0">
       <div className={`grid grid-cols-1 ${prepEval ? 'lg:grid-cols-12' : ''} gap-6 items-start`}>
-        {/* Left/Main: Goal Strip + Prompt + 90s Pacing & Recording + Editable Transcript */}
+        {/* Left/Main: Goal Strip + Prompt + Upfront 4-Part Roadmap + Think Time & Cues + Transcript */}
         <div
           className={`${prepEval ? 'lg:col-span-7' : 'max-w-3xl w-full'} rounded-xl border border-[#23303E] bg-[#111922] p-5 sm:p-6 space-y-5`}
         >
@@ -329,7 +589,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           <div className="pb-4 border-b border-[#23303E] space-y-2.5">
             <p className="text-xs sm:text-sm text-[#CBD5E1]">
               Organize a 90-second answer:{' '}
-              <span className="text-[#F8FAFC] font-medium">Main Point · Reason · Example · Wrap-up.</span>
+              <span className="text-[#F8FAFC] font-medium">Main Point · Reason · Example · Closing.</span>
             </p>
             <nav aria-label="90-second speaking steps" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               {PREP_STEPS.map((step, index) => {
@@ -364,6 +624,43 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
             </nav>
           </div>
 
+          {/* Focused Weak-Part Retry Banner */}
+          {focusedPhaseInfo && (
+            <div
+              data-testid="prep-focused-retry-banner"
+              className="rounded-lg border border-[#D99B26]/50 bg-[#D99B26]/10 p-3.5 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F3C669]">
+                  <Target className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Focused Retry: {focusedPhaseInfo.title} ({focusedPhaseInfo.durationSec}s)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExitFocusedRetry}
+                  disabled={isRecordingActive || voice.isTranscribing}
+                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white disabled:opacity-45 whitespace-nowrap"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Back to full 90s</span>
+                </button>
+              </div>
+              {focusedRetryTip && <p className="text-xs text-[#E6EDF3] leading-relaxed">{focusedRetryTip}</p>}
+              {focusedRetryExample && (
+                <p className="text-xs text-[#CBD5E1] italic leading-relaxed">
+                  Stronger example: &ldquo;{focusedRetryExample}&rdquo;
+                </p>
+              )}
+              <p className="text-[11px] text-[#94A3B8]">
+                Record just this {focusedPhaseInfo.durationSec}-second section—it will combine with your existing answer
+                so you can re-grade right away.
+              </p>
+            </div>
+          )}
+
+          {/* Prompt Header + New Prompt */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[#94A3B8]">
               Speaking Prompt · {config.workFocusEnabled ? domainInfo.label : 'General Discussion'}
@@ -371,7 +668,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
             <button
               type="button"
               onClick={handleGeneratePrepPrompt}
-              disabled={prepGenerating || isRecordingActive || voice.isTranscribing}
+              disabled={prepGenerating || isThinking || isRecordingActive || voice.isTranscribing}
               className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg border border-[#23303E] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] disabled:opacity-45 transition-colors whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${prepGenerating ? 'animate-spin' : ''}`} />
@@ -382,38 +679,142 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           <div className="space-y-2">
             <p className="text-lg sm:text-xl font-medium text-[#F8FAFC] leading-relaxed">{prepPrompt.promptTarget}</p>
             <p className="text-xs text-[#94A3B8]">{prepPrompt.promptEnglish}</p>
-            <p className="text-xs text-[#7D8FA3] pt-1">
-              Helpful transition words:{' '}
+            <p className="text-xs text-[#8B9BB0] pt-1">
+              Helpful connectors:{' '}
               <span className="text-[#CBD5E1]">{prepPrompt.recommendedConnectors.join(' · ')}</span>
             </p>
           </div>
 
-          {/* 90-Second Visual Pacing Timer & Live Mic Feedback */}
-          {hasPrepSession && (
-            <div className="pt-5 border-t border-[#23303E] space-y-4">
-              <div className="flex items-end justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs text-[#94A3B8]">Current Part to Cover</p>
-                  <p data-testid="prep-active-phase" className="text-xl font-semibold text-[#F3C669] mt-0.5">
-                    {activePhase.label}
-                  </p>
-                  <p className="text-xs text-[#CBD5E1] mt-1">{activePhase.guidance}</p>
-                </div>
+          {/* Compact Prep Controls Row: 15s Think Time + Phase Cues (Chime/Buzz) + Starters */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {!focusedRetryPhase && (
+              <button
+                type="button"
+                data-testid="prep-toggle-think-time"
+                aria-pressed={devicePrefs.thinkTimeEnabled}
+                disabled={isThinking || isRecordingActive}
+                onClick={() =>
+                  setDevicePrefs((prev) => ({...prev, thinkTimeEnabled: !prev.thinkTimeEnabled}))
+                }
+                className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-45 ${
+                  devicePrefs.thinkTimeEnabled
+                    ? 'border-[#D99B26]/60 bg-[#D99B26]/12 text-[#F3C669]'
+                    : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>15s Prep → 90s Speak: {devicePrefs.thinkTimeEnabled ? 'On' : 'Off'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="prep-toggle-cues"
+              aria-pressed={devicePrefs.phaseCuesEnabled}
+              onClick={() => {
+                const nextVal = !devicePrefs.phaseCuesEnabled;
+                setDevicePrefs((prev) => ({...prev, phaseCuesEnabled: nextVal}));
+                if (nextVal) {
+                  unlockPrepCueAudio();
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                devicePrefs.phaseCuesEnabled
+                  ? 'border-sky-400/40 bg-sky-500/10 text-[#7DD3FC]'
+                  : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8] hover:text-white'
+              }`}
+            >
+              {devicePrefs.phaseCuesEnabled ? (
+                <Bell className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>Chime &amp; Buzz: {devicePrefs.phaseCuesEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="prep-toggle-starters"
+              aria-pressed={devicePrefs.showStarters}
+              onClick={() => setDevicePrefs((prev) => ({...prev, showStarters: !prev.showStarters}))}
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                devicePrefs.showStarters
+                  ? 'border-[#35495E] bg-[#16202B] text-[#E6EDF3]'
+                  : 'border-[#23303E] bg-[#0B1117] text-[#94A3B8] hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#D99B26]" />
+              <span>Starters: {devicePrefs.showStarters ? 'Shown' : 'Hidden'}</span>
+            </button>
+          </div>
+
+          {/* 15-Second Think Time Countdown Panel */}
+          {isThinking && (
+            <div
+              data-testid="prep-think-countdown"
+              className="rounded-lg border border-[#D99B26]/60 bg-[#0B1117] p-4 flex flex-wrap items-center justify-between gap-3"
+              aria-live="polite"
+            >
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-[#F3C669]">15-Second Think Time — Organize Your 4 Parts</p>
+                <p className="text-xs text-[#CBD5E1]">
+                  Glance at the roadmap or tap a starter below. Recording starts automatically at 0:00.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 ml-auto">
+                <span className="font-mono text-2xl font-bold text-[#F3C669] tabular-nums">
+                  {formatSecondsClock(thinkRemaining ?? 0)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelThinkTime}
+                  className="min-h-[44px] px-3 rounded-lg border border-[#23303E] text-xs font-medium text-[#CBD5E1] hover:text-white whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Always-Visible 4-Part Roadmap + Live Timer & Phase Cues */}
+          <div className="pt-4 border-t border-[#23303E] space-y-3.5" data-testid="prep-roadmap">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-[#94A3B8]">
+                  {isRecordingActive
+                    ? focusedPhaseInfo
+                      ? `Recording ${focusedPhaseInfo.title}`
+                      : 'Now Speaking'
+                    : '4-Part Roadmap (tap any part for starters)'}
+                </p>
+                <p data-testid="prep-active-phase" className="text-base sm:text-lg font-semibold text-[#F3C669] mt-0.5">
+                  {displayedPhase.title}{' '}
+                  <span className="font-mono text-xs font-normal text-[#94A3B8]">
+                    ({focusedPhaseInfo ? `${focusedPhaseInfo.durationSec}s` : displayedPhase.rangeLabel})
+                  </span>
+                </p>
+              </div>
+
+              {(isRecordingActive || prepElapsed > 0) && (
                 <div className="text-right shrink-0">
-                  <p className="text-xs text-[#7D8FA3]">Time / 1:30</p>
+                  <p className="text-xs text-[#8B9BB0]">
+                    Time / {formatSecondsClock(targetDurationSeconds)}
+                  </p>
                   <p
                     data-testid="prep-timer-display"
-                    className="font-mono text-3xl font-bold text-[#F8FAFC] tabular-nums"
+                    className="font-mono text-2xl sm:text-3xl font-bold text-[#F8FAFC] tabular-nums"
                   >
                     {formatSecondsClock(prepElapsed)}
                   </p>
                 </div>
-              </div>
+              )}
+            </div>
 
-              {isRecordingActive && (
+            {isRecordingActive && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   data-testid="prep-live-mic-meter"
-                  className="flex items-center gap-3 text-xs text-emerald-300"
+                  className="flex items-center gap-3 text-xs text-emerald-300 flex-1 min-w-[200px]"
                   aria-live="polite"
                 >
                   <Mic className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -429,54 +830,134 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
                     </div>
                   )}
                 </div>
-              )}
 
-              {/* 4-Segment Visual Track (0:15 -> 0:40 -> 1:10 -> 1:30) */}
-              <div className="grid grid-cols-12 gap-1.5" aria-label="90-second speaking timeline">
-                {PREP_PHASES.map((phase) => {
-                  const colSpan =
-                    phase.id === 'point'
-                      ? 'col-span-2'
-                      : phase.id === 'reason'
-                        ? 'col-span-3'
-                        : phase.id === 'example'
-                          ? 'col-span-4'
-                          : 'col-span-3';
-                  const spanDur = phase.endSec - phase.startSec;
-                  const fillPct =
-                    prepElapsed <= phase.startSec
-                      ? 0
-                      : prepElapsed >= phase.endSec
-                        ? 100
-                        : Math.round(((prepElapsed - phase.startSec) / spanDur) * 100);
-                  const isCurrent = activePhase.id === phase.id && prepRunning;
-
-                  return (
-                    <div key={phase.id} className={`${colSpan} space-y-1.5`}>
-                      <div className="h-2.5 w-full rounded-full bg-[#1C2836] overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            isCurrent ? 'bg-[#D99B26]' : fillPct === 100 ? 'bg-emerald-500' : 'bg-[#D99B26]/70'
-                          }`}
-                          style={{width: `${fillPct}%`}}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-[#7D8FA3] font-mono tabular-nums">
-                        <span
-                          className={
-                            activePhase.id === phase.id ? 'text-[#F8FAFC] font-semibold font-sans' : 'font-sans'
-                          }
-                        >
-                          {phase.label.split(' ')[0]}
-                        </span>
-                        <span>{formatSecondsClock(phase.endSec)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
+                {phaseCueNotice && (
+                  <span role="status" className="text-xs font-semibold text-[#7DD3FC]">
+                    {phaseCueNotice}
+                  </span>
+                )}
               </div>
+            )}
+
+            {/* 4-Card Upfront Roadmap (visible before Start, tracks live progress while speaking) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="90-second speaking roadmap">
+              {PREP_ROADMAP.map((phase) => {
+                const isDimmedForFocusedRetry = Boolean(focusedRetryPhase && focusedRetryPhase !== phase.id);
+                const isSelected = displayedPhaseId === phase.id;
+                const spanDur = phase.endSec - phase.startSec;
+                const fillPct = focusedRetryPhase
+                  ? focusedRetryPhase === phase.id
+                    ? Math.round((prepElapsed / Math.max(1, targetDurationSeconds)) * 100)
+                    : 0
+                  : prepElapsed <= phase.startSec
+                    ? 0
+                    : prepElapsed >= phase.endSec
+                      ? 100
+                      : Math.round(((prepElapsed - phase.startSec) / spanDur) * 100);
+                const isCompleted = !focusedRetryPhase && prepElapsed >= phase.endSec;
+
+                return (
+                  <button
+                    key={phase.id}
+                    type="button"
+                    data-testid={`prep-roadmap-${phase.id}`}
+                    disabled={isDimmedForFocusedRetry}
+                    onClick={() => {
+                      if (!isRecordingActive && !focusedRetryPhase) {
+                        setPreviewPhaseId(phase.id);
+                        setPinnedStarter(null);
+                      }
+                    }}
+                    className={`text-left rounded-lg border p-2.5 space-y-1.5 transition-colors disabled:opacity-35 ${
+                      isSelected
+                        ? 'border-[#D99B26] bg-[#16202B]'
+                        : isCompleted
+                          ? 'border-emerald-500/40 bg-[#0B1117]'
+                          : 'border-[#23303E] bg-[#0B1117] hover:border-[#35495E]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[11px] text-[#94A3B8] tabular-nums">{phase.rangeLabel}</span>
+                      {isCompleted && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />}
+                    </div>
+                    <p
+                      className={`text-xs font-semibold ${
+                        isSelected ? 'text-[#F3C669]' : isCompleted ? 'text-emerald-300' : 'text-[#F8FAFC]'
+                      }`}
+                    >
+                      {phase.shortTitle}
+                    </p>
+                    <p className="text-[11px] text-[#94A3B8] leading-snug">{phase.plainSummary}</p>
+                    <div className="h-1.5 w-full rounded-full bg-[#1C2836] overflow-hidden pt-0">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          isCompleted ? 'bg-emerald-500' : 'bg-[#D99B26]'
+                        }`}
+                        style={{width: `${fillPct}%`}}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            {/* Optional Tappable Sentence-Starter Chips under the active/selected phase */}
+            {devicePrefs.showStarters && (
+              <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-3 space-y-2.5" data-testid="prep-starter-chips">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#CBD5E1]">
+                    Sentence starters for <span className="text-[#F3C669]">{displayedPhase.title}</span>
+                  </span>
+                  {devicePrefs.phaseCuesEnabled && !focusedRetryPhase && (
+                    <span className="text-[11px] text-[#8B9BB0]">Gentle cue at 0:15 · 0:40 · 1:10</span>
+                  )}
+                </div>
+
+                {pinnedStarter && (
+                  <div
+                    data-testid="prep-pinned-starter"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#D99B26]/50 bg-[#D99B26]/10 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="text-[#F3C669] font-semibold">&ldquo;{pinnedStarter.target}&rdquo;</span>
+                      <span className="text-[#CBD5E1] ml-2">({pinnedStarter.gloss})</span>
+                    </div>
+                    {!isRecordingActive && !isThinking && prepTranscript.trim().length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleInsertPinnedStarter(pinnedStarter)}
+                        className="text-xs font-medium text-[#7DD3FC] hover:underline whitespace-nowrap"
+                      >
+                        Insert into text
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {startersForPhase.map((chip) => {
+                    const isPinned = pinnedStarter?.id === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => handleTapStarterChip(chip)}
+                        aria-pressed={isPinned}
+                        className={`inline-flex flex-col items-start min-h-[44px] px-3 py-1.5 rounded-lg border text-left transition-colors ${
+                          isPinned
+                            ? 'border-[#D99B26] bg-[#16202B] text-[#F3C669]'
+                            : 'border-[#23303E] bg-[#111922] text-[#E6EDF3] hover:border-[#35495E]'
+                        }`}
+                      >
+                        <span className="text-xs font-medium">{chip.target}</span>
+                        <span className="text-[11px] text-[#94A3B8]">{chip.gloss}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Desktop Guided Action Row */}
           <div className="hidden md:flex flex-wrap items-center gap-3 pt-1">
@@ -485,12 +966,12 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
             {(workflowStep === 'ready_to_check' || workflowStep === 'reviewed') && (
               <button
                 type="button"
-                onClick={handleStartRecording}
+                onClick={handleStartFlow}
                 disabled={prepLoading || voice.isTranscribing}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-[#23303E] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] disabled:opacity-45 transition-colors whitespace-nowrap"
               >
                 <Mic className="w-3.5 h-3.5 text-[#D99B26]" />
-                <span>Re-record</span>
+                <span>{focusedPhaseInfo ? `Re-record ${focusedPhaseInfo.shortTitle}` : 'Re-record'}</span>
               </button>
             )}
 
@@ -510,7 +991,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
               </button>
             )}
 
-            {hasPrepSession && !isRecordingActive && !voice.isTranscribing && (
+            {hasPrepSession && !isRecordingActive && !isThinking && !voice.isTranscribing && (
               <button
                 type="button"
                 onClick={handleReset}
@@ -546,7 +1027,9 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           {/* Editable Spoken Transcript */}
           <div className="space-y-1.5">
             <label htmlFor="prep-transcript-area" className="text-xs font-medium text-[#94A3B8]">
-              Your Spoken Answer (auto-transcribed when you stop, or type directly)
+              {focusedPhaseInfo
+                ? `Updated Full Answer (your ${focusedPhaseInfo.shortTitle} retry merges automatically)`
+                : 'Your Spoken Answer (auto-transcribed when you stop, or type directly)'}
             </label>
             <textarea
               id="prep-transcript-area"
@@ -555,6 +1038,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
               disabled={voice.isTranscribing}
               onChange={(e) => {
                 setPrepTranscript(e.target.value);
+                if (focusedRetryPhase) setLastRetryTranscript(e.target.value);
                 if (prepEval) setPrepEval(null);
               }}
               placeholder={`Speak for up to 90 seconds in ${LANGUAGE_LABELS[config.language]}, or type your answer here…`}
@@ -569,7 +1053,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
           )}
         </div>
 
-        {/* Right 5 cols: Speaking Structure Evaluation (hidden until checked) */}
+        {/* Right 5 cols: Speaking Structure Evaluation + One-Tap Weak-Part Retry */}
         {prepEval && (
           <div className="lg:col-span-5 rounded-xl border border-[#23303E] bg-[#111922] p-5 sm:p-6 space-y-5">
             <div className="space-y-0.5">
@@ -590,20 +1074,51 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3 text-xs">
-                {(
-                  [
-                    ['1. Main Point (0:00–0:15)', prepEval.phaseFeedback.point],
-                    ['2. Reason (0:15–0:40)', prepEval.phaseFeedback.reason],
-                    ['3. Example (0:40–1:10)', prepEval.phaseFeedback.example],
-                    ['4. Wrap-up / Pivot (1:10–1:30)', prepEval.phaseFeedback.pivot],
-                  ] as const
-                ).map(([label, feedback]) => (
-                  <div key={label} className="space-y-0.5">
-                    <p className="font-semibold text-[#E6EDF3]">{label}</p>
-                    <p className="text-[#94A3B8] leading-relaxed">{feedback}</p>
+              {/* One-Tap Retry Weakest Part CTA */}
+              {weakestPhaseInfo && (
+                <div className="rounded-lg border border-[#D99B26]/50 bg-[#0B1117] p-3.5 space-y-2.5">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-[#F3C669]">Fastest Way to Improve</p>
+                    <p className="text-xs text-[#CBD5E1]">
+                      Redo just your weakest section without repeating the entire 90 seconds.
+                    </p>
                   </div>
-                ))}
+                  <button
+                    type="button"
+                    data-testid="prep-retry-weakest"
+                    onClick={() => handleStartFocusedRetry(weakestPhaseInfo.id)}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[52px] px-4 rounded-xl bg-[#D99B26] text-[#0B1117] text-xs font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap"
+                  >
+                    <Target className="w-4 h-4 shrink-0" />
+                    <span>
+                      Practice just your {weakestPhaseInfo.title} ({weakestPhaseInfo.durationSec}s)
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-3 text-xs">
+                {PREP_ROADMAP.map((phase, idx) => {
+                  const feedback = prepEval.phaseFeedback[phase.id];
+                  return (
+                    <div key={phase.id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-[#E6EDF3]">
+                          {idx + 1}. {phase.title} ({phase.rangeLabel})
+                        </p>
+                        <button
+                          type="button"
+                          data-testid={`prep-retry-${phase.id}`}
+                          onClick={() => handleStartFocusedRetry(phase.id)}
+                          className="min-h-[44px] px-2.5 rounded-lg border border-[#23303E] bg-[#0B1117] text-[11px] font-medium text-[#7DD3FC] hover:text-white hover:border-[#35495E] whitespace-nowrap shrink-0"
+                        >
+                          Retry ({phase.durationSec}s)
+                        </button>
+                      </div>
+                      <p className="text-[#94A3B8] leading-relaxed">{feedback}</p>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="pt-4 border-t border-[#23303E] space-y-2">
@@ -625,10 +1140,23 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
       {/* Mobile Sticky Thumb-Zone Step-Advancing CTA */}
       <div className="md:hidden fixed bottom-above-nav left-0 right-0 z-30 px-safe-4 py-2 bg-[#0B1117]/95 backdrop-blur-md border-t border-[#23303E]">
         <div className="flex items-center gap-2">
-          {(workflowStep === 'ready_to_check' || workflowStep === 'reviewed') && (
+          {workflowStep === 'reviewed' && weakestPhaseInfo && (
             <button
               type="button"
-              onClick={handleStartRecording}
+              onClick={() => handleStartFocusedRetry(weakestPhaseInfo.id)}
+              aria-label={`Practice just your ${weakestPhaseInfo.title} (${weakestPhaseInfo.durationSec}s)`}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-3.5 rounded-xl border border-[#D99B26]/60 bg-[#111922] text-xs font-semibold text-[#F3C669] hover:bg-[#16202B] shrink-0 whitespace-nowrap"
+            >
+              <Target className="w-4 h-4 shrink-0" />
+              <span>
+                Retry {weakestPhaseInfo.shortTitle} ({weakestPhaseInfo.durationSec}s)
+              </span>
+            </button>
+          )}
+          {workflowStep === 'ready_to_check' && (
+            <button
+              type="button"
+              onClick={handleStartFlow}
               disabled={prepLoading || voice.isTranscribing}
               aria-label="Re-record 90-second response"
               className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-3.5 rounded-xl border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white disabled:opacity-45 shrink-0 whitespace-nowrap"
