@@ -273,16 +273,32 @@ export async function parseAppBackup(rawJson: string): Promise<ParseBackupResult
   return validateParsedBackupObject(parsed);
 }
 
-function dedupeById<T extends {id: string}>(primary: readonly T[], secondary: readonly T[], cap?: number): T[] {
+function timeOf(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Combines two lists without duplicate ids (the current copy of a record wins), newest first, then applies the
+ * same cap the app uses. Sorting before the cap matters: the app keeps the newest records, so a merge must drop
+ * the oldest ones, wherever they came from, never the backup's newer ones.
+ */
+function dedupeById<T extends {id: string}>(
+  primary: readonly T[],
+  secondary: readonly T[],
+  dateOf: (item: T) => string,
+  cap?: number
+): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
   for (const item of [...primary, ...secondary]) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     out.push(item);
-    if (cap && out.length >= cap) break;
   }
-  return out;
+  // Array.prototype.sort is stable: records with the same date keep their order.
+  out.sort((a, b) => timeOf(dateOf(b)) - timeOf(dateOf(a)));
+  return cap ? out.slice(0, cap) : out;
 }
 
 /**
@@ -300,12 +316,20 @@ export function mergeAppBackupData(current: AppBackupData, incoming: AppBackupDa
     }
   }
 
-  const mergedSessions = dedupeById(current.sessions, incoming.sessions, 25);
-  const mergedHistory = dedupeById(current.history, incoming.history, 60);
-  const mergedDlpt = dedupeById(current.dlptResults, incoming.dlptResults, 60);
-  const mergedErrorLog = dedupeById(current.errorLog, incoming.errorLog, 200);
-  const mergedErrorEvents = appendErrorEventsToStore(current.errorEvents, incoming.errorEvents);
-  const mergedThreads = dedupeById(current.chatThreads, incoming.chatThreads);
+  // Caps match the app's own: 25 sessions, 60 drill logs, 60 DLPT results, 200 error-log entries (App.tsx).
+  const mergedSessions = dedupeById(current.sessions, incoming.sessions, (s) => s.startedAt, 25);
+  const mergedHistory = dedupeById(current.history, incoming.history, (h) => h.completedAt, 60);
+  const mergedDlpt = dedupeById(current.dlptResults, incoming.dlptResults, (r) => r.completedAt, 60);
+  const mergedErrorLog = dedupeById(current.errorLog, incoming.errorLog, (e) => e.createdAt, 200);
+  // Error events count toward Patterns: an event already here (same id) must not be added again, or merging the
+  // same backup twice would double every recurring error.
+  const currentEventIds = new Set(current.errorEvents.map((ev) => ev.id));
+  const mergedErrorEvents = appendErrorEventsToStore(
+    current.errorEvents,
+    incoming.errorEvents.filter((ev) => !currentEventIds.has(ev.id))
+  );
+  // Talk keeps the 20 most recent threads (FreeChatModule): newest first so the next new thread drops the oldest.
+  const mergedThreads = dedupeById(current.chatThreads, incoming.chatThreads, (t) => t.updatedAt);
 
   const mergedCompletion: TodayPlanCompletionStore = {...incoming.todayPlanCompletion};
   for (const [key, day] of Object.entries(current.todayPlanCompletion)) {

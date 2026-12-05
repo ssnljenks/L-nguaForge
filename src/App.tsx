@@ -47,6 +47,7 @@ import {
 import {appendErrorEventsToStore} from './utils/errorEventStore';
 import {filterItemsByLanguage, getDialectInfo, getDomainInfo, LANGUAGE_LABELS} from './utils/ilrLogic';
 import {API_SAVED_EVENT, getApiSavedCount} from './utils/lookupCacheStore';
+import {STORAGE_WRITE_FAILED_EVENT} from './utils/storageWrite';
 import {getLocalDateKey, getPlanCompletionKey} from './utils/planKeys';
 import type {TodayPlanSpeakingItem} from './utils/todayPlan';
 import {createInitialVocabFsrs, legacyMasteryToFsrsRating} from './utils/vocabFsrsCore';
@@ -145,7 +146,13 @@ const sanitizeStoredConfig = sanitizeMissionConfig(DEFAULT_MISSION_CONFIG);
 const sanitizeBool = (raw: unknown): boolean | undefined => (typeof raw === 'boolean' ? raw : undefined);
 
 export default function App() {
-  const [activeTab, setActiveTab] = useLocalStorage<ModuleTab>('linguaforge_active_tab_v3', 'today', sanitizeActiveTab);
+  const [activeTab, setActiveTab] = useLocalStorage<ModuleTab>(
+    'linguaforge_active_tab_v3',
+    'today',
+    sanitizeActiveTab,
+    [],
+    {syncAcrossTabs: false}
+  );
   const [testPrepView, setTestPrepView] = useState<TestPrepView>('opi');
   const [opiCallActive, setOpiCallActive] = useState(false);
   const [missionSheetOpen, setMissionSheetOpen] = useState(false);
@@ -245,10 +252,13 @@ export default function App() {
     setTabIntroOpen(activeTab);
   };
 
+  // Not synced across tabs: a language change remounts the open module and would end a call in the other tab.
   const [config, setConfig] = useLocalStorage<MissionConfig>(
     'linguaforge_config_v1',
     DEFAULT_MISSION_CONFIG,
-    sanitizeStoredConfig
+    sanitizeStoredConfig,
+    [],
+    {syncAcrossTabs: false}
   );
 
   // Every API request carries the Work focus setting (REVIEW H-3).
@@ -305,6 +315,13 @@ export default function App() {
   const [requestedRoleplayLevel, setRequestedRoleplayLevel] = useState<RoleplayLevelRequest | null>(null);
   const [workTalkRequest, setWorkTalkRequest] = useState<TalkWorkRequest | null>(null);
   const [storageStatusNotice, setStorageStatusNotice] = useState<string | null>(null);
+  // A change that could not be saved on this device (storage full or blocked). It stays on screen until dismissed.
+  const [storageWriteFailed, setStorageWriteFailed] = useState(false);
+  useEffect(() => {
+    const handleWriteFailed = () => setStorageWriteFailed(true);
+    window.addEventListener(STORAGE_WRITE_FAILED_EVENT, handleWriteFailed);
+    return () => window.removeEventListener(STORAGE_WRITE_FAILED_EVENT, handleWriteFailed);
+  }, []);
   const [activePlanReturn, setActivePlanReturn] = useState<{
     step: TodayPlanStepId;
     dateKey: string;
@@ -568,7 +585,8 @@ export default function App() {
     };
     const next = mode === 'replace' ? incoming : mergeAppBackupData(current, incoming);
     if (mode === 'replace') {
-      wipeAllAppMemory({preserveDataSafetyAck: true});
+      // The backup has no tab tips, install-prompt or DLPT choices: keep this device's, or they would all come back.
+      wipeAllAppMemory({preserveDataSafetyAck: true, preserveDevicePreferences: true});
     }
     setConfig(next.config);
     setVocabItems(next.vocabItems);
@@ -894,6 +912,34 @@ export default function App() {
         {/* Main Content Viewport */}
         <main className="flex-1 px-safe-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-mobile-shell md:pb-10">
           <div className="max-w-6xl mx-auto">
+            {storageWriteFailed && (
+              <div
+                role="alert"
+                data-testid="storage-write-failed-banner"
+                className="mb-4 rounded-xl border border-red-500/45 bg-red-950/25 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-red-200"
+              >
+                <span className="min-w-0 flex-1">
+                  Your latest changes could not be saved on this device: its storage is full or blocked, so they will be
+                  lost when the app closes. Download a backup now, then free some space on the device.
+                </span>
+                <span className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="min-h-[52px] px-3 rounded-lg bg-[#D99B26] text-xs font-semibold text-[#0B1117] hover:bg-[#E5AE42]"
+                  >
+                    Download backup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStorageWriteFailed(false)}
+                    className="min-h-[52px] px-3 rounded-lg border border-red-500/35 bg-[#0B1117] text-xs font-medium text-red-200 hover:text-white"
+                  >
+                    Dismiss
+                  </button>
+                </span>
+              </div>
+            )}
             {storageStatusNotice && (
               <div
                 role="status"

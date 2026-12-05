@@ -70,3 +70,10 @@ test.describe('offline', () => {
     await expect(page.getByText('Offline Mode — Local Vocab & cached drills active')).toHaveCount(0);
   });
 });
+
+test('the service worker precaches the app, not design screenshots uploaded by AI Studio', async ({request}) => {
+  const sw = await (await request.get('/sw.js')).text();
+  expect(sw).toContain('index.html');
+  // public/assets/aistudio/ holds AI Studio uploads the app never shows (REVIEW-2026-12-05).
+  expect(sw).not.toContain('aistudio');
+});

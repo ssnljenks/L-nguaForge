@@ -29,8 +29,20 @@ export const LINGUAFORGE_KNOWN_STORAGE_KEYS = [
   'linguaforge_api_saved_count_v1',
 ] as const;
 
+/**
+ * This device's own UI choices: which tab tips were seen, the dismissed install prompt and the DLPT start-screen
+ * choices. A backup does not carry them, so a Replace restore keeps them; only a full wipe clears them.
+ */
+export const DEVICE_PREFERENCE_STORAGE_KEYS: readonly string[] = [
+  'linguaforge_seen_tabs_v2',
+  'linguaforge_pwa_prompt_dismissed_v1',
+  'linguaforge_dlpt_setup_v1',
+];
+
 export interface WipeAppMemoryOptions {
   preserveDataSafetyAck?: boolean;
+  /** Keep DEVICE_PREFERENCE_STORAGE_KEYS (Replace restore). */
+  preserveDevicePreferences?: boolean;
   storage?: Pick<Storage, 'length' | 'key' | 'removeItem'> | null;
   session?: Pick<Storage, 'removeItem'> | null;
 }
@@ -55,7 +67,7 @@ function getSessionStorageSafe(): Pick<Storage, 'removeItem'> | null {
  * plus any recorded OPI audio in IndexedDB so the app returns to an empty, clean state.
  */
 export function wipeAllAppMemory(options: WipeAppMemoryOptions = {}): WipeAppMemoryResult {
-  const {preserveDataSafetyAck = false} = options;
+  const {preserveDataSafetyAck = false, preserveDevicePreferences = false} = options;
   const storage = options.storage !== undefined ? options.storage : getStorage();
   const session = options.session !== undefined ? options.session : getSessionStorageSafe();
 
@@ -78,6 +90,7 @@ export function wipeAllAppMemory(options: WipeAppMemoryOptions = {}): WipeAppMem
 
     for (const key of keysToRemove) {
       if (preserveDataSafetyAck && key === DATA_SAFETY_STORAGE_KEY) continue;
+      if (preserveDevicePreferences && DEVICE_PREFERENCE_STORAGE_KEYS.includes(key)) continue;
       try {
         storage.removeItem(key);
         removedSet.add(key);

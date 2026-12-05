@@ -57,6 +57,9 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // AI Studio uploads design screenshots to public/assets/aistudio/ with its pushes. The app never shows
+          // them, so they must not be precached: every install would download them (about 0.6 MB today).
+          globIgnores: ['**/assets/aistudio/**'],
           // Review-reminder taps (see src/utils/browserNotifications.ts).
           importScripts: ['sw-notifications.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
