@@ -17,7 +17,6 @@ import {
   OPI_STANDARD_DURATION_SECONDS,
 } from '../../src/utils/opiLogic.ts';
 import {formatFunctionListForPrompt} from '../../src/utils/opiRating.ts';
-import {resolveAudioMimeType} from '../audioFetch.ts';
 import {MODELS} from '../config.ts';
 import {buildErrorReportingInstruction, extractReportedErrors, REPORTED_ERRORS_SCHEMA} from '../errorReporting.ts';
 import {handleAsync, UserFacingError} from '../errors.ts';
@@ -60,7 +59,7 @@ function clampWorkingLevel(val: unknown, fallback: OpiWorkingLevel): OpiWorkingL
   return fallback;
 }
 
-export function registerOpiRoutes(router: Router, {generate, transcribeSpeech}: RouteDeps): void {
+export function registerOpiRoutes(router: Router, {generate}: RouteDeps): void {
   // General ILR OPI examiner turn (strictly NO military/domain focus; military/tech allowed ONLY if candidate leads at L3)
   router.post(
     '/opi/turn',
@@ -374,46 +373,6 @@ Requirements:
         upgradedModelAnswer: sanitizeString(data.upgradedModelAnswer, 1200),
         errors: extractReportedErrors(data.errors, language),
       });
-    })
-  );
-
-  // Direct learner speech transcription for OPI & Role-play Push-to-Talk (works reliably on iOS/Android/VPN)
-  router.post(
-    '/opi/transcribe',
-    handleAsync(async (req, res, signal) => {
-      if (!transcribeSpeech) {
-        throw new UserFacingError(503, 'Voice transcription is unavailable right now. Please type your answer.');
-      }
-      const rawContentType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
-      const mimeType = resolveAudioMimeType(rawContentType, 'https://local.invalid/recording.webm');
-      if (!mimeType) {
-        throw new UserFacingError(400, 'Unsupported audio recording format.');
-      }
-      const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      if (audio.length < 100) {
-        throw new UserFacingError(400, 'Recording was too short. Hold the button while speaking and try again.');
-      }
-      if (audio.length > 4 * 1024 * 1024) {
-        throw new UserFacingError(413, 'Voice recording is too long. Please keep each turn under 3 minutes.');
-      }
-      const {language, dialectLabel} = resolveTrainingContext({
-        language: req.query.language,
-        dialect: req.query.dialect,
-      });
-
-      const result = await transcribeSpeech({
-        model: MODELS.transcribe,
-        audio,
-        mimeType,
-        language,
-        dialectLabel,
-        budget: {attemptTimeoutMs: 12_000, totalBudgetMs: 18_000, maxAttempts: 2},
-        signal,
-      });
-
-      const transcript = sanitizeString(result.transcript, 2500);
-      assertUnclassifiedText(transcript);
-      res.json({transcript});
     })
   );
 }

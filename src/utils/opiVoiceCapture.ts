@@ -1,41 +1,11 @@
 import type {Platform} from '../audio/capabilities.ts';
 import type {LiveInputMode} from '../types.ts';
 
-export type OpiPttEngine = 'recorder' | 'stt' | 'none';
-
 /** Minimum RMS audio level indicating the hardware microphone actually picked up non-silent sound. */
 export const MIC_SIGNAL_THRESHOLD = 0.015;
 
 /** Minimum hold/lock duration (ms) before treating an empty capture as a real speech attempt. */
 export const MIN_SPEECH_BURST_MS = 350;
-
-/**
- * Chooses the Push-to-Talk speech capture engine for OPI and Role-play calls:
- * - On phones (iOS / Android), always prefer direct microphone recording (`MediaRecorder` -> `/api/opi/transcribe`)
- *   when supported, avoiding broken iOS `webkitSpeechRecognition`, Android audio-focus conflicts, and VPN blocks.
- * - On desktop, use direct recording when browser SpeechRecognition is missing/failed or after a silent STT attempt.
- * - Falls back cleanly to browser SpeechRecognition or `'none'` if MediaRecorder isn't available.
- */
-export function selectOpiPttEngine(params: {
-  platform: Platform;
-  sttSupported: boolean;
-  sttFailed: boolean;
-  canRecordAudio: boolean;
-  preferDirectRecorder: boolean;
-}): OpiPttEngine {
-  const {platform, sttSupported, sttFailed, canRecordAudio, preferDirectRecorder} = params;
-  const isMobile = platform === 'ios' || platform === 'android';
-  if (canRecordAudio && (isMobile || !sttSupported || sttFailed || preferDirectRecorder)) {
-    return 'recorder';
-  }
-  if (sttSupported && !sttFailed) {
-    return 'stt';
-  }
-  if (canRecordAudio) {
-    return 'recorder';
-  }
-  return 'none';
-}
 
 /**
  * Avoids holding a continuous background `getUserMedia` + `MediaRecorder` stream when it would

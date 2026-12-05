@@ -34,7 +34,7 @@ export interface AppOptions {
   generate: GenerateStructured;
   /** Neural TTS synthesizer; defaults to Gemini TTS. Tests pass a stub. */
   synthesizeSpeech?: SynthesizeSpeech;
-  /** Direct learner speech transcriber for OPI/Role-play voice capture; defaults to Gemini Transcribe. Tests pass a stub. */
+  /** Direct learner speech transcriber for the Lab's voice answers; defaults to Gemini Transcribe. Tests pass a stub. */
   transcribeSpeech?: TranscribeSpeech;
   /** Seals role-play scenarios; defaults to a sealer keyed by ROLEPLAY_TOKEN_SECRET. Tests pass their own. */
   roleplayTokens?: RoleplayTokenSealer;
@@ -52,7 +52,6 @@ export function createApp({config, generate, synthesizeSpeech, transcribeSpeech,
   });
 
   const api = express.Router();
-  api.use('/opi/transcribe', express.raw({type: ['audio/*', 'application/octet-stream'], limit: '4mb'}));
   api.use('/lab/transcribe', express.raw({type: ['audio/*', 'application/octet-stream'], limit: '6mb'}));
   api.use(express.json({limit: '1mb'}));
   const deps = {

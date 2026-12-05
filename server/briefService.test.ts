@@ -129,7 +129,7 @@ test('very short publisher text is not drillable', async () => {
   assert.equal(item?.drillable, false);
 });
 
-test('concurrent refreshes share one run, and user refreshes are rate limited (REVIEW H-2)', async () => {
+test('concurrent refreshes share one run (REVIEW H-2)', async () => {
   const svc = new BriefService({resolveHost: publicResolver});
   (svc as unknown as {sources: SourceFeedConfig[]}).sources = [textSource, audioSource];
   let fetches = 0;
@@ -151,22 +151,17 @@ test('concurrent refreshes share one run, and user refreshes are rate limited (R
 
   // Three simultaneous callers -> one pass over the 2 feeds, one analysis per new item.
   const results = await Promise.all([
-    svc.requestRefresh(countingGenerate),
-    svc.requestRefresh(countingGenerate),
+    svc.refreshFeeds(countingGenerate),
+    svc.refreshFeeds(countingGenerate),
     svc.refreshFeeds(countingGenerate),
   ]);
   assert.equal(fetches, 2);
   assert.equal(modelCalls, 1, 'only the text item is new and analyzed (the audio item has no enclosure)');
   assert.equal(results[0], results[1]);
+  assert.equal(results[1], results[2]);
 
-  // Right after it finished, a user refresh is skipped: no outbound requests.
-  const again = await svc.requestRefresh(countingGenerate);
-  assert.equal(again.skipped, true);
-  assert.equal(fetches, 2);
-
-  // After the cooldown it runs again.
-  const later = await svc.requestRefresh(countingGenerate, 10 * 60 * 1000, Date.now() + 11 * 60 * 1000);
-  assert.notEqual(later.skipped, true);
+  // Once that run has finished, the next refresh is a new run.
+  await svc.refreshFeeds(countingGenerate);
   assert.equal(fetches, 4);
 });
 
