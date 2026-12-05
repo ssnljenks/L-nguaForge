@@ -10,7 +10,10 @@ import {
   fetchNaturalSpeechAudio,
   installNaturalAudioUnlock,
   isNaturalSpeechAvailable,
+  pauseNaturalAudio,
   playNaturalAudioBlob,
+  resumeNaturalAudio,
+  setNaturalPlaybackRate,
   stopNaturalAudio,
   type TtsPersona,
 } from '../services/ttsService';
@@ -99,6 +102,8 @@ export function isSpeechRecognitionSupported(): boolean {
 export function useSpeechSynthesis() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [browserTtsSupported] = useState(() => typeof window !== 'undefined' && 'speechSynthesis' in window);
   const [naturalAudioSupported] = useState(() => typeof window !== 'undefined' && typeof Audio !== 'undefined');
   const supported = browserTtsSupported || naturalAudioSupported;
@@ -108,14 +113,53 @@ export function useSpeechSynthesis() {
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeEngineRef = useRef<'none' | 'natural' | 'browser'>('none');
+  const activeSpeechRef = useRef<{text: string; options: SpeakOptions; seq: number} | null>(null);
+  const naturalSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimers = useCallback(() => {
     for (const t of timersRef.current) clearTimeout(t);
     timersRef.current.clear();
+    if (naturalSafetyTimerRef.current) {
+      clearTimeout(naturalSafetyTimerRef.current);
+      naturalSafetyTimerRef.current = null;
+    }
   }, []);
+
+  const clearNaturalSafety = useCallback(() => {
+    if (naturalSafetyTimerRef.current) {
+      clearTimeout(naturalSafetyTimerRef.current);
+      timersRef.current.delete(naturalSafetyTimerRef.current);
+      naturalSafetyTimerRef.current = null;
+    }
+  }, []);
+
+  const armNaturalSafety = useCallback(
+    (safeText: string, options: SpeakOptions, seq: number) => {
+      clearNaturalSafety();
+      const timer = setTimeout(
+        () => {
+          if (requestSeqRef.current !== seq) return;
+          stopNaturalAudio();
+          activeEngineRef.current = 'none';
+          activeSpeechRef.current = null;
+          setIsLoading(false);
+          setIsPaused(false);
+          setIsSpeaking(false);
+          options.onEnd?.();
+        },
+        Math.max(15_000, estimateSpeechTimeoutMs(safeText, options.rate ?? 1.0) + 6000)
+      );
+      naturalSafetyTimerRef.current = timer;
+      timersRef.current.add(timer);
+    },
+    [clearNaturalSafety]
+  );
 
   const stop = useCallback(() => {
     requestSeqRef.current += 1;
+    activeEngineRef.current = 'none';
+    activeSpeechRef.current = null;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -125,6 +169,8 @@ export function useSpeechSynthesis() {
     if (browserTtsSupported) {
       window.speechSynthesis.cancel();
     }
+    setIsLoading(false);
+    setIsPaused(false);
     setIsSpeaking(false);
   }, [browserTtsSupported, clearTimers]);
 
@@ -153,11 +199,19 @@ export function useSpeechSynthesis() {
     (safeText: string, options: SpeakOptions, seq: number) => {
       if (requestSeqRef.current !== seq) return;
       if (!browserTtsSupported) {
+        activeEngineRef.current = 'none';
+        activeSpeechRef.current = null;
+        setIsLoading(false);
+        setIsPaused(false);
         setIsSpeaking(false);
         options.onEnd?.();
         return;
       }
 
+      activeEngineRef.current = 'browser';
+      activeSpeechRef.current = {text: safeText, options: {...options}, seq};
+      setIsLoading(false);
+      setIsPaused(false);
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(safeText);
       utterance.lang = options.lang;
@@ -186,6 +240,9 @@ export function useSpeechSynthesis() {
           clearTimeout(t);
           timersRef.current.delete(t);
         }
+        activeEngineRef.current = 'none';
+        activeSpeechRef.current = null;
+        setIsPaused(false);
         setIsSpeaking(false);
         options.onEnd?.();
       };
@@ -204,6 +261,7 @@ export function useSpeechSynthesis() {
         // Some browsers never fire `end`; stop waiting after a generous estimate of the utterance length.
         later(
           () => {
+            if (window.speechSynthesis.paused) return;
             window.speechSynthesis.cancel();
             finish();
           },
@@ -247,7 +305,11 @@ export function useSpeechSynthesis() {
         return;
       }
 
+      activeEngineRef.current = 'natural';
+      activeSpeechRef.current = {text: safeText, options: {...options}, seq};
       setIsSpeaking(true);
+      setIsLoading(true);
+      setIsPaused(false);
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
@@ -262,43 +324,42 @@ export function useSpeechSynthesis() {
       })
         .then((blobUrl) => {
           if (requestSeqRef.current !== seq) return;
-          const safetyTimer = setTimeout(
-            () => {
-              if (requestSeqRef.current !== seq) return;
-              stopNaturalAudio();
-              setIsSpeaking(false);
-              options.onEnd?.();
-            },
-            Math.max(15_000, estimateSpeechTimeoutMs(safeText, options.rate ?? 1.0) + 6000)
-          );
-          timersRef.current.add(safetyTimer);
-          const clearSafety = () => {
-            clearTimeout(safetyTimer);
-            timersRef.current.delete(safetyTimer);
-          };
+          setIsLoading(false);
+          const currentRate = activeSpeechRef.current?.options.rate ?? options.rate;
+          armNaturalSafety(safeText, {...options, rate: currentRate}, seq);
 
-          playNaturalAudioBlob(blobUrl, options.rate, {
+          playNaturalAudioBlob(blobUrl, currentRate, {
             onStart: () => {
               if (requestSeqRef.current !== seq) return;
+              setIsLoading(false);
+              setIsPaused(false);
               setIsSpeaking(true);
             },
             onEnd: () => {
-              clearSafety();
+              clearNaturalSafety();
               if (requestSeqRef.current !== seq) return;
+              activeEngineRef.current = 'none';
+              activeSpeechRef.current = null;
+              setIsLoading(false);
+              setIsPaused(false);
               setIsSpeaking(false);
               options.onEnd?.();
             },
             onBlocked: () => {
-              clearSafety();
+              clearNaturalSafety();
               if (requestSeqRef.current !== seq) return;
+              activeEngineRef.current = 'none';
+              activeSpeechRef.current = null;
               blockedOptionsRef.current = {...options, onEnd: undefined};
               setBlockedText(safeText);
               reportClientEvent('audio', 'natural speech blocked by autoplay');
+              setIsLoading(false);
+              setIsPaused(false);
               setIsSpeaking(false);
               options.onEnd?.();
             },
             onError: () => {
-              clearSafety();
+              clearNaturalSafety();
               if (requestSeqRef.current !== seq) return;
               reportClientEvent('audio', 'natural speech playback failed; falling back to browser voice');
               speakWithBrowserSynthesis(safeText, options, seq);
@@ -307,12 +368,75 @@ export function useSpeechSynthesis() {
         })
         .catch(() => {
           if (requestSeqRef.current !== seq || controller.signal.aborted) return;
+          setIsLoading(false);
           reportClientEvent('audio', 'natural speech request failed; falling back to browser voice');
           speakWithBrowserSynthesis(safeText, options, seq);
         });
     },
-    [naturalAudioSupported, speakWithBrowserSynthesis, stop, supported]
+    [armNaturalSafety, clearNaturalSafety, naturalAudioSupported, speakWithBrowserSynthesis, stop, supported]
   );
+
+  const pause = useCallback(() => {
+    if (!isSpeaking || isPaused) return;
+    if (activeEngineRef.current === 'natural') {
+      if (isLoading) {
+        // Still fetching audio before playback started: cancel cleanly.
+        stop();
+        return;
+      }
+      clearNaturalSafety();
+      if (pauseNaturalAudio()) {
+        setIsPaused(true);
+      }
+      return;
+    }
+    if (activeEngineRef.current === 'browser' && browserTtsSupported) {
+      try {
+        window.speechSynthesis.pause();
+        setIsPaused(true);
+      } catch {
+        stop();
+      }
+    }
+  }, [browserTtsSupported, clearNaturalSafety, isLoading, isPaused, isSpeaking, stop]);
+
+  const resume = useCallback(() => {
+    if (!isPaused) return;
+    const meta = activeSpeechRef.current;
+    if (activeEngineRef.current === 'natural') {
+      if (resumeNaturalAudio()) {
+        setIsPaused(false);
+        if (meta) {
+          armNaturalSafety(meta.text, meta.options, meta.seq);
+        }
+        return;
+      }
+      if (meta) {
+        speak(meta.text, meta.options);
+      }
+      return;
+    }
+    if (activeEngineRef.current === 'browser' && browserTtsSupported) {
+      setIsPaused(false);
+      try {
+        window.speechSynthesis.resume();
+        if (!window.speechSynthesis.speaking && meta) {
+          speakWithBrowserSynthesis(meta.text, meta.options, meta.seq);
+        }
+      } catch {
+        if (meta) speakWithBrowserSynthesis(meta.text, meta.options, meta.seq);
+      }
+    }
+  }, [armNaturalSafety, browserTtsSupported, isPaused, speak, speakWithBrowserSynthesis]);
+
+  const setRate = useCallback((rate: number) => {
+    if (activeSpeechRef.current) {
+      activeSpeechRef.current.options = {...activeSpeechRef.current.options, rate};
+    }
+    if (activeEngineRef.current === 'natural') {
+      setNaturalPlaybackRate(rate);
+    }
+  }, []);
 
   /** Speaks the line the browser blocked. Call it from a tap handler. */
   const playBlocked = useCallback(() => {
@@ -323,7 +447,20 @@ export function useSpeechSynthesis() {
     speak(text, options);
   }, [blockedText, speak]);
 
-  return {voices, isSpeaking, supported, blocked: blockedText !== null, speak, stop, playBlocked};
+  return {
+    voices,
+    isSpeaking,
+    isPaused,
+    isLoading,
+    supported,
+    blocked: blockedText !== null,
+    speak,
+    pause,
+    resume,
+    setRate,
+    stop,
+    playBlocked,
+  };
 }
 
 /** Fatal for voice input: retrying won't help, so the UI should move typing to the front. */

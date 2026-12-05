@@ -451,8 +451,19 @@ function clearActiveClipTimer(): void {
   }
 }
 
+interface ActiveNaturalPlayback {
+  token: number;
+  pause: () => boolean;
+  resume: () => boolean;
+  setRate: (rate: number) => void;
+  isPaused: () => boolean;
+}
+
+let activeNaturalPlayback: ActiveNaturalPlayback | null = null;
+
 export function stopNaturalAudio(): void {
   playToken += 1;
+  activeNaturalPlayback = null;
   clearActiveClipTimer();
   stopActiveBufferSource();
   const audio = sharedAudioEl;
@@ -468,6 +479,26 @@ export function stopNaturalAudio(): void {
   } catch {
     // Ignore pause errors
   }
+}
+
+export function pauseNaturalAudio(): boolean {
+  if (!activeNaturalPlayback || activeNaturalPlayback.token !== playToken) return false;
+  return activeNaturalPlayback.pause();
+}
+
+export function resumeNaturalAudio(): boolean {
+  if (!activeNaturalPlayback || activeNaturalPlayback.token !== playToken) return false;
+  return activeNaturalPlayback.resume();
+}
+
+export function setNaturalPlaybackRate(rate: number): void {
+  if (!activeNaturalPlayback || activeNaturalPlayback.token !== playToken) return;
+  activeNaturalPlayback.setRate(clampNaturalPlaybackRate(rate));
+}
+
+export function isNaturalAudioPaused(): boolean {
+  if (!activeNaturalPlayback || activeNaturalPlayback.token !== playToken) return false;
+  return activeNaturalPlayback.isPaused();
 }
 
 export interface NaturalAudioCallbacks {
@@ -511,18 +542,33 @@ export function playNaturalAudioBlob(
   const token = ++playToken;
 
   let settled = false;
+  let paused = false;
+  let usingWebAudio = false;
+  let currentRate = clampNaturalPlaybackRate(rate);
   let watchdog: ReturnType<typeof setTimeout> | undefined;
+
+  const clearWatchdog = () => {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = undefined;
+    }
+  };
+
   const settle = (fn?: () => void) => {
     if (settled) return;
     settled = true;
-    if (watchdog) clearTimeout(watchdog);
+    paused = false;
+    clearWatchdog();
+    if (activeNaturalPlayback?.token === token) {
+      activeNaturalPlayback = null;
+    }
     audio.onended = null;
     audio.onerror = null;
     audio.onplay = null;
     fn?.();
   };
   const stalled = () => {
-    if (settled || token !== playToken) return;
+    if (settled || paused || token !== playToken) return;
     try {
       audio.pause();
     } catch {
@@ -531,17 +577,90 @@ export function playNaturalAudioBlob(
     settle(callbacks.onBlocked);
   };
 
+  const armProgressWatchdog = () => {
+    clearWatchdog();
+    const startedAt = audio.currentTime;
+    watchdog = setTimeout(() => {
+      if (!paused && !audio.ended && audio.currentTime <= startedAt) stalled();
+    }, limits.progressCheckMs ?? NATURAL_PROGRESS_CHECK_MS);
+  };
+
   ensurePlaybackAudioSession();
   audio.src = blobUrl;
   audio.muted = false;
   audio.volume = 1;
-  audio.playbackRate = clampNaturalPlaybackRate(rate);
+  audio.playbackRate = currentRate;
+
+  activeNaturalPlayback = {
+    token,
+    isPaused: () => paused,
+    setRate: (nextRate: number) => {
+      currentRate = clampNaturalPlaybackRate(nextRate);
+      if (usingWebAudio && activeBufferSource) {
+        try {
+          activeBufferSource.playbackRate.value = currentRate;
+        } catch {
+          // Ignore rate update errors on stopped buffer source
+        }
+      } else {
+        try {
+          audio.playbackRate = currentRate;
+        } catch {
+          // Ignore rate update errors
+        }
+      }
+    },
+    pause: () => {
+      if (settled || token !== playToken || paused) return false;
+      clearWatchdog();
+      if (usingWebAudio && sharedAudioCtx && sharedAudioCtx.state === 'running') {
+        paused = true;
+        void sharedAudioCtx.suspend().catch(() => undefined);
+        return true;
+      }
+      try {
+        audio.pause();
+        paused = true;
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    resume: () => {
+      if (settled || token !== playToken || !paused) return false;
+      paused = false;
+      if (usingWebAudio && sharedAudioCtx) {
+        void sharedAudioCtx.resume().catch(() => undefined);
+        return true;
+      }
+      try {
+        audio.playbackRate = currentRate;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(
+            () => {
+              if (!settled && !paused && token === playToken) {
+                armProgressWatchdog();
+              }
+            },
+            (err) => refused(err)
+          );
+        } else {
+          armProgressWatchdog();
+        }
+        return true;
+      } catch (err) {
+        refused(err);
+        return false;
+      }
+    },
+  };
 
   const tryWebAudioRescue = (fallbackErr: unknown, mediaErrorCode?: number): boolean => {
     const raw = blobArrayBuffers.get(blobUrl);
     if (!raw || !sharedAudioCtx || sharedAudioCtx.state === 'closed') return false;
     const ctx = sharedAudioCtx;
-    if (watchdog) clearTimeout(watchdog);
+    clearWatchdog();
     audio.onended = null;
     audio.onerror = null;
     audio.onplay = null;
@@ -555,9 +674,10 @@ export function playNaturalAudioBlob(
         if (settled || token !== playToken) return;
         const src = ctx.createBufferSource();
         src.buffer = decoded;
-        src.playbackRate.value = clampNaturalPlaybackRate(rate);
+        src.playbackRate.value = currentRate;
         src.connect(ctx.destination);
         activeBufferSource = src;
+        usingWebAudio = true;
         src.onended = () => {
           if (activeBufferSource === src) activeBufferSource = null;
           settle(callbacks.onEnd);
@@ -586,13 +706,9 @@ export function playNaturalAudioBlob(
   };
 
   const onPlaying = () => {
-    if (settled) return;
+    if (settled || paused) return;
     callbacks.onStart?.();
-    if (watchdog) clearTimeout(watchdog);
-    const startedAt = audio.currentTime;
-    watchdog = setTimeout(() => {
-      if (!audio.ended && audio.currentTime <= startedAt) stalled();
-    }, limits.progressCheckMs ?? NATURAL_PROGRESS_CHECK_MS);
+    armProgressWatchdog();
   };
 
   const refused = (err: unknown) => {
@@ -767,4 +883,9 @@ export function clearClientTtsCacheForTests(): void {
   blobUrlCache.clear();
   blobArrayBuffers.clear();
   inFlightRequests.clear();
+}
+
+export function resetSharedAudioForTests(): void {
+  stopNaturalAudio();
+  sharedAudioEl = null;
 }

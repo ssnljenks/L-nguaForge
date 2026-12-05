@@ -106,3 +106,93 @@ test('Lab: plain-English flow, direct voice transcription, and step-advancing CT
   await expect(page.getByRole('heading', {name: 'Translation Accuracy Review'})).toBeVisible();
   await expect(interpBtn).toContainText('Next Briefing Clip');
 });
+
+test('Lab: Translate a Briefing supports Chunk-by-Chunk warm-up, 0.85x speed, and Draw/Type/Paper scratchpad', async ({
+  page,
+}, testInfo) => {
+  const isMobile = testInfo.project.name.includes('mobile');
+  const interpPrimaryTestId = isMobile ? 'interp-primary-mobile' : 'interp-primary-desktop';
+
+  await page.goto('/');
+  await gotoTab(page, 'OPI prep');
+  await page.getByRole('button', {name: /PREP & Interp Lab/}).click();
+  await page.getByRole('tab', {name: 'Translate a Briefing'}).click();
+
+  // Default Draw pad is visible; switch to Type to verify labeled shorthand chips; switch to Paper (Hide) to collapse.
+  await expect(page.getByTestId('interp-finger-scratchpad')).toBeVisible();
+  await page.getByTestId('interp-pad-type').click();
+  const causeBtn = page.getByRole('button', {name: /Insert Cause/i});
+  await expect(causeBtn).toContainText('Cause');
+  await causeBtn.click();
+  await expect(page.locator('#interp-scratchpad')).toHaveValue(/→ /);
+
+  await page.getByTestId('interp-pad-paper').click();
+  await expect(page.getByTestId('interp-paper-notes-bar')).toBeVisible();
+  await expect(page.locator('#interp-scratchpad')).toBeHidden();
+
+  // Speed toggle 0.85x / 1x
+  await page.getByTestId('interp-speed-slow').click();
+  await expect(page.getByTestId('interp-speed-slow')).toHaveAttribute('aria-pressed', 'true');
+
+  // Switch to Warm-Up (Chunk by Chunk), step through chunks, and check full stitched translation.
+  await page.getByTestId('interp-mode-chunk').click();
+  await expect(page.getByTestId('interp-chunk-stepper')).toContainText('Chunk 1 /');
+
+  const interpBtn = page.getByTestId(interpPrimaryTestId);
+  await expect(interpBtn).toContainText('Play Chunk 1');
+
+  // Fill chunk 1 translation -> CTA advances to Next Chunk (2 of N)
+  await page.locator('#interp-rendition').fill('First chunk translated clearly.');
+  await expect(interpBtn).toContainText(/Next Chunk \(2 of/);
+  await interpBtn.click();
+
+  await expect(page.getByTestId('interp-chunk-stepper')).toContainText('Chunk 2 /');
+  await page.locator('#interp-rendition').fill('Second chunk translated clearly.');
+  await page.getByRole('button', {name: /Grade now|Check Translation/i}).first().click();
+
+  await expect(page.getByRole('heading', {name: 'Translation Accuracy Review'})).toBeVisible();
+});
+
+test('Lab: 90s PREP shows upfront 4-part roadmap, 15s Think Time, starter chips, and weak-part retry', async ({
+  page,
+}, testInfo) => {
+  const isMobile = testInfo.project.name.includes('mobile');
+  const prepPrimaryTestId = isMobile ? 'prep-primary-mobile' : 'prep-primary-desktop';
+
+  await page.goto('/');
+  await gotoTab(page, 'OPI prep');
+  await page.getByRole('button', {name: /PREP & Interp Lab/}).click();
+
+  // Upfront 4-part roadmap is visible BEFORE hitting Start
+  await expect(page.getByTestId('prep-roadmap')).toBeVisible();
+  await expect(page.getByTestId('prep-roadmap-point')).toContainText('0–15s');
+  await expect(page.getByTestId('prep-roadmap-pivot')).toContainText('70–90s');
+
+  // Tapping Pivot shows Closing/Pivot sentence starters; tapping a starter pins it as a spoken cue
+  await page.getByTestId('prep-roadmap-pivot').click();
+  await expect(page.getByTestId('prep-starter-chips')).toContainText('Para concluir');
+  await page.getByRole('button', {name: /Para concluir/i}).click();
+  await expect(page.getByTestId('prep-pinned-starter')).toContainText('Para concluir');
+
+  // Toggle 15s Think Time ON and verify countdown appears before speaking
+  await page.getByTestId('prep-toggle-think-time').click();
+  const prepBtn = page.getByTestId(prepPrimaryTestId);
+  await expect(prepBtn).toContainText('Start 15s Prep');
+  await prepBtn.click();
+  await expect(page.getByTestId('prep-think-countdown')).toBeVisible();
+  await expect(prepBtn).toContainText('Start Speaking Now');
+  await page.getByRole('button', {name: 'Cancel'}).click();
+  await expect(page.getByTestId('prep-think-countdown')).toBeHidden();
+
+  // Turn Think Time off, type a response, grade it, and launch one-tap Closing/Pivot (20s) focused retry
+  await page.getByTestId('prep-toggle-think-time').click();
+  await page.locator('#prep-transcript-area').fill(DEFAULT_UTTERANCES[0]);
+  await expect(prepBtn).toContainText('Check My 90s Answer');
+  await prepBtn.click();
+  await expect(page.getByRole('heading', {name: '90-Second Structure Feedback'})).toBeVisible();
+  await expect(page.getByTestId('prep-retry-weakest')).toBeVisible();
+
+  await page.getByTestId('prep-retry-pivot').click();
+  await expect(page.getByTestId('prep-focused-retry-banner')).toContainText('Closing / Pivot (20s)');
+  await expect(prepBtn).toContainText('Record Closing / Pivot (20s)');
+});

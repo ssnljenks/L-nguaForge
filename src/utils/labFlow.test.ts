@@ -10,6 +10,18 @@ test('resolvePrepStepState transitions cleanly across ready -> recording -> tran
   assert.equal(getPrepStepNumber('ready'), 1);
 
   assert.equal(
+    resolvePrepStepState({
+      isThinking: true,
+      isRecording: false,
+      isTranscribing: false,
+      hasTranscript: false,
+      hasEvaluation: false,
+    }),
+    'thinking'
+  );
+  assert.equal(getPrepStepNumber('thinking'), 1);
+
+  assert.equal(
     resolvePrepStepState({isRecording: true, isTranscribing: false, hasTranscript: false, hasEvaluation: false}),
     'recording'
   );
@@ -112,4 +124,20 @@ test('resolveInterpStepState advances naturally from Listen -> Speak -> Check ->
     'reviewed'
   );
   assert.equal(getInterpStepNumber('reviewed'), 3);
+});
+
+test('resolveInterpStepState returns ready_for_next_chunk while advancing through warm-up chunks', () => {
+  assert.equal(
+    resolveInterpStepState({
+      isPlayingAudio: false,
+      hasListened: true,
+      isRecording: false,
+      isTranscribing: false,
+      hasRendition: true,
+      hasEvaluation: false,
+      hasNextChunk: true,
+    }),
+    'ready_for_next_chunk'
+  );
+  assert.equal(getInterpStepNumber('ready_for_next_chunk'), 2);
 });

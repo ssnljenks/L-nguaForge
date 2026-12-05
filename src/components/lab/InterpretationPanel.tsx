@@ -1,11 +1,18 @@
-import React, {useCallback, useImperativeHandle, useRef, useState} from 'react';
+import React, {useCallback, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import {
+  ArrowRight,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
+  FileText,
+  Keyboard,
   Loader2,
   Mic,
+  Pause,
+  PenLine,
   Play,
   RefreshCw,
   RotateCcw,
@@ -22,27 +29,31 @@ import type {
 import {SEED_INTERP_BRIEFINGS} from '../../data/seedData';
 import {getDialectInfo, LANGUAGE_LABELS} from '../../utils/ilrLogic';
 import {getInterpStepNumber, resolveInterpStepState} from '../../utils/labFlow';
+import {
+  combineChunkRenditions,
+  countCompletedChunks,
+  DEFAULT_INTERP_DEVICE_PREFS,
+  INTERP_PREFS_STORAGE_KEY,
+  sanitizeInterpDevicePrefs,
+  SHORTHAND_SYMBOLS,
+  splitBriefingIntoChunks,
+  type InterpDevicePrefs,
+  type InterpPlaybackRate,
+  type ScratchpadMode,
+} from '../../utils/interpChunking';
 import {generateInterpBriefing, gradeInterpretation} from '../../services/api';
 import {getCachedInterpBriefing, saveInterpBriefingCache} from '../../utils/lookupCacheStore';
 import {useSpeechSynthesis} from '../../hooks/useSpeech';
 import {useLabVoiceRecorder} from '../../hooks/useLabVoiceRecorder';
+import {useLocalStorage} from '../../hooks/useLocalStorage';
 import {createId} from '../../utils/ids';
 import type {LabPanelHandle} from './PrepMonologuePanel';
-
-const CHUNKING_SYMBOLS = [
-  {symbol: '→', label: 'Cause / Result'},
-  {symbol: '≠', label: 'Contrast'},
-  {symbol: '↑', label: 'Increase'},
-  {symbol: '↓', label: 'Decrease'},
-  {symbol: '⚖', label: 'Policy / Legal'},
-  {symbol: '⏱', label: 'Deadline'},
-  {symbol: '✓', label: 'Commitment'},
-];
+import {FingerScratchpad} from './FingerScratchpad';
 
 const INTERP_STEPS = [
   {num: 1 as const, label: 'Listen'},
-  {num: 2 as const, label: 'Speak translation'},
-  {num: 3 as const, label: 'Check score'},
+  {num: 2 as const, label: 'Speak'},
+  {num: 3 as const, label: 'Compare & grade'},
 ];
 
 interface InterpretationPanelProps {
@@ -61,8 +72,9 @@ function defaultBriefing(config: MissionConfig): InterpBriefing {
 }
 
 /**
- * Translate a Briefing drill: listen to an audio clip (script hidden by default), jot quick notes,
- * speak your translation via direct hardware mic capture + Gemini Transcribe, and check accuracy.
+ * Translate a Briefing drill: listen to a full clip or warm up chunk-by-chunk (1–2 sentences at a time)
+ * with Pause/Replay and 0.85x/1x speed controls, jot notes on a finger-draw pad, labeled shorthand box,
+ * or real paper, then speak and compare your translation.
  */
 export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
   config,
@@ -73,6 +85,10 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
   const dialectInfo = getDialectInfo(config.language, config.dialect);
 
   const [briefing, setBriefing] = useState<InterpBriefing>(() => defaultBriefing(config));
+  const [practiceMode, setPracticeMode] = useState<'full' | 'chunk'>('full');
+  const [activeChunkIndex, setActiveChunkIndex] = useState(0);
+  const [listenedChunks, setListenedChunks] = useState<Record<number, boolean>>({});
+  const [chunkRenditions, setChunkRenditions] = useState<Record<number, string>>({});
   const [blindMode, setBlindMode] = useState(true);
   const [direction, setDirection] = useState<'target_to_en' | 'en_to_target'>('target_to_en');
   const [hasListened, setHasListened] = useState(false);
@@ -82,12 +98,41 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
   const [interpLoading, setInterpLoading] = useState(false);
   const [interpGenerating, setInterpGenerating] = useState(false);
   const [interpError, setInterpError] = useState<string | null>(null);
+  const [drawResetCounter, setDrawResetCounter] = useState(0);
+
+  const [devicePrefs, setDevicePrefs] = useLocalStorage<InterpDevicePrefs>(
+    INTERP_PREFS_STORAGE_KEY,
+    DEFAULT_INTERP_DEVICE_PREFS,
+    sanitizeInterpDevicePrefs,
+    [],
+    {syncAcrossTabs: false}
+  );
 
   const tts = useSpeechSynthesis();
   const voice = useLabVoiceRecorder();
-  const {stop: stopSpeaking} = tts;
+  const {stop: stopSpeaking, pause: pauseSpeaking, resume: resumeSpeaking, setRate: setTtsRate} = tts;
   const {cancel: cancelVoice, stop: stopVoice} = voice;
   const stoppingVoiceRef = useRef(false);
+
+  const chunks = useMemo(() => splitBriefingIntoChunks(briefing.briefingText), [briefing.briefingText]);
+  const totalChunks = chunks.length;
+  const safeChunkIndex = totalChunks > 0 ? Math.min(activeChunkIndex, totalChunks - 1) : 0;
+  const activeChunk = chunks[safeChunkIndex] ?? null;
+  const isChunkMode = practiceMode === 'chunk' && totalChunks > 1;
+  const completedChunkCount = useMemo(
+    () => countCompletedChunks(chunkRenditions, totalChunks),
+    [chunkRenditions, totalChunks]
+  );
+  const combinedChunkRendition = useMemo(
+    () => combineChunkRenditions(chunkRenditions, totalChunks),
+    [chunkRenditions, totalChunks]
+  );
+
+  const activePlaybackText = isChunkMode && activeChunk ? activeChunk.text : briefing.briefingText;
+  const activeRenditionValue = isChunkMode ? (chunkRenditions[safeChunkIndex] ?? '') : renditionText;
+  const effectiveSubmissionText = isChunkMode ? combinedChunkRendition : renditionText.trim();
+  const activeHasListened = isChunkMode ? Boolean(listenedChunks[safeChunkIndex]) : hasListened;
+  const hasNextChunk = isChunkMode && safeChunkIndex < totalChunks - 1;
 
   useImperativeHandle(
     ref,
@@ -100,17 +145,47 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
     [cancelVoice, stopSpeaking]
   );
 
+  const isAudioActivelyPlaying = tts.isSpeaking && !tts.isPaused;
   const workflowStep = resolveInterpStepState({
-    isPlayingAudio: tts.isSpeaking,
-    hasListened,
+    isPlayingAudio: isAudioActivelyPlaying,
+    hasListened: activeHasListened,
     isRecording: voice.isCapturing,
     isTranscribing: voice.isTranscribing,
-    hasRendition: Boolean(renditionText.trim()),
+    hasRendition: isChunkMode ? Boolean(activeRenditionValue.trim()) : Boolean(renditionText.trim()),
     hasEvaluation: Boolean(interpEval),
+    hasNextChunk,
   });
   const currentStepNum = getInterpStepNumber(workflowStep);
   const spokenLanguage = direction === 'target_to_en' ? 'en' : 'target';
   const targetOutputLangLabel = direction === 'target_to_en' ? 'English' : LANGUAGE_LABELS[config.language];
+
+  const markActiveListened = useCallback(() => {
+    if (isChunkMode) {
+      setListenedChunks((prev) => (prev[safeChunkIndex] ? prev : {...prev, [safeChunkIndex]: true}));
+    } else {
+      setHasListened(true);
+    }
+  }, [isChunkMode, safeChunkIndex]);
+
+  const setScratchpadMode = (mode: ScratchpadMode) => {
+    setDevicePrefs((prev) => ({...prev, scratchpadMode: mode}));
+  };
+
+  const handleSpeedChange = (nextRate: InterpPlaybackRate) => {
+    setDevicePrefs((prev) => ({...prev, playbackRate: nextRate}));
+    setTtsRate(nextRate);
+  };
+
+  const handleSwitchPracticeMode = (nextMode: 'full' | 'chunk') => {
+    if (nextMode === practiceMode) return;
+    stopSpeaking();
+    cancelVoice();
+    setInterpError(null);
+    if (nextMode === 'full' && combinedChunkRendition && !renditionText.trim()) {
+      setRenditionText(combinedChunkRendition);
+    }
+    setPracticeMode(nextMode);
+  };
 
   const handleGenerateBriefing = async () => {
     setInterpGenerating(true);
@@ -125,10 +200,14 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
       });
       saveInterpBriefingCache(config.language, config.dialect, config.domain, fresh);
       setBriefing(fresh);
+      setActiveChunkIndex(0);
+      setListenedChunks({});
+      setChunkRenditions({});
       setHasListened(false);
       setChunkNotes('');
       setRenditionText('');
       setInterpEval(null);
+      setDrawResetCounter((c) => c + 1);
     } catch (err) {
       setInterpError(err instanceof Error ? err.message : 'Unable to load a new briefing clip.');
     } finally {
@@ -136,30 +215,80 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
     }
   };
 
-  const handlePlayAudio = () => {
-    cancelVoice();
-    setInterpError(null);
-    setHasListened(true);
-    tts.speak(briefing.briefingText, {
-      lang: dialectInfo.bcp47,
-      rate: config.speechRate,
-      voiceURI: config.voiceURI,
-      natural: true,
-      liveVoice: config.liveVoice,
-      language: config.language,
-      dialect: dialectInfo.id,
-      persona: 'briefing',
-      onEnd: () => setHasListened(true),
-    });
+  const handlePlayFromStart = useCallback(
+    (overrideText?: string, overrideChunkIdx?: number) => {
+      cancelVoice();
+      setInterpError(null);
+      const textToSpeak = overrideText ?? activePlaybackText;
+      if (typeof overrideChunkIdx === 'number') {
+        setListenedChunks((prev) => ({...prev, [overrideChunkIdx]: true}));
+      } else {
+        markActiveListened();
+      }
+      tts.speak(textToSpeak, {
+        lang: dialectInfo.bcp47,
+        rate: devicePrefs.playbackRate,
+        voiceURI: config.voiceURI,
+        natural: true,
+        liveVoice: config.liveVoice,
+        language: config.language,
+        dialect: dialectInfo.id,
+        persona: 'briefing',
+        onEnd: () => {
+          if (typeof overrideChunkIdx === 'number') {
+            setListenedChunks((prev) => ({...prev, [overrideChunkIdx]: true}));
+          } else {
+            markActiveListened();
+          }
+        },
+      });
+    },
+    [
+      activePlaybackText,
+      cancelVoice,
+      config.language,
+      config.liveVoice,
+      config.voiceURI,
+      devicePrefs.playbackRate,
+      dialectInfo.bcp47,
+      dialectInfo.id,
+      markActiveListened,
+      tts,
+    ]
+  );
+
+  const handlePlayPauseResume = () => {
+    if (tts.isSpeaking && !tts.isPaused) {
+      pauseSpeaking();
+      markActiveListened();
+      return;
+    }
+    if (tts.isPaused) {
+      resumeSpeaking();
+      return;
+    }
+    handlePlayFromStart();
   };
 
-  const handleTogglePlayback = () => {
-    if (tts.isSpeaking) {
-      tts.stop();
-      setHasListened(true);
-    } else {
-      handlePlayAudio();
-    }
+  const handleStopAudio = () => {
+    stopSpeaking();
+    markActiveListened();
+  };
+
+  const handleSelectChunk = (nextIndex: number) => {
+    const clamped = Math.max(0, Math.min(totalChunks - 1, nextIndex));
+    if (clamped === safeChunkIndex) return;
+    stopSpeaking();
+    cancelVoice();
+    setInterpError(null);
+    setActiveChunkIndex(clamped);
+  };
+
+  const handleDirectionChange = (nextDir: 'target_to_en' | 'en_to_target') => {
+    if (nextDir === direction) return;
+    stopSpeaking();
+    setDirection(nextDir);
+    if (interpEval) setInterpEval(null);
   };
 
   const handleStartSpeaking = () => {
@@ -178,37 +307,56 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
         dialect: config.dialect,
         spokenLanguage,
         onTranscript: (text) => {
-          setRenditionText(text);
+          if (isChunkMode) {
+            setChunkRenditions((prev) => ({...prev, [safeChunkIndex]: text}));
+          } else {
+            setRenditionText(text);
+          }
           setInterpError(null);
         },
       });
     } finally {
       stoppingVoiceRef.current = false;
     }
-  }, [config.dialect, config.language, spokenLanguage, stopVoice]);
+  }, [config.dialect, config.language, isChunkMode, safeChunkIndex, spokenLanguage, stopVoice]);
+
+  const handleRenditionChange = (value: string) => {
+    if (isChunkMode) {
+      setChunkRenditions((prev) => ({...prev, [safeChunkIndex]: value}));
+    } else {
+      setRenditionText(value);
+    }
+    if (interpEval) setInterpEval(null);
+  };
 
   const handleResetDrill = () => {
     stopSpeaking();
     cancelVoice();
+    setActiveChunkIndex(0);
+    setListenedChunks({});
+    setChunkRenditions({});
     setHasListened(false);
     setChunkNotes('');
     setRenditionText('');
     setInterpEval(null);
     setInterpError(null);
+    setDrawResetCounter((c) => c + 1);
   };
 
   const handleGradeInterp = async () => {
-    if (!renditionText.trim()) {
+    const submission = effectiveSubmissionText;
+    if (!submission) {
       setInterpError('Speak or type your translation before checking.');
       return;
     }
+    stopSpeaking();
     setInterpLoading(true);
     setInterpError(null);
     try {
       const res = await gradeInterpretation({
         language: config.language,
         briefingText: briefing.briefingText,
-        candidateRendition: renditionText.trim(),
+        candidateRendition: submission,
         chunkNotes,
         direction,
       });
@@ -233,7 +381,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
         dialect: config.dialect,
         domain: config.domain,
         completedAt: new Date().toISOString(),
-        summary: `Translate a Briefing: ${briefing.scenarioTitle}`,
+        summary: `Translate a Briefing${isChunkMode ? ' (Chunk Warm-Up)' : ''}: ${briefing.scenarioTitle}`,
         scoreLabel: `${res.fidelityScore}% accuracy`,
       });
     } catch (err) {
@@ -245,7 +393,12 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
 
   const displayError = interpError ?? voice.error;
   const hasSessionWork =
-    hasListened || Boolean(chunkNotes.trim()) || Boolean(renditionText.trim()) || Boolean(interpEval);
+    hasListened ||
+    Object.keys(listenedChunks).length > 0 ||
+    completedChunkCount > 0 ||
+    Boolean(chunkNotes.trim()) ||
+    Boolean(renditionText.trim()) ||
+    Boolean(interpEval);
 
   const renderPrimaryAction = (isMobile: boolean) => {
     const baseWidth = isMobile ? 'flex-1' : '';
@@ -254,7 +407,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
         <button
           type="button"
           data-testid={isMobile ? 'interp-primary-mobile' : 'interp-primary-desktop'}
-          onClick={handleTogglePlayback}
+          onClick={handleStopAudio}
           className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#DC2626] text-white text-sm font-semibold hover:bg-[#EF4444] transition-colors whitespace-nowrap`}
         >
           <Square className="w-4 h-4 shrink-0" />
@@ -300,7 +453,23 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
           className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
         >
           <Mic className="w-4 h-4 shrink-0" />
-          <span>Speak Your Translation</span>
+          <span>{isChunkMode ? `Speak Chunk ${safeChunkIndex + 1}` : 'Speak Your Translation'}</span>
+        </button>
+      );
+    }
+
+    if (workflowStep === 'ready_for_next_chunk') {
+      return (
+        <button
+          type="button"
+          data-testid={isMobile ? 'interp-primary-mobile' : 'interp-primary-desktop'}
+          onClick={() => handleSelectChunk(safeChunkIndex + 1)}
+          className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
+        >
+          <span>
+            Next Chunk ({safeChunkIndex + 2} of {totalChunks})
+          </span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
         </button>
       );
     }
@@ -343,11 +512,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
       <button
         type="button"
         data-testid={isMobile ? 'interp-primary-mobile' : 'interp-primary-desktop'}
-        onClick={handleTogglePlayback}
+        onClick={() => handlePlayFromStart()}
         className={`${baseWidth} inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap`}
       >
         <Play className="w-4 h-4 shrink-0" />
-        <span>Play Briefing Audio</span>
+        <span>{isChunkMode ? `Play Chunk ${safeChunkIndex + 1} of ${totalChunks}` : 'Play Briefing Audio'}</span>
       </button>
     );
   };
@@ -355,15 +524,24 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
   return (
     <div className="space-y-6 pb-28 md:pb-0">
       <div className={`grid grid-cols-1 ${interpEval ? 'lg:grid-cols-12' : ''} gap-6 items-start`}>
-        {/* Left/Main: Step Strip + Audio Player + Notes + Direct Voice Translation */}
+        {/* Left/Main: Step Strip + Mode & Audio Bar + Optional Scratchpad + Direct Voice Translation */}
         <div
           className={`${interpEval ? 'lg:col-span-7' : 'max-w-3xl w-full'} rounded-xl border border-[#23303E] bg-[#111922] p-5 sm:p-6 space-y-5`}
         >
           {/* Plain-English What-to-Do Strip + Unboxed 1-2-3 Step Progress */}
           <div className="pb-4 border-b border-[#23303E] space-y-2.5">
             <p className="text-xs sm:text-sm text-[#CBD5E1]">
-              Listen to a short clip, then say what you heard in{' '}
-              <span className="text-[#F8FAFC] font-medium">{targetOutputLangLabel}</span>.
+              {isChunkMode ? (
+                <>
+                  Warm up 1–2 sentences at a time, then say each part in{' '}
+                  <span className="text-[#F8FAFC] font-medium">{targetOutputLangLabel}</span>.
+                </>
+              ) : (
+                <>
+                  Listen to the short briefing, then say what you heard in{' '}
+                  <span className="text-[#F8FAFC] font-medium">{targetOutputLangLabel}</span>.
+                </>
+              )}
             </p>
             <nav
               aria-label="Briefing translation steps"
@@ -401,10 +579,11 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
             </nav>
           </div>
 
+          {/* Scenario Header + New Clip */}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs text-[#94A3B8]">
-                {briefing.speakerRole} · ~{briefing.estimatedSeconds}s audio clip
+                {briefing.speakerRole} · ~{briefing.estimatedSeconds}s clip
               </p>
               <h2 className="text-lg font-semibold text-[#F8FAFC] mt-0.5">{briefing.scenarioTitle}</h2>
             </div>
@@ -420,41 +599,193 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
             </button>
           </div>
 
-          {/* Secondary Audio & Direction Controls */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {hasListened && (
-              <button
-                type="button"
-                onClick={handleTogglePlayback}
-                disabled={voice.isCapturing || voice.isTranscribing}
-                className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white disabled:opacity-45 whitespace-nowrap"
-              >
-                {tts.isSpeaking ? (
-                  <Square className="w-3.5 h-3.5 text-[#F87171]" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5 text-[#D99B26]" />
+          {/* Step 1: Dedicated Audio Bar (Mode Toggle + Play/Pause + Replay + 0.85x/1x Speed) */}
+          <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-3.5 space-y-3">
+            {/* Full Briefing vs Chunk-by-Chunk Warm-Up Toggle */}
+            {totalChunks > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1A2430]">
+                <div
+                  role="group"
+                  aria-label="Briefing practice mode"
+                  className="inline-flex items-center rounded-lg bg-[#111922] p-0.5 border border-[#23303E]"
+                >
+                  <button
+                    type="button"
+                    data-testid="interp-mode-full"
+                    aria-pressed={practiceMode === 'full'}
+                    onClick={() => handleSwitchPracticeMode('full')}
+                    disabled={voice.isCapturing || voice.isTranscribing}
+                    className={`min-h-[44px] px-3 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      practiceMode === 'full'
+                        ? 'bg-[#1D2B3A] text-white font-semibold'
+                        : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                    }`}
+                  >
+                    Full Briefing
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="interp-mode-chunk"
+                    aria-pressed={practiceMode === 'chunk'}
+                    onClick={() => handleSwitchPracticeMode('chunk')}
+                    disabled={voice.isCapturing || voice.isTranscribing}
+                    className={`min-h-[44px] px-3 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      practiceMode === 'chunk'
+                        ? 'bg-[#1D2B3A] text-[#F3C669] font-semibold'
+                        : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                    }`}
+                  >
+                    Warm-Up (Chunk by Chunk)
+                  </button>
+                </div>
+
+                {isChunkMode && activeChunk && (
+                  <div className="flex items-center gap-1.5" data-testid="interp-chunk-stepper">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectChunk(safeChunkIndex - 1)}
+                      disabled={safeChunkIndex === 0 || voice.isCapturing || voice.isTranscribing}
+                      aria-label="Previous chunk"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1] hover:text-white disabled:opacity-35"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="font-mono text-xs text-[#E6EDF3] tabular-nums px-1.5 whitespace-nowrap">
+                      Chunk {safeChunkIndex + 1} / {totalChunks}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectChunk(safeChunkIndex + 1)}
+                      disabled={safeChunkIndex >= totalChunks - 1 || voice.isCapturing || voice.isTranscribing}
+                      aria-label="Next chunk"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg border border-[#23303E] bg-[#111922] text-[#CBD5E1] hover:text-white disabled:opacity-35"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 )}
-                <span>{tts.isSpeaking ? 'Stop Audio' : 'Replay Clip'}</span>
-              </button>
+              </div>
             )}
 
+            {/* Playback Row: Play/Pause/Resume + Replay + 0.85x/1x Speed */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="interp-play-pause"
+                onClick={handlePlayPauseResume}
+                disabled={voice.isCapturing || voice.isTranscribing}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 ${
+                  tts.isSpeaking && !tts.isPaused
+                    ? 'bg-[#1D2B3A] border border-sky-400/50 text-[#7DD3FC] hover:bg-[#243649]'
+                    : tts.isPaused
+                      ? 'bg-[#D99B26] text-[#0B1117] hover:bg-[#E5AE42]'
+                      : 'bg-[#16202B] border border-[#2E4054] text-[#F8FAFC] hover:bg-[#1E2C3A]'
+                }`}
+              >
+                {tts.isLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : tts.isSpeaking && !tts.isPaused ? (
+                  <Pause className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 shrink-0 text-[#D99B26]" />
+                )}
+                <span>
+                  {tts.isLoading
+                    ? 'Loading…'
+                    : tts.isSpeaking && !tts.isPaused
+                      ? 'Pause'
+                      : tts.isPaused
+                        ? 'Resume'
+                        : isChunkMode
+                          ? `Play Chunk ${safeChunkIndex + 1}`
+                          : 'Play'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="interp-replay"
+                onClick={() => handlePlayFromStart()}
+                disabled={voice.isCapturing || voice.isTranscribing}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] disabled:opacity-45 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#D99B26] shrink-0" />
+                <span>Replay</span>
+              </button>
+
+              <div
+                role="group"
+                aria-label="Playback speed"
+                className="inline-flex items-center rounded-lg bg-[#111922] p-0.5 border border-[#23303E] ml-auto"
+              >
+                <button
+                  type="button"
+                  data-testid="interp-speed-slow"
+                  aria-pressed={devicePrefs.playbackRate === 0.85}
+                  onClick={() => handleSpeedChange(0.85)}
+                  className={`min-h-[44px] px-3 py-1.5 font-mono text-xs tabular-nums rounded-md transition-colors whitespace-nowrap ${
+                    devicePrefs.playbackRate === 0.85
+                      ? 'bg-[#1D2B3A] text-[#F3C669] font-semibold'
+                      : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                  }`}
+                >
+                  0.85×
+                </button>
+                <button
+                  type="button"
+                  data-testid="interp-speed-normal"
+                  aria-pressed={devicePrefs.playbackRate === 1}
+                  onClick={() => handleSpeedChange(1)}
+                  className={`min-h-[44px] px-3 py-1.5 font-mono text-xs tabular-nums rounded-md transition-colors whitespace-nowrap ${
+                    devicePrefs.playbackRate === 1
+                      ? 'bg-[#1D2B3A] text-white font-semibold'
+                      : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                  }`}
+                >
+                  1×
+                </button>
+              </div>
+            </div>
+
+            {isChunkMode && activeChunk && (
+              <p className="text-[11px] text-[#8B9BB0] font-mono tabular-nums">
+                {activeChunk.sentenceCount === 1 ? '1 sentence' : `${activeChunk.sentenceCount} sentences`} ·{' '}
+                {completedChunkCount} of {totalChunks} chunks translated
+              </p>
+            )}
+
+            {tts.blocked && (
+              <button
+                type="button"
+                onClick={tts.playBlocked}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-[#D99B26]/50 bg-[#D99B26]/10 text-xs font-medium text-[#F3C669] hover:bg-[#D99B26]/20"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Tap to enable audio playback</span>
+              </button>
+            )}
+          </div>
+
+          {/* Compact Secondary Options Row (below audio bar): Show/Hide Script + Direction */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <button
               type="button"
+              data-testid="interp-toggle-script"
               onClick={() => setBlindMode((b) => !b)}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#94A3B8] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap"
             >
               {blindMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
               <span>{blindMode ? 'Show Script' : 'Hide Script'}</span>
             </button>
 
             <div
-              className="flex items-center rounded-lg bg-[#0B1117] p-0.5 border border-[#23303E] ml-auto"
+              className="flex items-center rounded-lg bg-[#0B1117] p-0.5 border border-[#23303E]"
               role="group"
               aria-label="Translation direction"
             >
               <button
                 type="button"
-                onClick={() => setDirection('target_to_en')}
+                onClick={() => handleDirectionChange('target_to_en')}
                 aria-pressed={direction === 'target_to_en'}
                 className={`min-h-[44px] px-2.5 py-1.5 text-xs rounded-md whitespace-nowrap ${
                   direction === 'target_to_en' ? 'bg-[#1D2B3A] text-white font-medium' : 'text-[#8B9BB0]'
@@ -464,7 +795,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setDirection('en_to_target')}
+                onClick={() => handleDirectionChange('en_to_target')}
                 aria-pressed={direction === 'en_to_target'}
                 className={`min-h-[44px] px-2.5 py-1.5 text-xs rounded-md whitespace-nowrap ${
                   direction === 'en_to_target' ? 'bg-[#1D2B3A] text-white font-medium' : 'text-[#8B9BB0]'
@@ -475,61 +806,159 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
             </div>
           </div>
 
+          {/* Optional Revealed Script (shows active chunk only in Chunk mode so upcoming lines aren't spoiled) */}
           {!blindMode && (
-            <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-4 space-y-1.5">
+            <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-4 space-y-2">
               <div className="flex items-center justify-between text-xs text-[#7D8FA3]">
-                <span>Source Script</span>
+                <span>
+                  {isChunkMode ? `Chunk ${safeChunkIndex + 1} of ${totalChunks} Script` : 'Source Script'}
+                </span>
                 <button
                   type="button"
-                  onClick={handleTogglePlayback}
+                  onClick={handlePlayPauseResume}
                   className="inline-flex items-center gap-1 text-[#CBD5E1] hover:text-[#F3C669]"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  <span>{tts.isSpeaking ? 'Stop' : 'Play'}</span>
+                  <span>{tts.isSpeaking && !tts.isPaused ? 'Pause' : tts.isPaused ? 'Resume' : 'Play'}</span>
                 </button>
               </div>
-              <p className="text-sm text-[#E6EDF3] leading-relaxed">{briefing.briefingText}</p>
+              {isChunkMode ? (
+                <div className="space-y-2 text-sm leading-relaxed">
+                  {chunks.slice(0, safeChunkIndex).map((prevChunk) => (
+                    <p key={prevChunk.index} className="text-[#7D8FA3]">
+                      {prevChunk.text}
+                    </p>
+                  ))}
+                  {activeChunk && (
+                    <p className="pl-3 border-l-2 border-[#D99B26] text-[#F8FAFC] font-medium">
+                      {activeChunk.text}
+                    </p>
+                  )}
+                  {safeChunkIndex < totalChunks - 1 && (
+                    <p className="text-xs text-[#94A3B8]">
+                      {totalChunks - 1 - safeChunkIndex} upcoming{' '}
+                      {totalChunks - 1 - safeChunkIndex === 1 ? 'chunk' : 'chunks'} hidden until you advance.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[#E6EDF3] leading-relaxed">{briefing.briefingText}</p>
+              )}
             </div>
           )}
 
-          {/* Quick Notes Scratchpad */}
-          <div className="space-y-2.5 pt-4 border-t border-[#23303E]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="interp-scratchpad" className="text-xs font-semibold text-[#E6EDF3]">
-                Quick Notes (optional while listening)
-              </label>
-              <div className="flex flex-wrap items-center gap-1">
-                {CHUNKING_SYMBOLS.map((item) => (
-                  <button
-                    key={item.symbol}
-                    type="button"
-                    title={item.label}
-                    aria-label={`Insert ${item.label} symbol`}
-                    onClick={() =>
-                      setChunkNotes((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${item.symbol} `)
-                    }
-                    className="min-h-[44px] min-w-[44px] px-2 py-1 rounded border border-[#23303E] bg-[#0B1117] text-xs text-[#CBD5E1] hover:border-[#D99B26] hover:text-[#F3C669] transition-colors"
-                  >
-                    {item.symbol}
-                  </button>
-                ))}
+          {/* Optional & Finger-Friendly Scratchpad (Draw | Type | Paper Hide) */}
+          <div className="pt-4 border-t border-[#23303E] space-y-3">
+            {devicePrefs.scratchpadMode === 'paper' ? (
+              <div
+                data-testid="interp-paper-notes-bar"
+                className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[#7D8FA3]" aria-hidden="true" />
+                  <span>Using paper notes (scratchpad hidden)</span>
+                </span>
+                <button
+                  type="button"
+                  data-testid="interp-show-scratchpad"
+                  onClick={() => setScratchpadMode('draw')}
+                  className="min-h-[44px] px-3 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs font-medium text-[#CBD5E1] hover:text-white hover:border-[#35495E] transition-colors whitespace-nowrap"
+                >
+                  Show scratchpad
+                </button>
               </div>
-            </div>
-            <textarea
-              id="interp-scratchpad"
-              rows={3}
-              value={chunkNotes}
-              onChange={(e) => setChunkNotes(e.target.value)}
-              placeholder="Jot down key numbers, names, → causes, ≠ caveats, or deadlines while listening (or use paper)…"
-              className="w-full rounded-lg border border-[#23303E] bg-[#0B1117] px-3.5 py-2.5 font-mono text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26] leading-relaxed"
-            />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#E6EDF3]">Scratchpad (optional)</span>
+                  <div
+                    role="group"
+                    aria-label="Scratchpad mode"
+                    className="inline-flex items-center rounded-lg bg-[#0B1117] p-0.5 border border-[#23303E]"
+                  >
+                    <button
+                      type="button"
+                      data-testid="interp-pad-draw"
+                      aria-pressed={devicePrefs.scratchpadMode === 'draw'}
+                      onClick={() => setScratchpadMode('draw')}
+                      className={`inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                        devicePrefs.scratchpadMode === 'draw'
+                          ? 'bg-[#1D2B3A] text-[#F3C669] font-semibold'
+                          : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                      }`}
+                    >
+                      <PenLine className="w-3.5 h-3.5 shrink-0" />
+                      <span>Draw</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="interp-pad-type"
+                      aria-pressed={devicePrefs.scratchpadMode === 'type'}
+                      onClick={() => setScratchpadMode('type')}
+                      className={`inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                        devicePrefs.scratchpadMode === 'type'
+                          ? 'bg-[#1D2B3A] text-white font-semibold'
+                          : 'text-[#8B9BB0] hover:text-[#CBD5E1]'
+                      }`}
+                    >
+                      <Keyboard className="w-3.5 h-3.5 shrink-0" />
+                      <span>Type</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="interp-pad-paper"
+                      aria-pressed={false}
+                      onClick={() => setScratchpadMode('paper')}
+                      className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 text-xs rounded-md text-[#8B9BB0] hover:text-[#CBD5E1] transition-colors whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Paper (Hide)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {devicePrefs.scratchpadMode === 'draw' ? (
+                  <FingerScratchpad resetKey={`${briefing.id}-${drawResetCounter}`} />
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Shorthand symbols">
+                      {SHORTHAND_SYMBOLS.map((item) => (
+                        <button
+                          key={item.symbol}
+                          type="button"
+                          title={item.description}
+                          aria-label={`Insert ${item.shortLabel} (${item.symbol})`}
+                          onClick={() =>
+                            setChunkNotes((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${item.symbol} `)
+                          }
+                          className="inline-flex items-center gap-1 min-h-[44px] px-2.5 py-1.5 rounded-lg border border-[#23303E] bg-[#0B1117] text-xs text-[#CBD5E1] hover:border-[#D99B26] hover:text-[#F3C669] transition-colors whitespace-nowrap"
+                        >
+                          <span className="font-mono text-[#F3C669]">{item.symbol}</span>
+                          <span>{item.shortLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      id="interp-scratchpad"
+                      rows={3}
+                      value={chunkNotes}
+                      onChange={(e) => setChunkNotes(e.target.value)}
+                      placeholder="Jot down key numbers, names, → causes, ≠ caveats, or ⏱ deadlines while listening…"
+                      className="w-full rounded-lg border border-[#23303E] bg-[#0B1117] px-3.5 py-2.5 font-mono text-xs text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26] leading-relaxed"
+                    />
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
-          {/* Direct Voice Translation Capture + Live Mic Bar */}
+          {/* Step 2: Speak or Type Your Translation */}
           <div className="space-y-2.5 pt-4 border-t border-[#23303E]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="interp-rendition" className="text-xs font-semibold text-[#E6EDF3]">
-                Your Translation ({targetOutputLangLabel})
+                {isChunkMode
+                  ? `Chunk ${safeChunkIndex + 1} of ${totalChunks} Translation (${targetOutputLangLabel})`
+                  : `Your Translation (${targetOutputLangLabel})`}
               </label>
               <button
                 type="button"
@@ -547,7 +976,13 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                   <Mic className="w-3.5 h-3.5 text-[#D99B26]" />
                 )}
                 <span>
-                  {voice.isCapturing ? 'Stop & Transcribe' : renditionText.trim() ? 'Re-speak' : 'Speak Translation'}
+                  {voice.isCapturing
+                    ? 'Stop & Transcribe'
+                    : activeRenditionValue.trim()
+                      ? 'Re-speak'
+                      : isChunkMode
+                        ? `Speak Chunk ${safeChunkIndex + 1}`
+                        : 'Speak Translation'}
                 </span>
               </button>
             </div>
@@ -582,16 +1017,37 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
 
             <textarea
               id="interp-rendition"
-              rows={4}
-              value={renditionText}
+              rows={isChunkMode ? 3 : 4}
+              value={activeRenditionValue}
               disabled={voice.isTranscribing}
-              onChange={(e) => {
-                setRenditionText(e.target.value);
-                if (interpEval) setInterpEval(null);
-              }}
-              placeholder={`Speak your ${targetOutputLangLabel} translation aloud using the button below, or type it here…`}
+              onChange={(e) => handleRenditionChange(e.target.value)}
+              placeholder={
+                isChunkMode
+                  ? `Speak or type your ${targetOutputLangLabel} translation for chunk ${safeChunkIndex + 1}…`
+                  : `Speak your ${targetOutputLangLabel} translation aloud using the button below, or type it here…`
+              }
               className="w-full rounded-lg border border-[#23303E] bg-[#0B1117] px-3.5 py-2.5 text-sm text-[#E6EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#D99B26] disabled:opacity-60 leading-relaxed"
             />
+
+            {isChunkMode && completedChunkCount > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B9BB0]">
+                <span>
+                  {completedChunkCount === totalChunks
+                    ? 'All chunks translated — ready to grade the full briefing.'
+                    : `${completedChunkCount} of ${totalChunks} chunks saved (combined automatically when you check).`}
+                </span>
+                {safeChunkIndex < totalChunks - 1 && (
+                  <button
+                    type="button"
+                    onClick={handleGradeInterp}
+                    disabled={interpLoading}
+                    className="text-[#7DD3FC] hover:underline font-medium whitespace-nowrap"
+                  >
+                    Grade now
+                  </button>
+                )}
+              </div>
+            )}
 
             {displayError && (
               <p role="alert" className="text-xs text-[#F87171]">
@@ -603,7 +1059,9 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
             <div className="hidden md:flex flex-wrap items-center gap-3 pt-1">
               {renderPrimaryAction(false)}
 
-              {(workflowStep === 'ready_to_check' || workflowStep === 'reviewed') && (
+              {(workflowStep === 'ready_to_check' ||
+                workflowStep === 'ready_for_next_chunk' ||
+                workflowStep === 'reviewed') && (
                 <button
                   type="button"
                   onClick={handleStartSpeaking}
@@ -615,7 +1073,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
                 </button>
               )}
 
-              {workflowStep === 'reviewed' && renditionText.trim() && (
+              {workflowStep === 'reviewed' && effectiveSubmissionText && (
                 <button
                   type="button"
                   onClick={handleGradeInterp}
@@ -709,7 +1167,7 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
           {workflowStep === 'ready_to_speak' && (
             <button
               type="button"
-              onClick={handleTogglePlayback}
+              onClick={() => handlePlayFromStart()}
               aria-label="Replay briefing audio"
               className="inline-flex items-center justify-center gap-1.5 min-h-[52px] px-3.5 rounded-xl border border-[#23303E] bg-[#111922] text-xs font-medium text-[#CBD5E1] hover:text-white shrink-0 whitespace-nowrap"
             >
@@ -717,7 +1175,9 @@ export const InterpretationPanel: React.FC<InterpretationPanelProps> = ({
               <span>Replay</span>
             </button>
           )}
-          {(workflowStep === 'ready_to_check' || workflowStep === 'reviewed') && (
+          {(workflowStep === 'ready_to_check' ||
+            workflowStep === 'ready_for_next_chunk' ||
+            workflowStep === 'reviewed') && (
             <button
               type="button"
               onClick={handleStartSpeaking}

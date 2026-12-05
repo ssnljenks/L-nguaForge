@@ -196,3 +196,92 @@ test('describeNaturalFetchError and describeNaturalPlaybackError map stage failu
   );
   assert.equal(describeNaturalPlaybackError(new DOMException('bad audio', 'EncodingError')), 'audio decoding failed');
 });
+
+test('pauseNaturalAudio suspends the stall watchdog, setNaturalPlaybackRate updates speed live, and resume finishes cleanly', async () => {
+  const {
+    isNaturalAudioPaused,
+    pauseNaturalAudio,
+    resetSharedAudioForTests,
+    resumeNaturalAudio,
+    setNaturalPlaybackRate,
+    stopNaturalAudio,
+  } = await import('./ttsService');
+
+  const holder: {audio: FakePausableAudio | null} = {audio: null};
+  class FakePausableAudio {
+    src = '';
+    muted = false;
+    volume = 1;
+    playbackRate = 1;
+    preload = '';
+    currentTime = 0;
+    ended = false;
+    paused = true;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onplay: (() => void) | null = null;
+    constructor() {
+      holder.audio = this;
+    }
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  }
+
+  const g = globalThis as unknown as {Audio?: unknown};
+  const realAudio = g.Audio;
+  resetSharedAudioForTests();
+  g.Audio = FakePausableAudio;
+
+  let blockedCount = 0;
+  let endedCount = 0;
+
+  try {
+    playNaturalAudioBlob(
+      'blob:pause-test',
+      1,
+      {
+        onBlocked: () => {
+          blockedCount += 1;
+        },
+        onEnd: () => {
+          endedCount += 1;
+        },
+      },
+      {startTimeoutMs: 40, progressCheckMs: 50}
+    );
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(pauseNaturalAudio(), true);
+    assert.equal(isNaturalAudioPaused(), true);
+    assert.equal(holder.audio?.paused, true);
+
+    // Wait well past progressCheckMs while paused: must NOT trigger onBlocked!
+    await new Promise((r) => setTimeout(r, 90));
+    assert.equal(blockedCount, 0);
+
+    // Adjust playback rate live while paused
+    setNaturalPlaybackRate(0.85);
+    assert.equal(holder.audio?.playbackRate, 0.85);
+
+    // Resume and advance currentTime, then finish
+    assert.equal(resumeNaturalAudio(), true);
+    assert.equal(isNaturalAudioPaused(), false);
+    assert.equal(holder.audio?.paused, false);
+    if (holder.audio) {
+      holder.audio.currentTime = 1.2;
+      holder.audio.ended = true;
+      holder.audio.onended?.();
+    }
+    assert.equal(endedCount, 1);
+    assert.equal(blockedCount, 0);
+  } finally {
+    stopNaturalAudio();
+    resetSharedAudioForTests();
+    g.Audio = realAudio;
+  }
+});
