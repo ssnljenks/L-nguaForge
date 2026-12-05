@@ -3,7 +3,8 @@ import type {VocabItem} from '../../src/types';
 import {expect, gotoTab, test} from '../support';
 
 /**
- * Data safety (REVIEW-2026-12-05): a write that fails because storage is full is never ignored.
+ * Data safety (REVIEW-2026-12-05): a change is never lost because another tab wrote stale data over it, and a write
+ * that fails because storage is full is never ignored.
  */
 
 const SEED: VocabItem[] = [
@@ -84,6 +85,33 @@ const clearFiller = (page: Page) =>
   page.evaluate(() => {
     for (const key of Object.keys(localStorage)) if (key.startsWith('e2e_filler_')) localStorage.removeItem(key);
   });
+
+test('two tabs: a word added in one tab survives a change made in the other', async ({page, context}) => {
+  await seedVocab(page);
+  await page.goto('/');
+  await openAllVocab(page);
+  await expect(page.getByRole('main')).toContainText('ir al grano');
+
+  // A second tab (or the installed app) open on the same deck.
+  const other = await context.newPage();
+  await other.goto('/');
+  await openAllVocab(other);
+  await expect(other.getByRole('main')).toContainText('ir al grano');
+
+  // Tab 1 saves a new word; tab 2 then deletes an unrelated one from its own copy of the deck.
+  await addWord(page, 'cabe destacar que', 'it should be highlighted that');
+  await expect(page.getByRole('main')).toContainText('cabe destacar que');
+  await expect(other.getByRole('main')).toContainText('cabe destacar que');
+  await other.getByRole('button', {name: 'Delete ir al grano'}).click();
+
+  // Before the fix, tab 2 wrote its stale deck back and the new word was gone.
+  await expect.poll(() => storedTerms(page)).toEqual(['cabe destacar que', 'no obstante']);
+  await page.reload();
+  await openAllVocab(page);
+  await expect(page.getByRole('main')).toContainText('cabe destacar que');
+  await expect(page.getByRole('main')).not.toContainText('ir al grano');
+  await other.close();
+});
 
 test('storage full: caches are dropped to make room and the new word is saved', async ({page}) => {
   await seedVocab(page);

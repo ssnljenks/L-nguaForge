@@ -146,7 +146,13 @@ const sanitizeStoredConfig = sanitizeMissionConfig(DEFAULT_MISSION_CONFIG);
 const sanitizeBool = (raw: unknown): boolean | undefined => (typeof raw === 'boolean' ? raw : undefined);
 
 export default function App() {
-  const [activeTab, setActiveTab] = useLocalStorage<ModuleTab>('linguaforge_active_tab_v3', 'today', sanitizeActiveTab);
+  const [activeTab, setActiveTab] = useLocalStorage<ModuleTab>(
+    'linguaforge_active_tab_v3',
+    'today',
+    sanitizeActiveTab,
+    [],
+    {syncAcrossTabs: false}
+  );
   const [testPrepView, setTestPrepView] = useState<TestPrepView>('opi');
   const [opiCallActive, setOpiCallActive] = useState(false);
   const [missionSheetOpen, setMissionSheetOpen] = useState(false);
@@ -246,10 +252,13 @@ export default function App() {
     setTabIntroOpen(activeTab);
   };
 
+  // Not synced across tabs: a language change remounts the open module and would end a call in the other tab.
   const [config, setConfig] = useLocalStorage<MissionConfig>(
     'linguaforge_config_v1',
     DEFAULT_MISSION_CONFIG,
-    sanitizeStoredConfig
+    sanitizeStoredConfig,
+    [],
+    {syncAcrossTabs: false}
   );
 
   // Every API request carries the Work focus setting (REVIEW H-3).
