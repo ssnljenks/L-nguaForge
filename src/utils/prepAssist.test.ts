@@ -94,9 +94,10 @@ test('mergeFocusedRetryIntoTranscript prepends point retries and appends later p
 
 test('sanitizePrepDevicePrefs validates booleans and falls back safely', () => {
   assert.equal(sanitizePrepDevicePrefs(null), undefined);
-  assert.deepEqual(
-    sanitizePrepDevicePrefs({thinkTimeEnabled: true, phaseCuesEnabled: false, showStarters: false}),
-    {thinkTimeEnabled: true, phaseCuesEnabled: false, showStarters: false}
-  );
+  assert.deepEqual(sanitizePrepDevicePrefs({thinkTimeEnabled: true, phaseCuesEnabled: false, showStarters: false}), {
+    thinkTimeEnabled: true,
+    phaseCuesEnabled: false,
+    showStarters: false,
+  });
   assert.deepEqual(sanitizePrepDevicePrefs({thinkTimeEnabled: 'yes', phaseCuesEnabled: 1}), DEFAULT_PREP_DEVICE_PREFS);
 });

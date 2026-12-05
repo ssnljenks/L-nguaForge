@@ -148,7 +148,10 @@ test('Lab: Translate a Briefing supports Chunk-by-Chunk warm-up, 0.85x speed, an
 
   await expect(page.getByTestId('interp-chunk-stepper')).toContainText('Chunk 2 /');
   await page.locator('#interp-rendition').fill('Second chunk translated clearly.');
-  await page.getByRole('button', {name: /Grade now|Check Translation/i}).first().click();
+  await page
+    .getByRole('button', {name: /Grade now|Check Translation/i})
+    .first()
+    .click();
 
   await expect(page.getByRole('heading', {name: 'Translation Accuracy Review'})).toBeVisible();
 });

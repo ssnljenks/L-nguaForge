@@ -524,11 +524,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
           )}
           <span>
-            {prepLoading
-              ? 'Checking Answer…'
-              : focusedRetryPhase
-                ? 'Grade Updated Answer'
-                : 'Check My 90s Answer'}
+            {prepLoading ? 'Checking Answer…' : focusedRetryPhase ? 'Grade Updated Answer' : 'Check My 90s Answer'}
           </span>
         </button>
       );
@@ -680,8 +676,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
             <p className="text-lg sm:text-xl font-medium text-[#F8FAFC] leading-relaxed">{prepPrompt.promptTarget}</p>
             <p className="text-xs text-[#94A3B8]">{prepPrompt.promptEnglish}</p>
             <p className="text-xs text-[#8B9BB0] pt-1">
-              Helpful connectors:{' '}
-              <span className="text-[#CBD5E1]">{prepPrompt.recommendedConnectors.join(' · ')}</span>
+              Helpful connectors: <span className="text-[#CBD5E1]">{prepPrompt.recommendedConnectors.join(' · ')}</span>
             </p>
           </div>
 
@@ -693,9 +688,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
                 data-testid="prep-toggle-think-time"
                 aria-pressed={devicePrefs.thinkTimeEnabled}
                 disabled={isThinking || isRecordingActive}
-                onClick={() =>
-                  setDevicePrefs((prev) => ({...prev, thinkTimeEnabled: !prev.thinkTimeEnabled}))
-                }
+                onClick={() => setDevicePrefs((prev) => ({...prev, thinkTimeEnabled: !prev.thinkTimeEnabled}))}
                 className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-45 ${
                   devicePrefs.thinkTimeEnabled
                     ? 'border-[#D99B26]/60 bg-[#D99B26]/12 text-[#F3C669]'
@@ -797,9 +790,7 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
 
               {(isRecordingActive || prepElapsed > 0) && (
                 <div className="text-right shrink-0">
-                  <p className="text-xs text-[#8B9BB0]">
-                    Time / {formatSecondsClock(targetDurationSeconds)}
-                  </p>
+                  <p className="text-xs text-[#8B9BB0]">Time / {formatSecondsClock(targetDurationSeconds)}</p>
                   <p
                     data-testid="prep-timer-display"
                     className="font-mono text-2xl sm:text-3xl font-bold text-[#F8FAFC] tabular-nums"
@@ -903,7 +894,10 @@ export const PrepMonologuePanel: React.FC<PrepMonologuePanelProps> = ({
 
             {/* Optional Tappable Sentence-Starter Chips under the active/selected phase */}
             {devicePrefs.showStarters && (
-              <div className="rounded-lg border border-[#23303E] bg-[#0B1117] p-3 space-y-2.5" data-testid="prep-starter-chips">
+              <div
+                className="rounded-lg border border-[#23303E] bg-[#0B1117] p-3 space-y-2.5"
+                data-testid="prep-starter-chips"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#CBD5E1]">
                     Sentence starters for <span className="text-[#F3C669]">{displayedPhase.title}</span>

@@ -50,12 +50,7 @@ export function getPrepStepNumber(step: PrepWorkflowStep): 1 | 2 | 3 {
 }
 
 export function getInterpStepNumber(step: InterpWorkflowStep): 1 | 2 | 3 {
-  if (
-    step === 'ready_to_speak' ||
-    step === 'recording' ||
-    step === 'transcribing' ||
-    step === 'ready_for_next_chunk'
-  ) {
+  if (step === 'ready_to_speak' || step === 'recording' || step === 'transcribing' || step === 'ready_for_next_chunk') {
     return 2;
   }
   if (step === 'ready_to_check' || step === 'reviewed') return 3;
