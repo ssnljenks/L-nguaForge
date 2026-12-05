@@ -253,6 +253,61 @@ export async function gradeInterpretation(params: {
   return postJson('/api/lab/grade-interp', params);
 }
 
+/** Sends a recorded 90s Speaking or Briefing Translation clip to Gemini Transcribe on the server. */
+export async function transcribeLabSpeech(params: {
+  blob: Blob;
+  language: TargetLanguage;
+  dialect: string;
+  spokenLanguage?: 'target' | 'en';
+  signal?: AbortSignal;
+}): Promise<{transcript: string}> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error("You're offline. Voice transcription needs a connection — you can type your response meanwhile.");
+  }
+  const query = new URLSearchParams({
+    language: params.language,
+    dialect: params.dialect,
+    ...(params.spokenLanguage ? {spokenLanguage: params.spokenLanguage} : {}),
+  });
+  const contentType = params.blob.type?.trim() || 'audio/webm';
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 35_000);
+  const onCallerAbort = () => controller.abort();
+  params.signal?.addEventListener('abort', onCallerAbort, {once: true});
+
+  try {
+    const res = await fetch(`/api/lab/transcribe?${query.toString()}`, {
+      method: 'POST',
+      headers: {'Content-Type': contentType},
+      body: params.blob,
+      signal: controller.signal,
+    });
+    const raw = await res.text();
+    let parsed: {transcript?: unknown; error?: unknown} | null = null;
+    try {
+      parsed = raw ? (JSON.parse(raw) as {transcript?: unknown; error?: unknown}) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      const msg =
+        typeof parsed?.error === 'string' && parsed.error.trim()
+          ? parsed.error.trim()
+          : 'Could not transcribe your voice recording right now.';
+      throw new Error(msg);
+    }
+    return {transcript: typeof parsed?.transcript === 'string' ? parsed.transcript.trim() : ''};
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Voice transcription timed out. Try a shorter clip or edit/type your text below.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    params.signal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
 export async function sendFreeChatTurn(params: {
   language: TargetLanguage;
   dialect: string;

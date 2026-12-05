@@ -14,8 +14,8 @@ interface PrepInterpLabModuleProps {
 type LabMode = 'prep' | 'interp';
 
 const LAB_MODES: {id: LabMode; label: string}[] = [
-  {id: 'prep', label: '90s PREP Monologue'},
-  {id: 'interp', label: 'Consecutive Interp & Chunking'},
+  {id: 'prep', label: '90s Speaking (PREP)'},
+  {id: 'interp', label: 'Translate a Briefing'},
 ];
 
 export const PrepInterpLabModule: React.FC<PrepInterpLabModuleProps> = ({
@@ -38,23 +38,26 @@ export const PrepInterpLabModule: React.FC<PrepInterpLabModuleProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header + Sub-mode Segmented Control */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-[#23303E]">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-[#94A3B8]">
-            Structured Discourse &amp; Briefing Drills · {LANGUAGE_LABELS[config.language]} ({dialectInfo.short}) ·{' '}
-            {domainInfo.shortLabel}
+            {LANGUAGE_LABELS[config.language]} ({dialectInfo.short}) ·{' '}
+            {config.workFocusEnabled ? domainInfo.shortLabel : 'General Topics'}
           </p>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#F8FAFC]">
-            PREP Monologue &amp; Consecutive Interp Lab
+            Speaking &amp; Translation Drills
           </h1>
+          <p className="text-xs sm:text-sm text-[#94A3B8]">
+            Practice organizing a 90-second spoken answer or translating a short briefing aloud.
+          </p>
         </div>
 
         <div
-          className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-[#111922] border border-[#23303E] w-full sm:w-auto"
+          className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-[#111922] border border-[#23303E] w-full sm:w-auto shrink-0"
           role="tablist"
-          aria-label="Lab mode"
+          aria-label="Drill mode"
         >
           {LAB_MODES.map((mode) => (
             <button
@@ -65,7 +68,7 @@ export const PrepInterpLabModule: React.FC<PrepInterpLabModuleProps> = ({
               aria-controls={`lab-panel-${mode.id}`}
               aria-selected={subMode === mode.id}
               onClick={() => switchMode(mode.id)}
-              className={`min-h-[44px] px-2.5 sm:px-4 py-2 text-xs font-medium rounded-md transition-colors text-center leading-tight sm:whitespace-nowrap ${
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 text-xs font-medium rounded-md transition-colors text-center leading-tight whitespace-nowrap shrink-0 ${
                 subMode === mode.id ? 'bg-[#D99B26] text-[#0B1117] font-semibold' : 'text-[#94A3B8] hover:text-white'
               }`}
             >

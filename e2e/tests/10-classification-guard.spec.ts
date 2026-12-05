@@ -50,14 +50,14 @@ test('PREP: a portion-marked monologue is rejected before grading; normal text i
   await checkScreen(page, testInfo, '27-prep-lab');
 
   await transcript.fill('(S) El patrullaje conjunto se realizó en la zona norte.\n(C) Detalles del operativo.');
-  await page.getByRole('button', {name: 'Grade PREP Structure'}).click();
+  await page.getByRole('button', {name: 'Check My 90s Answer'}).click();
   await expect(page.getByRole('alert')).toHaveText(REJECT);
   expect(await modelCalls(request, 'lab-prep-grade.json')).toBe(0);
 
   await transcript.fill(
     'Creo que la ciudad debería limitar los autos. Option (A) is cheaper: más ciclovías. No obstante, hay que escuchar a los comerciantes.'
   );
-  await page.getByRole('button', {name: 'Grade PREP Structure'}).click();
+  await page.getByRole('button', {name: 'Check My 90s Answer'}).click();
   await expect(page.getByRole('main')).toContainText(
     'Por consiguiente, es fundamental que la ciudad actúe con prudencia.'
   );
