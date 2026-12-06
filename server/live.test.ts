@@ -288,10 +288,11 @@ test('Talk notes are capped per connection, with one in flight at a time (REVIEW
   ws.close();
 });
 
-test('Talk live session enforces tutor gender-matched voice, strict language lock, and noisy VAD config', async () => {
+test('Talk live session enforces tutor gender-matched voice, strict language lock, and unified Hands-Free VAD config', async () => {
   const {fake, url, origin} = await startBridge({maxLiveSessionsPerIp: 6});
 
   // Mateo (male) must get male voice Fenrir even if client sends female voice Zephyr.
+  // Legacy micSensitivity fields are accepted for backwards compatibility and map to the unified Hands-Free VAD.
   const mateoConn = await connect(url, origin);
   mateoConn.ws.send(
     JSON.stringify({
@@ -307,16 +308,51 @@ test('Talk live session enforces tutor gender-matched voice, strict language loc
   const mateoCfg = fake.connectCalls[0].config;
   assert.equal(mateoCfg.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName, 'Fenrir');
   assert.equal(mateoConn.received.json[0]?.voiceName, 'Fenrir');
-  assert.equal(mateoConn.received.json[0]?.micSensitivity, 'noisy');
   assert.equal(
     mateoCfg.realtimeInputConfig?.automaticActivityDetection?.startOfSpeechSensitivity,
     StartSensitivity.START_SENSITIVITY_LOW
   );
-  assert.equal(mateoCfg.realtimeInputConfig?.activityHandling, ActivityHandling.NO_INTERRUPTION);
+  assert.equal(mateoCfg.realtimeInputConfig?.activityHandling, ActivityHandling.START_OF_ACTIVITY_INTERRUPTS);
   assert.match(mateoCfg.systemInstruction ?? '', /STRICT LANGUAGE LOCK/);
   assert.match(mateoCfg.systemInstruction ?? '', /NEVER switch to French/);
   assert.match(mateoCfg.systemInstruction ?? '', /BACKGROUND NOISE RULE/);
   assert.match(mateoCfg.systemInstruction ?? '', /male local tutor/);
+
+  // Explicit Tap-to-Interrupt suppresses trailing audio/transcript from an in-flight model turn until turnComplete.
+  fake.emit({
+    serverContent: {
+      modelTurn: {parts: [{inlineData: {data: Buffer.from([1, 2, 3, 4]).toString('base64')}}]},
+      outputTranscription: {text: 'Primera parte '},
+    },
+  });
+  await waitFor(() => mateoConn.received.json.some((m) => m.type === 'output_transcript'), 'first transcript');
+
+  mateoConn.ws.send(JSON.stringify({type: 'interrupt'}));
+  await new Promise((r) => setTimeout(r, 15));
+
+  const audioCountBefore = mateoConn.received.json.filter((m) => m.type === 'audio').length;
+  const transcriptCountBefore = mateoConn.received.json.filter((m) => m.type === 'output_transcript').length;
+  fake.emit({
+    serverContent: {
+      modelTurn: {parts: [{inlineData: {data: Buffer.from([5, 6, 7, 8]).toString('base64')}}]},
+      outputTranscription: {text: 'texto tardío que debe ignorarse'},
+    },
+  });
+  fake.emit({serverContent: {turnComplete: true}});
+  await waitFor(() => mateoConn.received.json.some((m) => m.type === 'turn_complete'), 'aborted turn_complete');
+  assert.equal(mateoConn.received.json.filter((m) => m.type === 'audio').length, audioCountBefore);
+  assert.equal(mateoConn.received.json.filter((m) => m.type === 'output_transcript').length, transcriptCountBefore);
+
+  // Subsequent turn after turnComplete flows through normally.
+  fake.emit({
+    serverContent: {
+      outputTranscription: {text: 'Respuesta nueva'},
+    },
+  });
+  await waitFor(
+    () => mateoConn.received.json.some((m) => m.type === 'output_transcript' && m.text === 'Respuesta nueva'),
+    'next turn transcript'
+  );
   mateoConn.ws.close();
 
   // Valeria (female) must get female voice Kore even if client sends male voice Fenrir.
@@ -328,7 +364,6 @@ test('Talk live session enforces tutor gender-matched voice, strict language loc
       dialect: 'colombian_andean',
       tutorId: 'es-med-valeria',
       voiceName: 'Fenrir',
-      micSensitivity: 'balanced',
     })
   );
   await waitFor(() => valeriaConn.received.json.some((m) => m.type === 'ready'), 'valeria ready');

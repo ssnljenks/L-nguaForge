@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getLiveMicSensitivityOption,
+  getLiveInputModeOption,
   getServerVadConfig,
+  HANDS_FREE_MIC_PROFILE,
+  HANDS_FREE_SERVER_VAD,
   LiveMicGate,
-  MIC_GATE_PROFILES,
+  normalizeLiveInputMode,
   normalizeLiveMicSensitivity,
 } from './liveMicGate.ts';
 
@@ -21,31 +23,41 @@ function isAllZero(buf: Int16Array): boolean {
   return true;
 }
 
-test('normalizeLiveMicSensitivity defaults invalid inputs to balanced', () => {
+test('unified Hands-Free profile disables AGC and uses consistent server VAD', () => {
+  assert.equal(HANDS_FREE_MIC_PROFILE.autoGainControl, false);
+  assert.equal(HANDS_FREE_SERVER_VAD.startSensitivity, 'low');
+  assert.equal(HANDS_FREE_SERVER_VAD.endSensitivity, 'low');
+  assert.equal(HANDS_FREE_SERVER_VAD.allowInterruption, true);
+
+  // Legacy sensitivity strings still normalize cleanly for saved backups, and all map to the unified VAD.
   assert.equal(normalizeLiveMicSensitivity('quiet'), 'quiet');
   assert.equal(normalizeLiveMicSensitivity('balanced'), 'balanced');
   assert.equal(normalizeLiveMicSensitivity('noisy'), 'noisy');
-  assert.equal(normalizeLiveMicSensitivity('ultra'), 'balanced');
-  assert.equal(normalizeLiveMicSensitivity(undefined), 'balanced');
-  assert.equal(getLiveMicSensitivityOption('noisy').shortLabel, 'Outdoors');
+  assert.equal(normalizeLiveMicSensitivity('invalid'), 'balanced');
+  assert.deepEqual(getServerVadConfig('quiet'), HANDS_FREE_SERVER_VAD);
+  assert.deepEqual(getServerVadConfig('noisy'), HANDS_FREE_SERVER_VAD);
+
+  assert.equal(normalizeLiveInputMode('push_to_talk'), 'push_to_talk');
+  assert.equal(normalizeLiveInputMode('anything'), 'hands_free');
+  assert.equal(getLiveInputModeOption('hands_free').shortLabel, 'Hands-Free');
 });
 
-test('balanced gate blocks distant birdsong and single-frame chirps, passes real speech with hangover', () => {
-  const gate = new LiveMicGate('balanced');
+test('Hands-Free gate blocks room hum and single-frame clicks, passes normal speech with hangover', () => {
+  const gate = new LiveMicGate();
   const raw = makePcm(1500, 320);
 
-  // Ambient birdsong below openRms is muted to equal-length silence.
-  const ambient = gate.processFrame(raw, 0.012, false);
+  // Soft room hum below openRms is muted to equal-length digital silence.
+  const ambient = gate.processFrame(raw, 0.014, false);
   assert.equal(ambient.passed, false);
   assert.equal(ambient.output.length, raw.length);
   assert.equal(isAllZero(ambient.output), true);
 
-  // Single brief bird chirp spike above openRms does not open the gate (needs 2 sustained frames).
-  const chirp = gate.processFrame(raw, 0.045, false);
-  assert.equal(chirp.passed, false);
-  assert.equal(isAllZero(chirp.output), true);
+  // Single brief spike above openRms does not open the gate (needs 2 sustained frames).
+  const click = gate.processFrame(raw, 0.05, false);
+  assert.equal(click.passed, false);
+  assert.equal(isAllZero(click.output), true);
 
-  // Drop back to ambient resets onset count.
+  // Drop back resets onset count.
   assert.equal(gate.processFrame(raw, 0.008, false).passed, false);
 
   // Sustained speech (2 frames) opens the gate and forwards raw PCM.
@@ -54,8 +66,8 @@ test('balanced gate blocks distant birdsong and single-frame chirps, passes real
   assert.equal(opened.passed, true);
   assert.equal(opened.output, raw);
 
-  // Hangover keeps trailing syllables open for 6 frames, then closes cleanly to silence.
-  for (let i = 0; i < MIC_GATE_PROFILES.balanced.hangoverFrames; i++) {
+  // Hangover keeps trailing syllables open, then closes cleanly to silence.
+  for (let i = 0; i < HANDS_FREE_MIC_PROFILE.hangoverFrames; i++) {
     assert.equal(gate.processFrame(raw, 0.004, false).passed, true);
   }
   const closed = gate.processFrame(raw, 0.004, false);
@@ -63,53 +75,82 @@ test('balanced gate blocks distant birdsong and single-frame chirps, passes real
   assert.equal(isAllZero(closed.output), true);
 });
 
-test('balanced gate resists false barge-in while AI speaks until sustained loud speech', () => {
-  const gate = new LiveMicGate('balanced');
-  const raw = makePcm(2000, 320);
-
-  // Moderate background noise while AI speaks is blocked.
-  for (let i = 0; i < 5; i++) {
-    const res = gate.processFrame(raw, 0.04, true);
-    assert.equal(res.passed, false);
-    assert.equal(isAllZero(res.output), true);
-  }
-
-  // Brief loud noise (2 frames) still blocked; 3rd sustained frame barges in.
-  assert.equal(gate.processFrame(raw, 0.09, true).passed, false);
-  assert.equal(gate.processFrame(raw, 0.09, true).passed, false);
-  const barged = gate.processFrame(raw, 0.09, true);
-  assert.equal(barged.passed, true);
-  assert.equal(barged.output, raw);
-});
-
-test('noisy / outdoors mode disables AGC, blocks all barge-in while AI speaks, and sets server NO_INTERRUPTION', () => {
-  const gate = new LiveMicGate('noisy');
+test('Hands-Free echo shield blocks all speaker bleed while AI speaks and holds reverb cooldown after', () => {
+  const gate = new LiveMicGate();
   const raw = makePcm(4000, 320);
 
-  assert.equal(MIC_GATE_PROFILES.noisy.autoGainControl, false);
-  assert.equal(getServerVadConfig('noisy').allowInterruption, false);
-  assert.equal(getServerVadConfig('noisy').startSensitivity, 'low');
-  assert.equal(getServerVadConfig('balanced').allowInterruption, true);
-
-  // Even loud outdoor sounds never pass while AI is speaking.
-  for (let i = 0; i < 6; i++) {
-    const res = gate.processFrame(raw, 0.35, true);
+  // Even loud speaker output never leaks into outgoing PCM while AI is speaking.
+  for (let i = 0; i < 8; i++) {
+    const res = gate.processFrame(raw, 0.45, true);
     assert.equal(res.passed, false);
     assert.equal(isAllZero(res.output), true);
   }
 
-  // Once AI finishes speaking, clear close-mic voice opens the gate after 2 frames.
-  assert.equal(gate.processFrame(raw, 0.06, false).passed, false);
-  assert.equal(gate.processFrame(raw, 0.06, false).passed, true);
+  // Immediately after AI stops, room reverb cooldown holds digital silence for echoCooldownFrames.
+  for (let i = 0; i < HANDS_FREE_MIC_PROFILE.echoCooldownFrames; i++) {
+    const tail = gate.processFrame(raw, 0.12, false);
+    assert.equal(tail.passed, false);
+    assert.equal(isAllZero(tail.output), true);
+  }
+
+  // Once cooldown expires, normal user speech opens the gate after 2 frames.
+  assert.equal(gate.processFrame(raw, 0.04, false).passed, false);
+  const spoken = gate.processFrame(raw, 0.04, false);
+  assert.equal(spoken.passed, true);
+  assert.equal(spoken.output, raw);
 });
 
-test('switching sensitivity mid-call immediately updates noise shield behavior', () => {
-  const gate = new LiveMicGate('quiet');
-  const raw = makePcm(1000, 320);
+test('releaseForInterrupt clears echo cooldown immediately so user can speak right after tapping Interrupt', () => {
+  const gate = new LiveMicGate();
+  const raw = makePcm(2500, 320);
 
-  assert.equal(gate.processFrame(raw, 0.015, false).passed, true);
-  gate.setSensitivity('noisy');
-  assert.equal(gate.getSensitivity(), 'noisy');
-  assert.equal(gate.processFrame(raw, 0.015, false).passed, false);
-  assert.equal(gate.processFrame(raw, 0.25, true).passed, false);
+  // AI is actively speaking.
+  assert.equal(gate.processFrame(raw, 0.3, true).passed, false);
+
+  // User taps Interrupt -> cooldown is cleared immediately.
+  gate.releaseForInterrupt();
+
+  assert.equal(gate.processFrame(raw, 0.045, false).passed, false);
+  const spoken = gate.processFrame(raw, 0.045, false);
+  assert.equal(spoken.passed, true);
+  assert.equal(spoken.output, raw);
+});
+
+test('ambient noise detector flags sustained room noise without false positives during transcribed speech', () => {
+  const gate = new LiveMicGate();
+  const raw = makePcm(1200, 320);
+
+  // Long spoken monologue with periodic transcription updates never triggers noisy-room warning.
+  for (let i = 0; i < HANDS_FREE_MIC_PROFILE.ambientNoiseFrames + 15; i++) {
+    if (i % 10 === 5) gate.noteUserTranscript();
+    const res = gate.processFrame(raw, 0.045, false);
+    assert.equal(res.noisyRoom, false);
+  }
+
+  // Sustained ambient noise floor (e.g. car/TV/fan) with zero transcript triggers noisy-room banner.
+  gate.reset();
+  let flagged = false;
+  for (let i = 0; i < HANDS_FREE_MIC_PROFILE.ambientNoiseFrames; i++) {
+    const res = gate.processFrame(raw, 0.022, false);
+    flagged = res.noisyRoom;
+  }
+  assert.equal(flagged, true);
+  assert.equal(gate.isNoisyRoom(), true);
+});
+
+test('repeated un-transcribed noise bursts trigger noisy-room suggestion', () => {
+  const gate = new LiveMicGate();
+  const raw = makePcm(1800, 320);
+
+  for (let burst = 0; burst < HANDS_FREE_MIC_PROFILE.falseTriggerThreshold; burst++) {
+    // Open gate with brief noise burst (no transcript arrives).
+    gate.processFrame(raw, 0.05, false);
+    gate.processFrame(raw, 0.05, false);
+    // Let hangover expire and gate close.
+    for (let i = 0; i <= HANDS_FREE_MIC_PROFILE.hangoverFrames; i++) {
+      gate.processFrame(raw, 0.005, false);
+    }
+  }
+
+  assert.equal(gate.isNoisyRoom(), true);
 });

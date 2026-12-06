@@ -269,6 +269,8 @@ export function attachLiveBridge(
     let binaryAudio = false;
     let activeInputMode: LiveInputMode = 'hands_free';
     let manualActivityOpen = false;
+    let modelTurnInFlight = false;
+    let suppressCurrentModelTurn = false;
     let sessionTimer: NodeJS.Timeout | null = null;
     let activeTalkContext: TalkSessionContext | null = null;
     let activeOpiState: OpiLiveSessionState | null = null;
@@ -384,6 +386,14 @@ export function attachLiveBridge(
       if (activeInputMode !== 'push_to_talk') return;
       manualActivityOpen = false;
       currentUserTranscript = '';
+    };
+
+    const signalInterrupt = () => {
+      if (!liveSession || isClosing || activeInputMode !== 'hands_free') return;
+      if (modelTurnInFlight) {
+        suppressCurrentModelTurn = true;
+      }
+      currentTutorTranscript = '';
     };
 
     const signalRepeat = () => {
@@ -576,20 +586,37 @@ export function attachLiveBridge(
             onmessage: (message: LiveServerMessage) => {
               const content = message.serverContent;
               if (content?.inputTranscription?.text) {
+                suppressCurrentModelTurn = false;
                 currentUserTranscript = mergeTranscriptChunk(currentUserTranscript, content.inputTranscription.text);
                 sendJson({type: 'input_transcript', text: content.inputTranscription.text});
               }
               if (content?.outputTranscription?.text) {
-                currentTutorTranscript = mergeTranscriptChunk(currentTutorTranscript, content.outputTranscription.text);
-                sendJson({type: 'output_transcript', text: content.outputTranscription.text});
+                modelTurnInFlight = true;
+                if (!suppressCurrentModelTurn) {
+                  currentTutorTranscript = mergeTranscriptChunk(
+                    currentTutorTranscript,
+                    content.outputTranscription.text
+                  );
+                  sendJson({type: 'output_transcript', text: content.outputTranscription.text});
+                }
               }
               for (const part of content?.modelTurn?.parts ?? []) {
-                if (part.inlineData?.data) sendAudio(part.inlineData.data);
+                if (part.inlineData?.data) {
+                  modelTurnInFlight = true;
+                  if (!suppressCurrentModelTurn) sendAudio(part.inlineData.data);
+                }
               }
-              if (content?.interrupted) sendJson({type: 'interrupted'});
+              if (content?.interrupted) {
+                modelTurnInFlight = false;
+                suppressCurrentModelTurn = false;
+                sendJson({type: 'interrupted'});
+              }
               if (content?.turnComplete) {
+                const wasSuppressed = suppressCurrentModelTurn;
+                modelTurnInFlight = false;
+                suppressCurrentModelTurn = false;
                 sendJson({type: 'turn_complete'});
-                maybeHandleCompletedTurn();
+                if (!wasSuppressed) maybeHandleCompletedTurn();
               }
             },
             onerror: (err) => {
@@ -701,6 +728,9 @@ export function attachLiveBridge(
           return;
         case 'activity_cancel':
           signalActivityCancel();
+          return;
+        case 'interrupt':
+          signalInterrupt();
           return;
         case 'repeat':
           signalRepeat();

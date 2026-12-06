@@ -21,13 +21,9 @@ test('Talk: tutor + scene, live and typed turns, save a dotted word, wrap up int
 
   const transcript = page.getByTestId('talk-transcript-panel');
 
-  // Verify Mic sensitivity selector defaults to Balanced and switches cleanly to Outdoors.
-  await expect(page.getByTestId('talk-mic-sensitivity')).toBeVisible();
-  await expect(page.getByTestId('talk-mic-sensitivity-balanced')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('talk-mic-sensitivity-noisy').click();
-  await expect(page.getByTestId('talk-mic-sensitivity-noisy')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('talk-mic-sensitivity-balanced').click();
-  await expect(page.getByTestId('talk-mic-sensitivity-balanced')).toHaveAttribute('aria-pressed', 'true');
+  // Verify simplified voice mode: Hands-Free is default and no 3-tier Mic sensitivity picker appears.
+  await expect(page.getByTestId('talk-input-mode-hands_free')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('talk-mic-sensitivity')).toHaveCount(0);
 
   // Live voice over /ws/live (canned exchange) with Chromium's fake microphone.
   if (!isWebKit(testInfo)) {
@@ -128,16 +124,16 @@ test('Talk: Push-to-Talk mode toggle, persistence, tap-to-lock, hold-to-talk, an
     .first()
     .click();
 
-  // Hands-Free is default and shows Mic sensitivity.
+  // Hands-Free is default and never shows a 3-tier Mic sensitivity selector.
   await expect(page.getByTestId('talk-input-mode-hands_free')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('talk-mic-sensitivity')).toBeVisible();
+  await expect(page.getByTestId('talk-mic-sensitivity')).toHaveCount(0);
 
-  // Switch to Push-to-Talk -> hides Mic sensitivity.
+  // Switch to Push-to-Talk cleanly.
   await page.getByTestId('talk-input-mode-push_to_talk').click();
   await expect(page.getByTestId('talk-input-mode-push_to_talk')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('talk-mic-sensitivity')).toHaveCount(0);
 
-  // Persists across reload and stays in sync with Settings.
+  // Persists across reload and stays in sync with Settings (which also omits Mic sensitivity).
   await page.reload();
   await gotoTab(page, 'Talk');
   await page
@@ -150,6 +146,9 @@ test('Talk: Push-to-Talk mode toggle, persistence, tap-to-lock, hold-to-talk, an
   await openSettings(page);
   await expect(page.getByTestId('settings-live-input-mode')).toHaveValue('push_to_talk');
   await expect(page.getByTestId('settings-live-mic-sensitivity')).toHaveCount(0);
+  await page.getByTestId('settings-live-input-mode').selectOption('hands_free');
+  await expect(page.getByTestId('settings-live-mic-sensitivity')).toHaveCount(0);
+  await page.getByTestId('settings-live-input-mode').selectOption('push_to_talk');
   await page.getByRole('button', {name: 'Close settings'}).click();
 
   if (!isWebKit(testInfo)) {

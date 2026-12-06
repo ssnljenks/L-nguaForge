@@ -17,7 +17,7 @@ import type {
   VocabItem,
 } from '../types';
 import {getDialectInfo} from '../utils/ilrLogic';
-import {normalizeLiveInputMode, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
+import {normalizeLiveInputMode} from '../utils/liveMicGate';
 import {
   determineNextOpiStep,
   OPI_STANDARD_DURATION_SECONDS,
@@ -166,10 +166,6 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
   }, [inputMode]);
 
   useEffect(() => {
-    live.setMicSensitivity(normalizeLiveMicSensitivity(config.liveMicSensitivity));
-  }, [config.liveMicSensitivity, live]);
-
-  useEffect(() => {
     callActiveRef.current = callActive;
     onCallActiveChange?.(callActive);
   }, [callActive, onCallActiveChange]);
@@ -276,7 +272,6 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         language: config.language,
         dialect: dialectInfo.id,
         voiceName: config.liveVoice,
-        micSensitivity: config.liveMicSensitivity,
         inputMode: options.nextInputMode,
         opi: {
           focusLevel: effectiveFocus,
@@ -307,7 +302,6 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
       briefStory,
       callMode,
       config.language,
-      config.liveMicSensitivity,
       config.liveVoice,
       dialectInfo.id,
       focusLevel,
@@ -948,6 +942,8 @@ export const OpiSimulatorModule: React.FC<OpiSimulatorModuleProps> = ({
         onChangeDraft={setDraftResponse}
         onSendResponse={handleSendResponse}
         onToggleMute={live.toggleMute}
+        noisyRoomDetected={live.noisyRoomDetected}
+        onInterruptPartner={live.interruptPartner}
         inputMode={inputMode}
         onChangeInputMode={handleChangeInputMode}
         onPttStart={live.beginPushToTalkTurn}

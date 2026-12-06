@@ -1,5 +1,17 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {HelpCircle, Keyboard, Loader2, Mic, MicOff, PhoneOff, RefreshCw, RotateCcw, Send, Volume2} from 'lucide-react';
+import {
+  Hand,
+  HelpCircle,
+  Keyboard,
+  Loader2,
+  Mic,
+  MicOff,
+  PhoneOff,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Volume2,
+} from 'lucide-react';
 import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';
 import {getFunctionSpec, type IlrFunctionKey} from '../../data/ilrSpeakingLevels';
 import type {
@@ -15,6 +27,7 @@ import {formatSecondsClock, getDialectInfo, LANGUAGE_LABELS} from '../../utils/i
 import {buildWaveformBars, formatPhaseLabel} from '../../utils/opiLogic';
 import {resolveOpiCallStatusLine} from '../../utils/opiPushToTalk';
 import type {SaveVocabFn, useWordLookup} from '../../hooks/useWordLookup';
+import {NoisyRoomBanner} from '../shared/NoisyRoomBanner';
 import {TappableText} from '../shared/TappableText';
 import {WordLookupPopover} from '../shared/WordLookupPopover';
 import {PushToTalkButton, usePushToTalkController} from '../talk/PushToTalkControls';
@@ -67,6 +80,8 @@ interface OpiCallScreenProps {
   onChangeDraft: (value: string) => void;
   onSendResponse: (overrideText?: string) => void;
   onToggleMute: () => void;
+  noisyRoomDetected?: boolean;
+  onInterruptPartner?: () => boolean;
   inputMode?: LiveInputMode;
   onChangeInputMode?: (mode: LiveInputMode) => void;
   onPttStart?: () => boolean;
@@ -113,6 +128,8 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   onChangeDraft,
   onSendResponse,
   onToggleMute,
+  noisyRoomDetected = false,
+  onInterruptPartner,
   inputMode = 'hands_free',
   onChangeInputMode,
   onPttStart,
@@ -128,8 +145,13 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
   const [hintOpen, setHintOpen] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showExaminerText, setShowExaminerText] = useState(false);
+  const [noiseBannerDismissed, setNoiseBannerDismissed] = useState(false);
   const [waveTick, setWaveTick] = useState(0);
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
+
+  if (!noisyRoomDetected && noiseBannerDismissed) {
+    setNoiseBannerDismissed(false);
+  }
 
   const isPttMode = inputMode === 'push_to_talk' && (isLiveConnected || isConnecting);
   // If live voice drops or microphone access is denied, open typing immediately so the call keeps moving.
@@ -428,9 +450,13 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
                   ? mode === 'exam'
                     ? 'Hold to talk & release to send · Outside noise stays blocked'
                     : 'Hold to talk & release to send · Tap any word below to save'
-                  : mode === 'exam'
-                    ? 'Live voice phone conditions · Speak naturally when ready'
-                    : 'Tap any examiner word below to look up or save to Vocab'}
+                  : isExaminerSpeaking && isLiveConnected
+                    ? mode === 'exam'
+                      ? 'Examiner finishes before listening · Tap Interrupt below to jump in'
+                      : 'Partner finishes before listening · Tap Interrupt below to jump in'
+                    : mode === 'exam'
+                      ? 'Live voice phone conditions · Speak naturally when ready'
+                      : 'Tap any examiner word below to look up or save to Vocab'}
               </p>
             </div>
 
@@ -642,54 +668,80 @@ export const OpiCallScreen: React.FC<OpiCallScreenProps> = ({
             </div>
           </div>
         ) : (
-          <div className="max-w-md mx-auto flex items-center justify-around gap-4">
-            {/* 1. Mute */}
-            <div className="flex flex-col items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="call-btn-mute"
-                onClick={onToggleMute}
-                disabled={!isLiveConnected}
-                aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-                aria-pressed={isMuted}
-                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border flex items-center justify-center transition-colors disabled:opacity-40 ${
-                  isMuted
-                    ? 'border-[#D99B26] bg-[#D99B26]/20 text-[#F3C669]'
-                    : 'border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A]'
-                }`}
-              >
-                {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-              </button>
-              <span className="text-xs font-medium text-[#CBD5E1]">{isMuted ? 'Muted' : 'Mute'}</span>
-            </div>
+          <div className="max-w-md mx-auto space-y-3">
+            {isLiveConnected && noisyRoomDetected && !noiseBannerDismissed && onChangeInputMode && (
+              <NoisyRoomBanner
+                testId="opi-noisy-room-banner"
+                onSwitchToPushToTalk={() => handleSwitchInputMode('push_to_talk')}
+                onDismiss={() => setNoiseBannerDismissed(true)}
+              />
+            )}
 
-            {/* 2. End Call (Red) */}
-            <div className="flex flex-col items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="call-btn-end"
-                onClick={handleEndClick}
-                aria-label="End call"
-                className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-[#DC2626] hover:bg-[#EF4444] text-white flex items-center justify-center shadow-lg shadow-red-950/50 transition-colors"
-              >
-                <PhoneOff className="w-6 h-6 sm:w-7 sm:h-7" />
-              </button>
-              <span className="text-xs font-semibold text-[#F87171]">End call</span>
-            </div>
+            {isLiveConnected && isExaminerSpeaking && onInterruptPartner && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  data-testid="opi-interrupt-btn"
+                  onClick={() => {
+                    onInterruptPartner();
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-xl bg-[#D99B26] text-[#0B1117] text-sm font-semibold hover:bg-[#E5AE42] transition-colors whitespace-nowrap"
+                >
+                  <Hand className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Tap to interrupt</span>
+                </button>
+              </div>
+            )}
 
-            {/* 3. Repeat */}
-            <div className="flex flex-col items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="call-btn-repeat"
-                onClick={handleRepeatClick}
-                disabled={isThinking || isConnecting || messages.length === 0}
-                aria-label="Ask examiner to repeat"
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A] disabled:opacity-40 flex items-center justify-center transition-colors"
-              >
-                <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
-              </button>
-              <span className="text-xs font-medium text-[#CBD5E1]">Repeat</span>
+            <div className="flex items-center justify-around gap-4">
+              {/* 1. Mute */}
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="call-btn-mute"
+                  onClick={onToggleMute}
+                  disabled={!isLiveConnected}
+                  aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                  aria-pressed={isMuted}
+                  className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full border flex items-center justify-center transition-colors disabled:opacity-40 ${
+                    isMuted
+                      ? 'border-[#D99B26] bg-[#D99B26]/20 text-[#F3C669]'
+                      : 'border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A]'
+                  }`}
+                >
+                  {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                </button>
+                <span className="text-xs font-medium text-[#CBD5E1]">{isMuted ? 'Muted' : 'Mute'}</span>
+              </div>
+
+              {/* 2. End Call (Red) */}
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="call-btn-end"
+                  onClick={handleEndClick}
+                  aria-label="End call"
+                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-[#DC2626] hover:bg-[#EF4444] text-white flex items-center justify-center shadow-lg shadow-red-950/50 transition-colors"
+                >
+                  <PhoneOff className="w-6 h-6 sm:w-7 sm:h-7" />
+                </button>
+                <span className="text-xs font-semibold text-[#F87171]">End call</span>
+              </div>
+
+              {/* 3. Repeat */}
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="call-btn-repeat"
+                  onClick={handleRepeatClick}
+                  disabled={isThinking || isConnecting || messages.length === 0}
+                  aria-label="Ask examiner to repeat"
+                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-[#2E4054] bg-[#16202B] text-[#F8FAFC] hover:bg-[#1E2C3A] disabled:opacity-40 flex items-center justify-center transition-colors"
+                >
+                  <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
+                </button>
+                <span className="text-xs font-medium text-[#CBD5E1]">Repeat</span>
+              </div>
             </div>
           </div>
         )}

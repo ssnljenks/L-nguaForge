@@ -10,7 +10,7 @@ import type {
   VocabItem,
 } from '../types';
 import {getDialectInfo} from '../utils/ilrLogic';
-import {normalizeLiveInputMode, normalizeLiveMicSensitivity} from '../utils/liveMicGate';
+import {normalizeLiveInputMode} from '../utils/liveMicGate';
 import {ROLEPLAY_DURATION_SECONDS} from '../utils/opiRoleplay';
 import {fetchRoleplayScenario, requestRoleplayTurn} from '../services/api';
 import {ApiRequestError} from '../services/http';
@@ -133,10 +133,6 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
   useEffect(() => {
     inputModeRef.current = inputMode;
   }, [inputMode]);
-
-  useEffect(() => {
-    live.setMicSensitivity(normalizeLiveMicSensitivity(config.liveMicSensitivity));
-  }, [config.liveMicSensitivity, live]);
 
   useEffect(() => {
     scenarioRef.current = scenario;
@@ -271,7 +267,6 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         language: config.language,
         dialect: dialectInfo.id,
         voiceName: config.liveVoice,
-        micSensitivity: config.liveMicSensitivity,
         inputMode: options.nextInputMode,
         roleplay: {
           scenarioId: activeScenario.scenarioId,
@@ -289,7 +284,7 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         },
       });
     },
-    [config.language, config.liveMicSensitivity, config.liveVoice, dialectInfo.id, knownTwist, live]
+    [config.language, config.liveVoice, dialectInfo.id, knownTwist, live]
   );
 
   const launchHttpOpeningFallback = useCallback(async () => {
@@ -686,6 +681,8 @@ export const RoleplayModule: React.FC<RoleplayModuleProps> = ({
         onChangeDraft={setDraftResponse}
         onSendResponse={handleSendResponse}
         onToggleMute={live.toggleMute}
+        noisyRoomDetected={live.noisyRoomDetected}
+        onInterruptPartner={live.interruptPartner}
         inputMode={inputMode}
         onChangeInputMode={handleChangeInputMode}
         onPttStart={live.beginPushToTalkTurn}

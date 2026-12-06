@@ -12,59 +12,39 @@ export const LIVE_INPUT_MODE_OPTIONS: readonly LiveInputModeOption[] = [
     id: 'hands_free',
     label: 'Hands-Free',
     shortLabel: 'Hands-Free',
-    hint: 'Natural back-and-forth with automatic voice detection.',
+    hint: 'Best for a quiet room — partner finishes speaking before listening.',
   },
   {
     id: 'push_to_talk',
     label: 'Push-to-Talk',
     shortLabel: 'Push-to-Talk',
-    hint: 'Mic stays off until you hold to talk or tap to lock — TV and background noise won’t interrupt.',
-  },
-];
-
-export interface LiveMicSensitivityOption {
-  id: LiveMicSensitivity;
-  label: string;
-  shortLabel: string;
-  hint: string;
-}
-
-export const LIVE_MIC_SENSITIVITY_OPTIONS: readonly LiveMicSensitivityOption[] = [
-  {
-    id: 'quiet',
-    label: 'Quiet room',
-    shortLabel: 'Quiet',
-    hint: 'Picks up softer speech in a quiet space.',
-  },
-  {
-    id: 'balanced',
-    label: 'Balanced',
-    shortLabel: 'Balanced',
-    hint: 'Default — filters light ambient noise and brief sounds.',
-  },
-  {
-    id: 'noisy',
-    label: 'Noisy / Outdoors',
-    shortLabel: 'Outdoors',
-    hint: 'Blocks birds, wind & background noise; waits for partner to finish.',
+    hint: 'Best for cars or noisy rooms — hold to speak or tap to lock.',
   },
 ];
 
 export interface MicGateProfile {
-  /** RMS level (0..1) required to open the mic gate when the tutor is not speaking. */
+  /** RMS level (0..1) required to open the mic gate when the partner is silent. */
   openRms: number;
-  /** Consecutive frames (~100 ms each) above openRms required before opening (filters brief chirps/clicks). */
+  /** Consecutive frames (~100 ms each) above openRms required before opening (filters brief clicks/taps). */
   openFrames: number;
   /** RMS level (0..1) to keep an already-open gate active while speaking. */
   holdRms: number;
   /** Trailing frames (~100 ms each) kept open after voice drops so word endings are not clipped. */
   hangoverFrames: number;
-  /** RMS level (0..1) required to interrupt while the tutor is speaking (Infinity disables barge-in). */
-  bargeInRms: number;
-  /** Consecutive frames above bargeInRms required to interrupt while the tutor is speaking. */
-  bargeInFrames: number;
-  /** Browser getUserMedia autoGainControl flag (disabled outdoors so phone doesn't amplify distant birds). */
+  /** Post-AI-playback frames (~100 ms each) kept digitally muted to absorb room reverb / speaker decay. */
+  echoCooldownFrames: number;
+  /** Browser getUserMedia autoGainControl flag (off so silent gaps do not amplify speaker echo or room noise). */
   autoGainControl: boolean;
+  /** Sustained ambient RMS floor (0..1) that indicates a noisy environment when no speech is transcribed. */
+  ambientNoiseFloorRms: number;
+  /** RMS ceiling below which the room is clearly quiet, resetting the sustained-noise counter. */
+  quietFloorRms: number;
+  /** Consecutive ~100 ms frames of unbroken ambient noise before suggesting Push-to-Talk. */
+  ambientNoiseFrames: number;
+  /** Number of un-transcribed gate opens within the rolling window before suggesting Push-to-Talk. */
+  falseTriggerThreshold: number;
+  /** Rolling frame window (~100 ms per frame) for counting repeated un-transcribed noise triggers. */
+  falseTriggerWindowFrames: number;
 }
 
 export interface ServerVadConfig {
@@ -75,58 +55,40 @@ export interface ServerVadConfig {
   allowInterruption: boolean;
 }
 
-export const MIC_GATE_PROFILES: Readonly<Record<LiveMicSensitivity, MicGateProfile>> = {
-  quiet: {
-    openRms: 0.01,
-    openFrames: 1,
-    holdRms: 0.007,
-    hangoverFrames: 5,
-    bargeInRms: 0.032,
-    bargeInFrames: 2,
-    autoGainControl: true,
-  },
-  balanced: {
-    openRms: 0.022,
-    openFrames: 2,
-    holdRms: 0.014,
-    hangoverFrames: 6,
-    bargeInRms: 0.06,
-    bargeInFrames: 3,
-    autoGainControl: true,
-  },
-  noisy: {
-    openRms: 0.048,
-    openFrames: 2,
-    holdRms: 0.028,
-    hangoverFrames: 7,
-    bargeInRms: Number.POSITIVE_INFINITY,
-    bargeInFrames: Number.POSITIVE_INFINITY,
-    autoGainControl: false,
-  },
+/**
+ * Single calibrated Hands-Free profile used across Talk, OPI, and Role-play.
+ *
+ * Acoustic barge-in is disabled: while the partner is speaking (plus a brief room-echo tail),
+ * the gate emits pure digital silence so speaker playback can never trigger a self-interruption loop.
+ * Deliberate user interruptions happen cleanly via the explicit Tap-to-Interrupt action.
+ */
+export const HANDS_FREE_MIC_PROFILE: Readonly<MicGateProfile> = {
+  openRms: 0.028,
+  openFrames: 2,
+  holdRms: 0.016,
+  hangoverFrames: 7,
+  echoCooldownFrames: 3,
+  autoGainControl: false,
+  ambientNoiseFloorRms: 0.018,
+  quietFloorRms: 0.012,
+  ambientNoiseFrames: 38,
+  falseTriggerThreshold: 3,
+  falseTriggerWindowFrames: 120,
 };
 
-export const SERVER_VAD_PROFILES: Readonly<Record<LiveMicSensitivity, ServerVadConfig>> = {
-  quiet: {
-    startSensitivity: 'low',
-    endSensitivity: 'low',
-    prefixPaddingMs: 200,
-    silenceDurationMs: 700,
-    allowInterruption: true,
-  },
-  balanced: {
-    startSensitivity: 'low',
-    endSensitivity: 'low',
-    prefixPaddingMs: 300,
-    silenceDurationMs: 850,
-    allowInterruption: true,
-  },
-  noisy: {
-    startSensitivity: 'low',
-    endSensitivity: 'low',
-    prefixPaddingMs: 400,
-    silenceDurationMs: 1000,
-    allowInterruption: false,
-  },
+/**
+ * Unified server VAD configuration for Hands-Free live calls.
+ *
+ * `allowInterruption` stays true so an explicit Tap-to-Interrupt followed by user speech
+ * interrupts the upstream turn cleanly, while the client's digital-zero echo shield prevents
+ * speaker bleed from ever triggering accidental barge-in.
+ */
+export const HANDS_FREE_SERVER_VAD: Readonly<ServerVadConfig> = {
+  startSensitivity: 'low',
+  endSensitivity: 'low',
+  prefixPaddingMs: 300,
+  silenceDurationMs: 900,
+  allowInterruption: true,
 };
 
 export function normalizeLiveInputMode(value: unknown): LiveInputMode {
@@ -137,126 +99,176 @@ export function getLiveInputModeOption(mode: LiveInputMode): LiveInputModeOption
   return LIVE_INPUT_MODE_OPTIONS.find((opt) => opt.id === mode) ?? LIVE_INPUT_MODE_OPTIONS[0];
 }
 
+/**
+ * Backwards-compatible normalizer kept so older localStorage entries and exported JSON backups
+ * containing `liveMicSensitivity` continue to parse cleanly. Runtime audio always uses the single
+ * unified Hands-Free profile.
+ */
 export function normalizeLiveMicSensitivity(value: unknown): LiveMicSensitivity {
   if (value === 'quiet' || value === 'balanced' || value === 'noisy') return value;
   return 'balanced';
 }
 
-export function getLiveMicSensitivityOption(sensitivity: LiveMicSensitivity): LiveMicSensitivityOption {
-  return LIVE_MIC_SENSITIVITY_OPTIONS.find((opt) => opt.id === sensitivity) ?? LIVE_MIC_SENSITIVITY_OPTIONS[1];
-}
-
-export function getServerVadConfig(sensitivity: LiveMicSensitivity): ServerVadConfig {
-  return SERVER_VAD_PROFILES[sensitivity] ?? SERVER_VAD_PROFILES.balanced;
+export function getServerVadConfig(_legacySensitivity?: LiveMicSensitivity): ServerVadConfig {
+  return HANDS_FREE_SERVER_VAD;
 }
 
 export interface MicGateResult {
   output: Int16Array;
   passed: boolean;
+  noisyRoom: boolean;
 }
 
 /**
- * Pure per-frame noise gate for 16 kHz PCM16 mic chunks (~100 ms each).
+ * Per-frame echo shield, speech gate, and passive ambient-noise detector for 16 kHz PCM16 chunks (~100 ms each).
  *
- * When gated closed, emits a zeroed Int16Array of the exact same length rather than dropping frames so
- * Gemini Live's server-side silence detection still detects end-of-speech cleanly without hearing birds,
- * wind, or distant room noise.
+ * - While `aiSpeaking` is true, always emits equal-length digital silence so speaker output can never
+ *   cause the AI to interrupt itself.
+ * - Immediately after `aiSpeaking` ends, holds digital silence for `echoCooldownFrames` (~300 ms) to
+ *   absorb speaker decay and room reverb.
+ * - Calling `releaseForInterrupt()` clears the echo cooldown immediately when the user explicitly
+ *   taps Interrupt, letting their voice open the gate right away.
+ * - Tracks unbroken elevated room noise and repeated un-transcribed triggers during AI silence so
+ *   the UI can offer a one-tap Push-to-Talk banner in genuinely noisy rooms without false positives
+ *   during normal spoken turns.
  */
 export class LiveMicGate {
-  private sensitivity: LiveMicSensitivity;
+  private readonly profile: Readonly<MicGateProfile>;
   private isOpen = false;
   private onsetCount = 0;
-  private bargeInCount = 0;
   private hangoverRemaining = 0;
+  private wasAiSpeaking = false;
+  private echoCooldownRemaining = 0;
+  private frameCounter = 0;
+  private ambientNoiseStreak = 0;
+  private openHeardTranscript = false;
+  private recentFalseTriggerFrames: number[] = [];
+  private noisyRoomFlag = false;
 
-  constructor(sensitivity: LiveMicSensitivity = 'balanced') {
-    this.sensitivity = sensitivity;
+  constructor(profile: Readonly<MicGateProfile> = HANDS_FREE_MIC_PROFILE) {
+    this.profile = profile;
   }
 
-  getSensitivity(): LiveMicSensitivity {
-    return this.sensitivity;
-  }
-
-  setSensitivity(next: LiveMicSensitivity): void {
-    this.sensitivity = next;
-    this.reset();
+  isNoisyRoom(): boolean {
+    return this.noisyRoomFlag;
   }
 
   reset(): void {
     this.isOpen = false;
     this.onsetCount = 0;
-    this.bargeInCount = 0;
     this.hangoverRemaining = 0;
+    this.wasAiSpeaking = false;
+    this.echoCooldownRemaining = 0;
+    this.frameCounter = 0;
+    this.ambientNoiseStreak = 0;
+    this.openHeardTranscript = false;
+    this.recentFalseTriggerFrames = [];
+    this.noisyRoomFlag = false;
+  }
+
+  /**
+   * Called when the user explicitly taps "Interrupt" while the partner is speaking.
+   * Drops the echo shield and cooldown immediately so the user's voice streams right away.
+   */
+  releaseForInterrupt(): void {
+    this.isOpen = false;
+    this.onsetCount = 0;
+    this.hangoverRemaining = 0;
+    this.wasAiSpeaking = false;
+    this.echoCooldownRemaining = 0;
+    this.ambientNoiseStreak = 0;
+  }
+
+  /**
+   * Called whenever Gemini Live emits real user input transcription, confirming that recent
+   * microphone activity was actual human speech rather than steady ambient background noise.
+   */
+  noteUserTranscript(): void {
+    this.ambientNoiseStreak = 0;
+    this.openHeardTranscript = true;
+    this.recentFalseTriggerFrames = [];
+  }
+
+  private recordNoiseObservation(safeRms: number): void {
+    if (this.noisyRoomFlag) return;
+
+    if (safeRms >= this.profile.ambientNoiseFloorRms) {
+      this.ambientNoiseStreak += 1;
+      if (this.ambientNoiseStreak >= this.profile.ambientNoiseFrames) {
+        this.noisyRoomFlag = true;
+      }
+    } else if (safeRms <= this.profile.quietFloorRms) {
+      this.ambientNoiseStreak = 0;
+    }
+  }
+
+  private recordClosedGate(): void {
+    if (!this.openHeardTranscript) {
+      const cutoff = this.frameCounter - this.profile.falseTriggerWindowFrames;
+      this.recentFalseTriggerFrames = this.recentFalseTriggerFrames.filter((f) => f >= cutoff);
+      this.recentFalseTriggerFrames.push(this.frameCounter);
+      if (this.recentFalseTriggerFrames.length >= this.profile.falseTriggerThreshold) {
+        this.noisyRoomFlag = true;
+      }
+    }
+    this.openHeardTranscript = false;
   }
 
   processFrame(pcm: Int16Array, rms: number, aiSpeaking: boolean): MicGateResult {
-    const profile = MIC_GATE_PROFILES[this.sensitivity];
     const safeRms = Number.isFinite(rms) && rms > 0 ? rms : 0;
 
     if (aiSpeaking) {
-      // Never allow background noise or speaker bleed to interrupt in noisy/outdoors mode.
-      if (!Number.isFinite(profile.bargeInRms)) {
-        this.reset();
-        return {output: new Int16Array(pcm.length), passed: false};
-      }
-
-      if (this.isOpen) {
-        if (safeRms >= profile.holdRms) {
-          this.hangoverRemaining = profile.hangoverFrames;
-          return {output: pcm, passed: true};
-        }
-        if (this.hangoverRemaining > 0) {
-          this.hangoverRemaining -= 1;
-          return {output: pcm, passed: true};
-        }
-        this.isOpen = false;
-        this.bargeInCount = 0;
-        return {output: new Int16Array(pcm.length), passed: false};
-      }
-
-      if (safeRms >= profile.bargeInRms) {
-        this.bargeInCount += 1;
-        if (this.bargeInCount >= profile.bargeInFrames) {
-          this.isOpen = true;
-          this.hangoverRemaining = profile.hangoverFrames;
-          this.onsetCount = 0;
-          return {output: pcm, passed: true};
-        }
-      } else {
-        this.bargeInCount = 0;
-      }
-
-      return {output: new Int16Array(pcm.length), passed: false};
+      // Strict half-duplex echo shield: never send speaker bleed while the partner is speaking.
+      this.isOpen = false;
+      this.onsetCount = 0;
+      this.hangoverRemaining = 0;
+      this.openHeardTranscript = false;
+      this.ambientNoiseStreak = 0;
+      this.wasAiSpeaking = true;
+      return {output: new Int16Array(pcm.length), passed: false, noisyRoom: this.noisyRoomFlag};
     }
 
-    // Tutor is silent (listening state).
-    this.bargeInCount = 0;
+    // Transition from partner speaking -> silent: hold digital silence for room-reverb tail.
+    if (this.wasAiSpeaking) {
+      this.wasAiSpeaking = false;
+      this.echoCooldownRemaining = this.profile.echoCooldownFrames;
+    }
+
+    if (this.echoCooldownRemaining > 0) {
+      this.echoCooldownRemaining -= 1;
+      return {output: new Int16Array(pcm.length), passed: false, noisyRoom: this.noisyRoomFlag};
+    }
+
+    this.frameCounter += 1;
+    this.recordNoiseObservation(safeRms);
 
     if (this.isOpen) {
-      if (safeRms >= profile.holdRms) {
-        this.hangoverRemaining = profile.hangoverFrames;
-        return {output: pcm, passed: true};
+      if (safeRms >= this.profile.holdRms) {
+        this.hangoverRemaining = this.profile.hangoverFrames;
+        return {output: pcm, passed: true, noisyRoom: this.noisyRoomFlag};
       }
       if (this.hangoverRemaining > 0) {
         this.hangoverRemaining -= 1;
-        return {output: pcm, passed: true};
+        return {output: pcm, passed: true, noisyRoom: this.noisyRoomFlag};
       }
       this.isOpen = false;
       this.onsetCount = 0;
-      return {output: new Int16Array(pcm.length), passed: false};
+      this.recordClosedGate();
+      return {output: new Int16Array(pcm.length), passed: false, noisyRoom: this.noisyRoomFlag};
     }
 
-    if (safeRms >= profile.openRms) {
+    if (safeRms >= this.profile.openRms) {
       this.onsetCount += 1;
-      if (this.onsetCount >= profile.openFrames) {
+      if (this.onsetCount >= this.profile.openFrames) {
         this.isOpen = true;
-        this.hangoverRemaining = profile.hangoverFrames;
-        return {output: pcm, passed: true};
+        this.openHeardTranscript = false;
+        this.hangoverRemaining = this.profile.hangoverFrames;
+        return {output: pcm, passed: true, noisyRoom: this.noisyRoomFlag};
       }
     } else {
       this.onsetCount = 0;
     }
 
-    return {output: new Int16Array(pcm.length), passed: false};
+    return {output: new Int16Array(pcm.length), passed: false, noisyRoom: this.noisyRoomFlag};
   }
 }
