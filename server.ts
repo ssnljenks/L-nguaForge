@@ -78,6 +78,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         // Vite's browser client always opens its HMR socket (and CSS modules import from it), so the
         // socket is always attached to this server on the same origin. When HMR is off, file watching
         // is disabled instead, so no updates/reloads are pushed (avoids flicker during agent edits).
