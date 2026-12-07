@@ -18,6 +18,7 @@ import {
   questionsForLevel,
   timeBudgetSeconds,
 } from '../../utils/dlptSession';
+import {clearDlptDraft, type DlptSessionDraft, saveDlptDraft} from '../../utils/dlptDraft';
 import {SKILL_LABELS, DLPT_MODE_INFO} from '../../utils/dlptSetup';
 import {DlptPassagePanel} from './DlptPassagePanel';
 import {DlptQuestionCard} from './DlptQuestionCard';
@@ -32,6 +33,8 @@ interface DlptSessionProps {
   source: DlptPassageSource;
   /** Use Gemini's natural voice for listening (falls back to the device voice). */
   naturalVoice: boolean;
+  /** Optional saved in-progress draft restored after leaving the DLPT tab or reloading. */
+  initialDraft?: DlptSessionDraft;
   onFinished: (session: DlptSessionState, pool: DlptPoolResult) => void;
   onExit: () => void;
   onChangeSetup: (patch: Partial<DlptSetup>) => void;
@@ -49,12 +52,22 @@ function formatClock(totalSeconds: number): string {
 
 /** Loads the passage pool, then hands over to the running set. */
 export const DlptSession: React.FC<DlptSessionProps> = (props) => {
-  const {config, setup, source} = props;
-  const [pool, setPool] = useState<DlptPoolResult | null>(null);
+  const {config, setup, source, initialDraft} = props;
+  const [pool, setPool] = useState<DlptPoolResult | null>(() =>
+    initialDraft
+      ? {
+          items: initialDraft.session.pool,
+          practiceFallback: initialDraft.poolMeta.practiceFallback,
+          realAudioCount: initialDraft.poolMeta.realAudioCount,
+          offline: initialDraft.poolMeta.offline,
+        }
+      : null
+  );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (initialDraft && attempt === 0) return;
     let cancelled = false;
     const count = plannedPassageCount(setup.length, setup.level, setup.skill, config.language);
     source
@@ -78,6 +91,7 @@ export const DlptSession: React.FC<DlptSessionProps> = (props) => {
       cancelled = true;
     };
   }, [
+    initialDraft,
     source,
     config.language,
     config.workFocusEnabled,
@@ -202,25 +216,28 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   setup,
   source,
   naturalVoice,
+  initialDraft,
   pool,
   onFinished,
   onExit,
 }) => {
   const [session, dispatch] = useReducer(dlptSessionReducer, undefined, () =>
-    createDlptSession({
-      language: config.language,
-      skill: setup.skill,
-      mode: setup.mode,
-      level: setup.level,
-      length: setup.length,
-      topic: setup.topic,
-      pool: pool.items,
-    })
+    initialDraft
+      ? initialDraft.session
+      : createDlptSession({
+          language: config.language,
+          skill: setup.skill,
+          mode: setup.mode,
+          level: setup.level,
+          length: setup.length,
+          topic: setup.topic,
+          pool: pool.items,
+        })
   );
   const {rules} = session;
   const listening = session.skill === 'listening';
   const entry = currentEntry(session);
-  const audio = usePassageAudio();
+  const audio = usePassageAudio(initialDraft?.playsDone);
   const {stop: stopAudio} = audio;
   const mountedRef = useRef(true);
   const inFlight = useRef(new Map<string, Promise<PassageLoadResult>>());
@@ -229,16 +246,35 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [showRules, setShowRules] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [showResumedNote, setShowResumedNote] = useState(() => Boolean(initialDraft));
+  const resumedLocationRef = useRef(initialDraft ? `${initialDraft.session.stage}:${initialDraft.session.index}` : null);
   // Evidence to highlight in Practice: the quote for the last question answered on this passage.
-  const [lastQuote, setLastQuote] = useState<{passageId: string; quote?: string} | null>(null);
+  const [lastQuote, setLastQuote] = useState<{passageId: string; quote?: string} | null>(
+    () => initialDraft?.lastQuote ?? null
+  );
   const finishedRef = useRef(false);
+  const exitingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
+    if (initialDraft) {
+      for (const item of initialDraft.session.lineup) {
+        if (item.payload) {
+          prefetched.current.set(`${item.item.id}|${item.targetLevel}|${initialDraft.session.skill}`, item.payload);
+        }
+      }
+    }
     return () => {
       mountedRef.current = false;
     };
-  }, []);
+  }, [initialDraft]);
+
+  useEffect(() => {
+    if (!showResumedNote || !resumedLocationRef.current) return;
+    if (`${session.stage}:${session.index}` !== resumedLocationRef.current) {
+      setShowResumedNote(false);
+    }
+  }, [showResumedNote, session.stage, session.index]);
 
   const cacheKey = useCallback(
     (id: string, targetLevel: DlptPracticeLevel) => `${id}|${targetLevel}|${session.skill}`,
@@ -249,13 +285,13 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
   const ensureLoaded = useCallback(
     (item: DlptPoolItem, targetLevel: DlptPracticeLevel): Promise<PassageLoadResult> => {
       const key = cacheKey(item.id, targetLevel);
-      const cached = prefetched.current.get(key);
+      const cached = prefetched.current?.get(key);
       if (cached) return Promise.resolve({ok: true, payload: cached, attempts: 0});
       const existing = inFlight.current.get(key);
       if (existing) return existing;
       const promise = loadPassageWithRetry(() => source.loadPassage(item, targetLevel, session.skill))
         .then((result) => {
-          if (result.ok) prefetched.current.set(key, result.payload);
+          if (result.ok) prefetched.current?.set(key, result.payload);
           return result;
         })
         .finally(() => {
@@ -272,7 +308,7 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
     (target: DlptLineupEntry | undefined, isCurrent: boolean) => {
       if (!target || target.payload || target.error) return;
       const key = cacheKey(target.item.id, target.targetLevel);
-      const cached = prefetched.current.get(key);
+      const cached = prefetched.current?.get(key);
       if (cached) {
         dispatch({type: 'loaded', id: target.item.id, payload: cached});
         return;
@@ -319,14 +355,18 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
     if (typeof window !== 'undefined') window.scrollTo({top: 0, behavior: 'auto'});
   }, [entryId, stopAudio]);
 
-  // Timer: the set's share of the 3-hour limit.
+  // Timer: the set's share of the 3-hour limit (or the paused remaining seconds when resuming a saved draft).
   const plannedQuestions = useMemo(
     () => Math.max(1, session.planned) * questionsForLevel(setup.level, setup.skill, config.language),
     [session.planned, setup.level, setup.skill, config.language]
   );
-  const [deadline] = useState(() =>
-    setup.timer ? Date.now() + timeBudgetSeconds(plannedQuestions, setup.skill, config.language) * 1000 : null
-  );
+  const [deadline] = useState(() => {
+    if (!setup.timer) return null;
+    if (initialDraft && initialDraft.remainingSeconds !== null) {
+      return Date.now() + initialDraft.remainingSeconds * 1000;
+    }
+    return Date.now() + timeBudgetSeconds(plannedQuestions, setup.skill, config.language) * 1000;
+  });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!deadline || session.stage === 'finished') return;
@@ -339,13 +379,68 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
     if (timeUp) dispatch({type: 'timeUp'});
   }, [timeUp]);
 
+  // Continuously persist active session state so accidentally switching tabs or reloading preserves progress.
+  const latestDraftRef = useRef<Omit<DlptSessionDraft, 'savedAt'> | null>(null);
+
+  useEffect(() => {
+    if (session.stage === 'finished' || exitingRef.current || finishedRef.current) {
+      latestDraftRef.current = null;
+      return;
+    }
+    latestDraftRef.current = {
+      version: 1,
+      setup,
+      session,
+      poolMeta: {
+        practiceFallback: pool.practiceFallback,
+        ...(pool.realAudioCount !== undefined ? {realAudioCount: pool.realAudioCount} : {}),
+        ...(pool.offline ? {offline: true} : {}),
+      },
+      remainingSeconds: secondsLeft !== null ? Math.max(0, secondsLeft) : null,
+      playsDone: audio.state.playsDone,
+      lastQuote,
+    };
+  }, [session, setup, pool, secondsLeft, audio.state.playsDone, lastQuote]);
+
+  useEffect(() => {
+    if (exitingRef.current || finishedRef.current || session.stage === 'finished') return;
+    const draftBody = latestDraftRef.current;
+    if (!draftBody) return;
+    saveDlptDraft({...draftBody, savedAt: new Date().toISOString()});
+  }, [session, setup, pool, audio.state.playsDone, lastQuote]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      if (exitingRef.current || finishedRef.current || !latestDraftRef.current) return;
+      saveDlptDraft({...latestDraftRef.current, savedAt: new Date().toISOString()});
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushDraft);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flushDraft();
+    };
+  }, []);
+
+  const handleExitCleanly = useCallback(() => {
+    exitingRef.current = true;
+    clearDlptDraft(config.language);
+    stopAudio();
+    onExit();
+  }, [config.language, stopAudio, onExit]);
+
   useEffect(() => {
     if (session.stage === 'finished' && !finishedRef.current) {
       finishedRef.current = true;
+      clearDlptDraft(config.language);
       stopAudio();
       onFinished(session, pool);
     }
-  }, [session, pool, onFinished, stopAudio]);
+  }, [session, pool, config.language, onFinished, stopAudio]);
 
   if (session.stage === 'finished') {
     return (
@@ -432,6 +527,27 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
 
       {showRules && <DlptRulesNote language={session.language} skill={session.skill} mode={session.mode} />}
 
+      {showResumedNote && (
+        <div
+          role="status"
+          data-testid="dlpt-resumed-banner"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#7DD3FC]/35 bg-[#7DD3FC]/5 px-3 py-1.5 text-xs sm:text-sm text-[#CBD5E1]"
+        >
+          <span>
+            Picked up where you left off ·{' '}
+            {session.stage === 'review' ? 'Review' : `Passage ${session.index + 1} of ${session.planned}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowResumedNote(false)}
+            aria-label="Dismiss resumed notice"
+            className="inline-flex items-center justify-center w-11 h-11 -mr-1.5 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#1A2634] shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {timeUp && session.mode === 'practice' && (
         <p role="status" className="rounded-xl border border-[#D99B26]/45 bg-[#D99B26]/10 p-3 text-sm text-[#F3C669]">
           Time is up. In the real test the set would end here; in Practice you can keep going.
@@ -458,10 +574,7 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
             <button
               type="button"
               data-testid="dlpt-quit-confirm"
-              onClick={() => {
-                stopAudio();
-                onExit();
-              }}
+              onClick={handleExitCleanly}
               className="px-4 min-h-[48px] rounded-xl border border-[#F87171]/50 text-sm font-semibold text-[#FECACA]"
             >
               Quit
@@ -529,7 +642,7 @@ const DlptRunningSet: React.FC<DlptSessionProps & {pool: DlptPoolResult}> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onExit}
+                  onClick={handleExitCleanly}
                   className="px-4 min-h-[48px] rounded-xl border border-[#23303E] text-sm text-[#CBD5E1]"
                 >
                   Back to setup

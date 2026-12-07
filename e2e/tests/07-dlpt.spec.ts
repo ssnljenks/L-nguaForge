@@ -712,3 +712,75 @@ test('DLPT Real audio only empty state offers a one-tap Allow voice fallback but
   // Switching to voice fallback clears topic mismatch or falls back to available passages cleanly.
   await expect(page.getByTestId('dlpt-empty').or(questions(page).first())).toBeVisible({timeout: 15_000});
 });
+
+test('DLPT practice sessions stay cached across accidental tab switches (Listening & Reading) and clear on finish or quit', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await gotoTab(page, 'DLPT');
+
+  // 1) Listening Practice: complete passages 1 & 2, reach passage 3, play audio, accidentally bump Vocab, return to DLPT.
+  await setUp(page, {skill: 'Listening', level: '2', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3', {timeout: 15_000});
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 2 of 3', {timeout: 15_000});
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 3 of 3', {timeout: 15_000});
+  const play = page.getByTestId('dlpt-play-btn');
+  await expect(play).toHaveText('Play audio', {timeout: 15_000});
+  await play.click();
+  await expect(play).toHaveText('Replay', {timeout: 20_000});
+
+  // Accidentally tap Vocab, then immediately return to DLPT.
+  await gotoTab(page, 'Vocab');
+  await gotoTab(page, 'DLPT');
+
+  // Back on Passage 3 of 3 with resume notice and preserved Replay state.
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 3 of 3');
+  await expect(page.getByTestId('dlpt-resumed-banner')).toContainText('Picked up where you left off · Passage 3 of 3');
+  await expect(page.getByTestId('dlpt-play-btn')).toHaveText('Replay');
+
+  // Finish passage 3 -> results include all 3 passages, and the active draft is cleared.
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  const results = page.getByTestId('dlpt-results');
+  await expect(results).toBeVisible({timeout: 15_000});
+  await expect(results.getByTestId('dlpt-score')).toHaveText(/(\d+) of \1 correct \(100%\)/);
+
+  await gotoTab(page, 'Vocab');
+  await gotoTab(page, 'DLPT');
+  await expect(page.getByTestId('dlpt-start')).toBeVisible();
+
+  // 2) Reading Practice: answer passage 1, move to passage 2, switch to Vocab & return, verify Back shows saved answer, then Quit clears draft.
+  await setUp(page, {skill: 'Reading', level: '2', mode: 'Practice'});
+  await page.getByTestId('dlpt-start-btn').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3', {timeout: 15_000});
+  await answerAll(page);
+  await page.getByTestId('dlpt-next').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 2 of 3', {timeout: 15_000});
+
+  await gotoTab(page, 'Vocab');
+  await gotoTab(page, 'DLPT');
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 2 of 3');
+  await expect(page.getByTestId('dlpt-resumed-banner')).toContainText('Picked up where you left off · Passage 2 of 3');
+
+  // Confirm Passage 1's answer is still intact via Back.
+  await page.getByTestId('dlpt-back').click();
+  await expect(page.getByTestId('dlpt-progress')).toHaveText('Passage 1 of 3');
+  await expect(questions(page).first().getByRole('radio').first()).toBeChecked();
+
+  // Explicit Quit clears the cached session so returning to DLPT opens the start screen.
+  await page.getByRole('button', {name: 'Quit this set'}).click();
+  await page.getByTestId('dlpt-quit-confirm').click();
+  await expect(page.getByTestId('dlpt-start')).toBeVisible();
+  await gotoTab(page, 'Vocab');
+  await gotoTab(page, 'DLPT');
+  await expect(page.getByTestId('dlpt-start')).toBeVisible();
+});
+

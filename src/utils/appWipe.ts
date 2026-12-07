@@ -16,6 +16,7 @@ export const LINGUAFORGE_KNOWN_STORAGE_KEYS = [
   'linguaforge_sessions_v1',
   'linguaforge_history_v1',
   'linguaforge_dlpt_results_v1',
+  'linguaforge_dlpt_draft_v1',
   'linguaforge_error_log_v1',
   'linguaforge_error_events_v1',
   'linguaforge_chat_threads_v2',

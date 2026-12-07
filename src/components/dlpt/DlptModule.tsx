@@ -13,6 +13,7 @@ import type {SaveVocabFn} from '../../hooks/useWordLookup';
 import {useLocalStorage} from '../../hooks/useLocalStorage';
 import {createId} from '../../utils/ids';
 import {buildDlptResult, dlptErrorEvents, dlptErrorLogEntries} from '../../utils/dlptScoring';
+import {clearDlptDraft, type DlptSessionDraft, loadDlptDraft} from '../../utils/dlptDraft';
 import {
   DEFAULT_DLPT_SETUP,
   DLPT_MODE_INFO,
@@ -41,7 +42,7 @@ export interface DlptModuleProps {
 
 type View =
   | {kind: 'setup'}
-  | {kind: 'session'; setup: DlptSetup; run: number}
+  | {kind: 'session'; setup: DlptSetup; run: number; initialDraft?: DlptSessionDraft}
   | {kind: 'results'; setup: DlptSetup; session: DlptSessionState; result: DlptDrillResult};
 
 /** The DLPT tab: pick skill, level, length and mode, then run a listening or reading set. */
@@ -63,7 +64,13 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
     [],
     {syncAcrossTabs: false}
   );
-  const [view, setView] = useState<View>({kind: 'setup'});
+  const [view, setView] = useState<View>(() => {
+    const draft = loadDlptDraft(config.language);
+    if (draft) {
+      return {kind: 'session', setup: draft.setup, run: Date.now(), initialDraft: draft};
+    }
+    return {kind: 'setup'};
+  });
 
   const updateSetup = useCallback((patch: Partial<DlptSetup>) => setSetup((prev) => ({...prev, ...patch})), [setSetup]);
 
@@ -100,10 +107,24 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
           scoreLabel: `${Math.round((result.correctCount / result.totalQuestions) * 100)}% · practice estimate`,
         });
       }
+      clearDlptDraft(config.language);
       setView({kind: 'results', setup: view.setup, session, result});
     },
-    [view, config.dialect, onSaveDlptResult, onAppendErrorEvents, onRecordErrorLog, onLogHistory]
+    [view, config.dialect, config.language, onSaveDlptResult, onAppendErrorEvents, onRecordErrorLog, onLogHistory]
   );
+
+  const startFreshSession = useCallback(
+    (nextSetup: DlptSetup) => {
+      clearDlptDraft(config.language);
+      setView({kind: 'session', setup: nextSetup, run: Date.now()});
+    },
+    [config.language]
+  );
+
+  const exitToSetup = useCallback(() => {
+    clearDlptDraft(config.language);
+    setView({kind: 'setup'});
+  }, [config.language]);
 
   if (view.kind === 'session') {
     return (
@@ -113,8 +134,9 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
         setup={view.setup}
         source={serverPassageSource}
         naturalVoice
+        initialDraft={view.initialDraft}
         onFinished={handleFinished}
-        onExit={() => setView({kind: 'setup'})}
+        onExit={exitToSetup}
         onChangeSetup={(patch) => {
           updateSetup(patch);
           setView((prev) => (prev.kind === 'session' ? {...prev, setup: {...prev.setup, ...patch}} : prev));
@@ -132,8 +154,8 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
         allResults={dlptResults}
         vocabItems={vocabItems}
         onSaveVocab={onSaveVocab}
-        onAgain={() => setView({kind: 'session', setup: view.setup, run: Date.now()})}
-        onChangeSetup={() => setView({kind: 'setup'})}
+        onAgain={() => startFreshSession(view.setup)}
+        onChangeSetup={exitToSetup}
         onBriefItBack={onBriefItBack}
       />
     );
@@ -145,7 +167,7 @@ export const DlptModule: React.FC<DlptModuleProps> = ({
         config={config}
         setup={effectiveSetup}
         onChange={updateSetup}
-        onStart={() => setView({kind: 'session', setup: effectiveSetup, run: Date.now()})}
+        onStart={() => startFreshSession(effectiveSetup)}
       />
       <DlptProgress results={dlptResults} language={config.language} focusSkill={effectiveSetup.skill} />
     </div>

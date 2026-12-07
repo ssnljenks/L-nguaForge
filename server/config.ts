@@ -83,18 +83,46 @@ export function parseHostList(raw: string | undefined): string[] {
     });
 }
 
+/** Parses an explicit `--port 3000`, `--port=3000`, or `-p 3000` CLI flag if present. */
+export function parseCliPort(argv: readonly string[]): number | null {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    let raw: string | undefined;
+    if (arg === '--port' || arg === '-p') {
+      raw = argv[i + 1];
+    } else if (arg.startsWith('--port=')) {
+      raw = arg.slice('--port='.length);
+    }
+    if (raw !== undefined && raw.trim() !== '') {
+      const n = Number(raw);
+      if (Number.isInteger(n) && n >= 1 && n <= 65535) return n;
+    }
+  }
+  return null;
+}
+
 export const GEMINI_FAKE_IN_PRODUCTION_MESSAGE =
   'GEMINI_FAKE=1 is a test-only mode and cannot be used with NODE_ENV=production. Refusing to start.';
 
-export function loadConfig(env: Env = process.env): ServerConfig {
+export function loadConfig(env: Env = process.env, argv: readonly string[] = []): ServerConfig {
   const isProduction = env.NODE_ENV === 'production';
   const geminiFake = env.GEMINI_FAKE === '1';
   if (isProduction && geminiFake) throw new Error(GEMINI_FAKE_IN_PRODUCTION_MESSAGE);
+  const cliPort = parseCliPort(argv);
+  const envPort = readNonNegativeInt(env, 'PORT', 3000);
+  const nginxPort = readNonNegativeInt(env, 'NGINX_PORT', 0);
+  const defaultAppPort = readNonNegativeInt(env, 'DEFAULT_APP_PORT', 3000);
+  const port =
+    cliPort !== null
+      ? cliPort
+      : !isProduction && nginxPort > 0 && envPort === nginxPort
+        ? defaultAppPort
+        : envPort;
   return {
     isProduction,
     serveDist: isProduction || env.SERVE_DIST === '1',
     geminiFake,
-    port: readNonNegativeInt(env, 'PORT', 3000),
+    port,
     trustProxyHops: readNonNegativeInt(env, 'TRUST_PROXY', 1),
     apiRateLimitPerMinute: readNonNegativeInt(env, 'API_RATE_LIMIT_PER_MINUTE', 40),
     maxLiveSessions: readNonNegativeInt(env, 'MAX_LIVE_SESSIONS', 20),

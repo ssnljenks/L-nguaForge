@@ -27,10 +27,11 @@ import {createRoleplayTokenSealerFromEnv} from './server/roleplayToken.ts';
 import {analyzeLiveTalkTurn} from './server/talkPrompt.ts';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const BRIEF_STARTUP_DELAY_MS = 15_000;
 const BRIEF_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
 
 async function startServer() {
-  const config = loadConfig();
+  const config = loadConfig(process.env, process.argv.slice(2));
   geminiBudget.configure(config.geminiDailyCallCap);
   const fakeGenerator = config.geminiFake ? createFakeGenerator() : null;
   const generate = fakeGenerator ?? createGeminiGenerator();
@@ -71,6 +72,7 @@ async function startServer() {
     });
   }
 
+  let viteServer: {close: () => Promise<void>} | null = null;
   if (!config.serveDist) {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
@@ -84,6 +86,7 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(SERVER_DIR, 'dist');
@@ -94,12 +97,19 @@ async function startServer() {
   }
   app.use(jsonErrorHandler);
 
+  let briefStartupTimer: ReturnType<typeof setTimeout> | null = null;
   let briefRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+  httpServer.on('error', (err) => {
+    log.error('server_listen_failed', {port: config.port, ...describeError(err)});
+    process.exit(1);
+  });
 
   httpServer.listen(config.port, '0.0.0.0', () => {
     log.info('server_listening', {port: config.port, geminiDailyCallCap: config.geminiDailyCallCap});
 
-    // Non-blocking startup ingest + periodic refresh every 3 hours (only processes new URL hashes once).
+    // Defer initial background RSS + Gemini ingest briefly so startup health checks and first page load
+    // stay fast and uncontended, then refresh periodically every 3 hours (only processes new URL hashes once).
     const runBriefIngest = () => {
       if (config.geminiFake) return;
       void globalBriefService.refreshFeeds(process.env.GEMINI_API_KEY?.trim() ? generate : undefined).catch((err) => {
@@ -107,7 +117,8 @@ async function startServer() {
         log.warn('brief_refresh_failed', describeError(err));
       });
     };
-    runBriefIngest();
+    briefStartupTimer = setTimeout(runBriefIngest, BRIEF_STARTUP_DELAY_MS);
+    briefStartupTimer.unref();
     briefRefreshTimer = setInterval(runBriefIngest, BRIEF_REFRESH_INTERVAL_MS);
     briefRefreshTimer.unref();
   });
@@ -115,7 +126,9 @@ async function startServer() {
   // Cloud Run sends SIGTERM before stopping an instance: stop accepting connections and drain.
   const shutdown = (signal: string) => {
     log.info('server_shutting_down', {signal});
+    if (briefStartupTimer) clearTimeout(briefStartupTimer);
     if (briefRefreshTimer) clearInterval(briefRefreshTimer);
+    void viteServer?.close().catch(() => {});
     httpServer.close(() => process.exit(0));
     httpServer.closeIdleConnections();
     setTimeout(() => process.exit(0), 10_000).unref();

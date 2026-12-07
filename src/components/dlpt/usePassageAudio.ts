@@ -74,21 +74,21 @@ function primeDeviceSpeechSynthesis(): void {
  * One press plays the passage `times` times in a row. A play counts only when it reaches the end; if the browser
  * blocks audio, the learner taps to continue.
  */
-export function usePassageAudio() {
-  const [state, setState] = useState<PassageAudioState>({
+export function usePassageAudio(initialPlaysDone?: Record<string, number>) {
+  const [state, setState] = useState<PassageAudioState>(() => ({
     passageId: null,
     status: 'idle',
     playNumber: 0,
-    playsDone: {},
+    playsDone: initialPlaysDone ? {...initialPlaysDone} : {},
     voice: null,
     error: null,
     errorDetails: null,
     elapsedSec: 0,
     durationSec: 0,
-  });
+  }));
   const runRef = useRef(0);
   const resumeRef = useRef<(() => void) | null>(null);
-  const playsDoneRef = useRef<Record<string, number>>({});
+  const playsDoneRef = useRef<Record<string, number>>(initialPlaysDone ? {...initialPlaysDone} : {});
 
   const stop = useCallback(() => {
     runRef.current += 1;

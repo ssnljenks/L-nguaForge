@@ -82,6 +82,11 @@ test('loadConfig applies defaults and parses overrides', () => {
   assert.equal(custom.trustProxyHops, 0);
   assert.equal(custom.apiRateLimitPerMinute, 40, 'invalid numbers fall back to the default');
   assert.deepEqual(custom.extraAllowedHosts, ['a.example', 'b.example:8443']);
+
+  assert.equal(loadConfig({PORT: '8080'}, ['--port', '3000', '--host', '0.0.0.0']).port, 3000);
+  assert.equal(loadConfig({PORT: '8080'}, ['--port=3005']).port, 3005);
+  assert.equal(loadConfig({NODE_ENV: 'development', PORT: '8080', NGINX_PORT: '8080', DEFAULT_APP_PORT: '3000'}).port, 3000);
+  assert.equal(loadConfig({NODE_ENV: 'production', PORT: '8080', NGINX_PORT: '8080', DEFAULT_APP_PORT: '3000'}).port, 8080);
 });
 
 test('parseHostList ignores placeholders and malformed entries', () => {
